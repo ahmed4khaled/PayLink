@@ -1,22 +1,21 @@
 # ADR-001 · Layered modular monolith
 
-**Status:** Accepted in the Phase 1 design for the architecture style. The Phase 2 package boundaries are proposed for team review.
+**Status:** Accepted in Phase 1 and reaffirmed for Phase 2 (D01–D02).
 
-## Context and problem
+**Revision:** 3 December 2026. **Evidence:** Phase 1 architecture and requester-reported team agreement (E21). Instructor approval of separate Phase 2 deployment expectations remains pending.
 
-PayLink has one Spring Boot application, one PostgreSQL database, and a three-person team. Wallet reservations, payment transitions, and audit records need consistent transaction boundaries. Parallel module work also needs clear ownership.
+## Context
 
-## Alternatives
+One Spring Boot application and PostgreSQL database need coherent payment and wallet transactions without making three developers share a global repository/service package.
 
-| Alternative | Advantages | Disadvantages |
-|---|---|---|
-| One application grouped by business module, with layers inside each module | One deployment and local transactions. Ownership and change boundaries are visible. | The team must review module imports and shared code. |
-| One application grouped entirely by technical layer | Simple initial folder structure and obvious placement by framework role. | Changes spread across shared controller, service, and repository packages. Module ownership is harder to enforce. |
-| Independently deployed services | Independent releases and scale. | More deployments, network failures, and cross-service consistency work before the business rules are proven. |
+| Option | Trade-off |
+|---|---|
+| Feature-organized layered monolith | One deployable and local ACID transactions, with visible feature ownership. Package boundaries need review and eventual enforcement. |
+| Horizontal controllers/services/repositories | Easy initial navigation. A payment change spans shared folders and weakens write ownership. |
+| Individually deployed services | Independent scale and releases, at the cost of cross-service consistency, infrastructure and network failure modes. |
 
 ## Decision and consequences
 
-Keep the Phase 1 layered modular monolith and the root package `com.paylink.paylink`. Use one Maven application. Review the proposed module boundaries before business PRs merge. Keep domain rules independent of HTTP and persistence. Extraction of Notification or Reconciliation delivery adapters can be demonstrated without splitting the application into services.
+Deliver the feature-organized monolith first. Use stable public ports, explicit layers and application transaction boundaries. Preserve the working monolith before the broker evolution, and preserve ElectroCo V1 separately before its V2 change. Review module dependencies in PRs. Performance risks include shared DB contention and synchronous provider latency. Availability depends on the one deployment and isolated provider failures. Verify modifiability through stable biller ports, a new-adapter test and a V2 diff. The final quality attribute analysis must be backed with measurements and failure evidence.
 
-- [Phase 1 architecture](../design/architecture.md)
-- [Phase 2 module boundaries](../phase2/module-contracts.md)
+Sources: brief §§3.4, 4, Phase 2 item 4 (pp. 10, 12), [Phase 1 architecture](../design/architecture.md), [Phase 2 module contracts](../phase2/module-contracts.md). Pending: final quality analysis and D04 deployment interpretation.

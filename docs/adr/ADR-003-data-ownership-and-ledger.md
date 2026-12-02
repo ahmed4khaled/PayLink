@@ -1,24 +1,19 @@
-# ADR-003 · Data ownership and ledger
+# ADR-003 · Data ownership and financial integrity
 
-**Status:** Proposed for team approval. Exact-decimal money, ledger-derived balances, and the bill-plus-fee hold are Phase 1 requirements. The physical schema, lock order, and posting constraints below require review.
+**Status:** Accepted with implementation constraints (D05, D07–D13, E15/E20). Physical constraints remain design until feature migrations and tests exist.
 
-## Context and problem
+**Revision:** 3 December 2026. **Evidence:** Requester-reported team agreement (E21).
 
-The logical ERD attaches every posting to a wallet. The payment sequence also needs to account for biller principal and PayLink fee income. A payment can race another payment, a callback, or a retry, so ownership and locking need to be explicit.
+## Context and options
 
-## Alternatives
+| Option | Trade-off |
+|---|---|
+| Wallet-only postings plus separate counterparty totals | Fewer tables. Fails to represent principal, fees and clearing in one balanced movement. |
+| Mutable balances plus separate transaction log | Fast reads. Multiple truths can drift under partial writes and do not meet the brief’s ledger-derived balance rule. |
+| Append-only signed postings to wallet and system accounts | One reconstructible balance and checked conservation of value. More rows and constraints, with contention managed by explicit locks and indexed queries. |
 
-| Alternative | Advantages | Disadvantages |
-|---|---|---|
-| Wallet-only entries and application-side counterparty tracking | Closest to the original ERD with fewer entities. | Biller payable and fee income are outside the balanced movement history. |
-| Mutable wallet balances plus an independent audit log | Fast balance reads. | Creates another source of truth and risks divergence from the ledger. |
-| Signed postings to wallet and system ledger accounts | Represents principal, fees, and commissions together. Can derive wallet balances and check each movement independently. | Requires ledger-account ownership rules, movement checks, and a lock around each wallet write. |
+## Decision and consequences
 
-## Proposed decision and consequences
+Keep module-owned tables on a single PostgreSQL database. Wallet owns posting and balances. Use exact decimals, wallet and counterparty accounts, stable movement keys, unique disposal and commission guards, row locking and atomic rollback. Account and wallet rows are stable lock targets. Application services coordinate transition, postings, audit and event records in one transaction. Audit owns its table, with an owner API joining the financial write. JPA represents the mapping and lock mode. PostgreSQL constraints and business tests must prove correctness. Ahmed allocates migration order, feature owners write migrations and Sama verifies in CI.
 
-Keep one PostgreSQL database with ownership by module. Wallet is the only posting writer. A stable wallet row serializes writes under `READ COMMITTED`. Read the balance in a separate statement after acquiring the lock. Payment owns state transitions and composes wallet and audit writes inside its transaction. Network calls happen outside that transaction. Unique operation keys and guarded state changes handle retries. Foreign keys can cross ownership boundaries where useful. Repository APIs remain private.
-
-Use Flyway and the isolated test migration to verify infrastructure now. Allocate business migrations after the schema is approved. Validate movement balancing, negative balance prevention, and concurrent idempotency against PostgreSQL before exposing payments.
-
-- [Physical schema proposal](../phase2/database-foundation.md)
-- [Team decision register](../phase2/team-decisions.md)
+Sources: brief §§2.2–2.3, 2.5–2.7, FR-5/10/12/25 (pp. 2–6, 8–9), [database foundation](../phase2/database-foundation.md). Pending: final agent funding/authorization, daily-exposure interpretation and acceptance evidence for production append-only rules.

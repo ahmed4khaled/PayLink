@@ -6,12 +6,16 @@ PayLink is a payment platform project developed as part of a university year-wor
 
 The goal of PayLink is to build a platform for managing payment operations and related services.
 
-The Phase 2 foundation includes exact-decimal money, database migration tooling, and OpenAPI setup.
-Business module contracts and the initial schema are proposals under team review.
+The Phase 2 foundation uses Spring Data JPA/Hibernate with PostgreSQL, Flyway, exact-decimal money,
+and OpenAPI tooling. Business modules and the production schema are still being designed.
 
 - [Module boundaries and contracts](docs/phase2/module-contracts.md)
 - [Database foundation and migration ownership](docs/phase2/database-foundation.md)
+- [Phase 2 logical ERD](docs/phase2/database-erd.puml)
 - [Team decision register](docs/phase2/team-decisions.md)
+- [Student Brief traceability](docs/phase2/student-brief-traceability.md)
+- [Instructor clarifications](docs/phase2/instructor-clarifications.md)
+- [Ownership and roadmap](docs/phase2/development-roadmap.md)
 - [Architecture decision records](docs/adr/)
 
 ## Development Workflow
@@ -45,8 +49,10 @@ curl --fail http://localhost:8080/actuator/health
 
 Wait until both `paylink-db` and `paylink-api` report `healthy`. The API waits for the PostgreSQL health
 check before starting. Its health check calls `/actuator/health`.
-Flyway uses the configured PostgreSQL datasource and looks for approved migrations in `classpath:db/migration`.
-The foundation has a test-only migration fixture. Production business migrations are pending schema approval.
+Flyway is the only schema manager. It uses the configured PostgreSQL data source and looks for production
+migrations in `classpath:db/migration`. Hibernate validates mapped tables without creating or updating them.
+Open Session in View is disabled. No production business tables or entities are present yet, so an empty
+migration location is expected. The migration and JPA fixtures are exclusive to the test source set.
 Local API documentation is available at `http://localhost:8080/v3/api-docs` and Swagger UI at
 `http://localhost:8080/swagger-ui/index.html`.
 
@@ -66,9 +72,10 @@ Use the Maven wrapper from the repository root:
 
 `verify` builds the application, runs Surefire unit and Spring web smoke tests, runs Failsafe
 `*IT` tests against disposable PostgreSQL 17 through Testcontainers, generates JaCoCo reports,
-and runs Checkstyle. Start the Docker daemon before running it. Testcontainers starts its own database.
-The test suite verifies that Flyway applies its fixture once across restarts and that the default
-migration location excludes the fixture.
+and runs Checkstyle. Start the Docker daemon before running it. Testcontainers starts its own databases.
+The integration suites cover Flyway re-run safety and fixture isolation, JPA read/write and rollback,
+Hibernate rejection of a missing mapped table, and a competing pessimistic lock in another transaction.
+The DB-free web smoke test checks startup and generated API docs. The integration suites verify JPA itself.
 
 To run the fast test suite or lint without a running Docker daemon:
 
@@ -89,8 +96,10 @@ Record the commits and evidence in the PR. Use a merge method that preserves the
 
 GitHub Actions runs the Maven wrapper on pushes to branches and on pull requests
 targeting `main` or `develop`. Pushing the `phase-1` tag also starts the workflow. CI uses Java 27 and
-`./mvnw -B clean verify`. The Phase 2 workflow checks the PostgreSQL smoke tests actually ran
-and passed and uploads test XML, coverage, and Checkstyle reports.
+`./mvnw -B clean verify`. The workflow checks the named unit, web, PostgreSQL and JPA tests ran and passed,
+checks the application JAR excludes test fixtures, and uploads test XML, coverage, and Checkstyle reports.
+All-component image CI, the mock billers, RabbitMQ and local CD are later milestones. The foundation
+Compose stack contains the API and database. See the [delivery plan](docs/adr/ADR-005-local-deployment.md).
 
 ## Team
 

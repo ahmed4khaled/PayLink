@@ -42,21 +42,51 @@ jobs:
           python3 - <<'PY'
           from pathlib import Path
           from xml.etree import ElementTree
+          from zipfile import ZipFile
 
-          directory = Path("target/failsafe-reports")
-          suite = ElementTree.parse(directory / "TEST-com.paylink.paylink.PostgresMigrationIT.xml")
-          passed = {
-              case.attrib["name"] for case in suite.findall("testcase")
-              if all(case.find(state) is None for state in ("failure", "error", "skipped"))
-          }
           required = {
-              "migratesOnceAcrossApplicationRestarts",
-              "defaultMigrationLocationExcludesTestFixture",
+              "surefire-reports/TEST-com.paylink.paylink.PaylinkApplicationTests.xml": {
+                  "contextLoads",
+                  "servesOpenApiAndSwaggerUi",
+              },
+              "surefire-reports/TEST-com.paylink.paylink.shared.MoneyTests.xml": {
+                  "addsAndSubtractsExactly",
+                  "preservesPrecisionWithoutChoosingARoundingPolicy",
+                  "rejectsArithmeticAcrossCurrencies",
+              },
+              "failsafe-reports/TEST-com.paylink.paylink.PostgresMigrationIT.xml": {
+                  "migratesOnceAcrossApplicationRestarts",
+                  "defaultMigrationLocationExcludesTestFixture",
+              },
+              "failsafe-reports/TEST-com.paylink.foundationfixture.JpaFoundationIT.xml": {
+                  "validatesMigratedSchemaAndPersistsAcrossTransactions",
+                  "rollsBackFlushedInsert",
+                  "rejectsSchemaWithoutMappedTable",
+                  "pessimisticWriteLockBlocksIndependentTransactionUntilRelease",
+              },
           }
-          if not required <= passed:
-              raise SystemExit(f"Required PostgreSQL tests did not pass: {sorted(required - passed)}")
+          for report, expected in required.items():
+              suite = ElementTree.parse(Path("target") / report)
+              passed = {
+                  case.attrib["name"] for case in suite.findall("testcase")
+                  if all(case.find(state) is None for state in ("failure", "error", "skipped"))
+              }
+              if not expected <= passed:
+                  raise SystemExit(f"{report}: required tests did not pass: {sorted(expected - passed)}")
+
           if not Path("target/site/jacoco/jacoco.xml").is_file():
               raise SystemExit("JaCoCo did not generate its XML report")
+
+          with ZipFile(next(Path("target").glob("paylink-*.jar"))) as jar:
+              forbidden = (
+                  "BOOT-INF/classes/db/foundation-test/",
+                  "BOOT-INF/classes/db/jpa-foundation-test/",
+                  "BOOT-INF/classes/com/paylink/foundationfixture/",
+                  "BOOT-INF/classes/com/paylink/paylink/PostgresMigrationIT.class",
+                  "BOOT-INF/lib/testcontainers",
+              )
+              if any(name.startswith(forbidden) for name in jar.namelist()):
+                  raise SystemExit("Test-only code, dependencies or migrations in the application JAR")
           PY
 
       - name: Upload verification reports

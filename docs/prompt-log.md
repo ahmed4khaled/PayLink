@@ -10,6 +10,7 @@
 | 2026-11-24 | PayLink Team | DevOps - Phase 1 validation prompt refinement | ChatGPT (GPT-6) | **Context:** In the PayLink GitHub repository, the pull request titled `build: complete phase 1 devops validation` (PR #8) has been merged into `develop`. **Task:** Identify what remains for the Phase 1 DevOps work. **Requirements:** Treat the merged PR as completed work, but do not assume that merging it automatically completes every project deliverable; separate confirmed completed items from items that still need team confirmation; identify the evidence needed in GitHub (workflow runs, pull requests, repository files, and branch state); do not invent missing repository configuration. **Output:** Give a concise remaining-work checklist and explain what evidence would mark each item complete. | Focused the review on the actual merged PR and distinguished completed validation work from remaining checks that depend on the repository and team deliverables. | Accepted: the refined prompt included concrete repository context and required evidence instead of an unsupported generic checklist. |
 | 2026-11-25 | PayLink Team | DevOps - Git tag and release | ChatGPT (GPT-6) | **Context:** The PayLink team is completing Phase 1, and team members may still have pending work or pull requests. **Task:** Explain when the final Git tag should be created. **Requirements:** Consider whether all intended Phase 1 work has been merged, whether the required CI checks pass, and whether the team has agreed on the final release commit. Explain how to create and verify the tag in Git. **Output:** Give the prerequisites and the relevant Git commands. | Explained that the tag should identify the agreed, complete, and validated Phase 1 commit, rather than being created immediately after one individual pull request is merged. | Accepted: it clarified the relationship between integration, validation, team completion, and release tagging. |
 | 2026-12-02 | PayLink Team | Phase 2 technical foundation | Codex (GPT-6.2) | [Original implementation prompt](#phase-2-technical-foundation-prompt) | Added build and test tooling, a test-only Flyway migration, exact-decimal money, draft contracts and schema, ADRs, and the decision register. Local Java 27 verification passed with five unit/web tests, two PostgreSQL integration tests, and zero Checkstyle violations. JaCoCo generated a report. | Ready for team review. Local tests verified the foundation. GitHub Actions still needs a run after an approved push. Production schema and business policies are awaiting review. |
+| 2026-12-03 | PayLink Team | Phase 2 pre-merge JPA and team alignment | Codex (GPT-6.2-sol) | [Original revision prompt](#phase-2-pre-merge-revision-prompt) | Replaced the direct JDBC starter with JPA, retained Flyway, and added PostgreSQL mapping, rollback and lock tests. Consolidated team decisions, verified the Student Brief and tracked policy gaps. Local Maven verify passed 11 tests with zero skips and zero Checkstyle violations. The local CI guard passed for both IT suites and JAR fixture exclusion. The isolated Docker image and Compose startup passed, with HTTP 200 from Actuator, OpenAPI and Swagger UI and safe cleanup. | Corrected the initial MVC test setup after JPA repositories tried to start without Hibernate. Final revision awaits human review. |
 
 ---
 
@@ -375,5 +376,1118 @@ Distinguish clearly between:
 
 Do not commit, push, merge, deploy, or create tags until I review the changes and explicitly approve them.
 ```
+
+</details>
+
+## Phase 2 pre-merge revision prompt
+
+<details>
+<summary>Original prompt, 3 December 2026</summary>
+
+````text
+# PayLink Phase 2 — Pre-Merge Foundation Revision and Final Team Alignment
+
+## 1. Objective
+
+Act as the senior software architect, Java backend engineer, database engineer, and technical reviewer for PayLink.
+
+Revise the existing Phase 2 technical foundation before merging PR #13.
+
+The team has finalized its primary architectural and technical decisions after the foundation PR was created. The existing foundation must therefore be aligned with those decisions before it becomes the shared development baseline.
+
+The objectives are:
+
+- Replace Spring JDBC as the primary persistence approach with Spring Data JPA/Hibernate.
+- Consolidate the final team decisions.
+- Preserve unresolved business questions.
+- Align architecture, database design, module contracts, and team responsibilities.
+- Verify compatibility with the official Student Brief.
+- Prepare a reliable foundation for parallel development.
+- Validate all changes locally before updating the existing pull request.
+
+This is a foundation revision and team alignment task, not a business-feature implementation task.
+
+## 2. Repository Context
+
+Repository: `ahmed4khaled/PayLink`
+
+Existing foundation branch:
+
+`feature/phase2-foundation`
+
+Existing pull request:
+
+https://github.com/ahmed4khaled/PayLink/pull/13
+
+Previously reported foundation commit:
+
+`e64d9ad3037e4b0a9633aebc75668f753930b100`
+
+Previously successful hosted CI:
+
+https://github.com/ahmed4khaled/PayLink/actions/runs/46940708594
+
+Protected Phase 1 tag:
+
+`phase-1`
+
+Previously reported Phase 1 commit:
+
+`46eacf7d9bb517a95a12508c7b5764c667c27faa`
+
+Team members:
+
+- Ahmed Khaled
+- Sama Sayed
+- Basmala Ahmed
+
+The team has reported approval of the final technical direction on December 3, 2026.
+
+Instructor clarifications remain pending.
+
+Treat previously reported repository information as context, not verified current state.
+
+## 3. Mandatory Git Inspection and Safety
+
+Before modifying any files:
+
+1. Inspect the current branch.
+2. Inspect the working tree.
+3. Fetch remote references.
+4. Verify the current status of PR #13.
+5. Verify its source branch and target branch.
+6. Inspect the latest `origin/develop`.
+7. Verify the existing foundation commit and any subsequent commits.
+8. Verify the local and remote Phase 1 tag.
+9. Check whether any unrelated local changes exist.
+10. Review whether the foundation branch has conflicts with develop.
+
+If PR #13 is open and its source branch is `feature/phase2-foundation`, continue on that existing branch.
+
+Do not create a separate Team Alignment branch in this situation.
+
+If PR #13 has already been merged, closed, or replaced, stop and report the actual state before selecting another workflow.
+
+Do not discard local changes.
+
+Do not use destructive reset, clean, force-push, history rewriting, or branch deletion.
+
+Do not commit directly to main or develop.
+
+Do not modify the Phase 1 tag.
+
+Do not commit, push, merge, publish another PR, or change repository settings without explicit authorization.
+
+Keep all changes local for human review.
+
+## 4. Official Requirements Review
+
+Locate and inspect:
+
+`PayLink Year Work Project - Student Brief.pdf`
+
+Treat the official Student Brief as the primary requirements authority.
+
+Also inspect:
+
+- `docs/requirements.md`
+- Existing requirements artifacts.
+- Existing design documents and diagrams.
+- `docs/phase2/team-decisions.md`
+- `docs/phase2/module-contracts.md`
+- `docs/phase2/database-foundation.md`
+- Existing ADRs.
+- `docs/prompt-log.md`
+- README.
+- `pom.xml`
+- Application configuration.
+- Dockerfile.
+- Docker Compose.
+- `.env.example`
+- GitHub Actions workflows.
+- Existing Java source and tests.
+
+If the official Student Brief is unavailable, report the missing source and request it.
+
+Do not claim complete requirements compliance without reviewing the official source.
+
+Non-source-dependent technical inspection may continue, but do not finalize source-dependent decisions without the document.
+
+Create a traceable compliance matrix containing:
+
+- Official requirement or deliverable.
+- Source section and page.
+- Relevant team decision.
+- Compliance status.
+- Implementation status.
+- Responsible owner.
+- Remaining clarification or evidence.
+
+Do not invent requirement identifiers, quotations, page numbers, or instructor approvals.
+
+## 5. Decision Consolidation Rules
+
+Preserve existing AQ identifiers and historical decisions.
+
+Merge the D01–D46 decisions and confirmed additional E decisions into the existing decision register.
+
+Cross-reference related identifiers instead of creating contradictory duplicate decisions.
+
+Use these statuses:
+
+- Accepted.
+- Accepted with implementation constraints.
+- Team-approved proposal awaiting TA confirmation.
+- Deferred.
+- Blocked pending clarification.
+- Superseded.
+- Proposed.
+
+Apply the following authority order:
+
+1. Official mandatory Student Brief requirements.
+2. Documented instructor clarifications.
+3. Previously resolved compatible business decisions.
+4. Latest team-approved decisions.
+5. Existing architectural recommendations.
+6. New implementation proposals.
+
+Team approval does not imply instructor approval.
+
+Do not silently resolve conflicting or ambiguous requirements.
+
+## 6. Final Team Decisions — D01–D46
+
+### Architecture
+
+D01 — Initial layered modular monolith followed by documented architecture evolution.
+
+D02 — Package by feature with meaningful internal layers: api, domain, application, infrastructure, and web where appropriate.
+
+D03 — Java interfaces for synchronous internal communication and events for appropriate asynchronous workflows. HTTP for external integrations and public APIs.
+
+D04 — RabbitMQ, transactional outbox, and idempotent consumers for Notifications and Reconciliation. The initial proposal keeps consumers within the same deployable Spring Boot application. Independent deployment requirements remain subject to TA clarification.
+
+### Database
+
+D05 — Shared PostgreSQL database with explicit module-owned tables. No unauthorized cross-module writes.
+
+D06 — Final primary persistence technology: Spring Data JPA/Hibernate.
+
+This supersedes the previous Spring JDBC decision.
+
+Do not adopt a hybrid persistence architecture by default.
+
+Additional direct JDBC or native SQL persistence exceptions require separate justification and approval.
+
+Flyway SQL migrations remain mandatory for schema management.
+
+D07 — Incremental production schema migrations aligned with feature development.
+
+D08 — Ahmed coordinates migration versions, ordering, and dependencies. Each developer writes migrations for their owned modules. Sama verifies migrations through CI.
+
+### Financial System
+
+D09 — Append-only, balanced double-entry operational ledger with appropriate counterparty accounts.
+
+D10 — BigDecimal, EGP, NUMERIC(18,2), and HALF_UP rounding for calculated monetary results. Reject invalid externally supplied monetary precision. No floating-point money.
+
+D11 — Hold principal plus service fee. Preserve AQ-13.
+
+D12 — PostgreSQL row locking and transactions, implemented through appropriate JPA pessimistic locking and deterministic lock ordering.
+
+D13 — Agent commission equals 40% of the service fee and is credited exactly once upon successful payment completion within the appropriate financial transaction.
+
+### Accounts and Security
+
+D14 — Registration using full name, phone number, and password. Phone number is the login identifier. Use normalized unique phone numbers and separate internal identifiers.
+
+D15 — Audited mock account verification approved by an authorized Admin. Instructor confirmation pending.
+
+D16 — Spring Security with database-backed sessions and internal authentication.
+
+D17 — Argon2id password hashing, with BCrypt as a compatibility fallback.
+
+D18 — Role-based authorization, resource ownership checks, and explicit agent authority.
+
+D19 — Agent-assisted payment funding and authorization are blocked pending TA clarification. Do not implement customer-funded or agent-funded behavior without approval.
+
+D20 — Mock HTTP card provider supporting success, decline, and timeout, using deterministic test tokens and stable merchant references.
+
+### Payments and Fraud
+
+D21 — Unique customer/idempotency-key combination with a canonical request fingerprint. Identical replays must not duplicate payments or financial movements. Changed intent using the same key must produce a conflict.
+
+D22 — Team-approved proposal: daily payment limits include principal and service fee. TA confirmation pending.
+
+D23 — Team-approved proposal: count held, SentToBiller, Unknown, and Completed payments toward daily exposure. Release reserved exposure after confirmed failure and financial release. TA confirmation pending.
+
+D24 — Africa/Cairo business timezone, UTC timestamp storage.
+
+D25 — Team-approved proposal: single-payment minimum and maximum apply to principal only. TA confirmation pending.
+
+D26 — Rolling 60-second velocity window, counting distinct attempts including rejected attempts and excluding identical idempotent replays. Block on the sixth qualifying attempt for 10 minutes. Exact interpretation remains subject to TA confirmation.
+
+D27 — Reject new payments for blocked accounts while allowing admitted payments to reach a valid outcome.
+
+D28 — Preserve funds for Unknown payments. Status inquiry offsets are +1, +5, and +15 minutes from initial entry into Unknown according to the existing approved interpretation. Preserve AQ-08 and AQ-15. No automatic payment resubmission or refund. Instructor confirmation of retry timing remains pending.
+
+D29 — Mandatory financial release/refund after confirmed failure. Optional completed-payment refunds remain deferred.
+
+### Biller Integration and Reconciliation
+
+D30 — Server-side payment quote with configurable five-minute validity and reconfirmation when applicable payment information changes.
+
+D31 — One bounded bill inquiry attempt followed by explicit client retry. Exact timeout remains open. No financial hold during inquiry.
+
+D32 — Three independent HTTP mock biller services in Docker Compose: ElectroCo, AquaCo, and TopUpNet.
+
+D33 — Proposed callback verification using HMAC-SHA256, timestamps, and stable provider event identifiers. Secrets remain outside source code. Final mock callback contract requires verification.
+
+D34 — Callback deduplication using provider/event identity, payload fingerprint, duplicate acknowledgment, and audit records. No duplicate financial movements.
+
+D35 — Daily reconciliation at 02:00 Cairo time plus authorized manual triggering. Configurable schedule.
+
+D36 — Discrepancy reports and manual review. Do not blindly modify financial records. Distinguish failed-payment discrepancies from definitive evidence resolving Unknown payments.
+
+D37 — Implement ElectroCo V1, preserve a reproducible baseline, implement V2 within the integration boundary, and prove unrelated modules remain unchanged.
+
+### Notifications
+
+D38 — Superseded by E01. Support SMS, Email, and Push, with SMS and Push for successful and failed payment outcomes. Verify mandatory channel scope against the Student Brief.
+
+D39 — Team-approved proposal: one initial attempt plus three retries for each supported notification channel. Record Undelivered after exhaustion. Notification failure must not roll back payment completion. Instructor confirmation pending.
+
+### API and Frontend
+
+D40 — REST under `/api/v1`, OpenAPI documentation, consistent error DTOs, validation, authorization, and explicit money representation.
+
+D41 — Simple HTML, CSS, and JavaScript without a frontend framework.
+
+### Development and DevOps
+
+D42 — Feature branches, reviewed PRs, successful CI, integration through develop, and approved releases through main. Required status checks are the intended policy.
+
+D43 — Merge commits preserving genuine development and TDD history.
+
+D44 — Internal coverage target of 80%, while satisfying the official domain coverage requirement.
+
+Three TDD features:
+
+- Ahmed: Payment Idempotency.
+- Sama: Wallet Concurrency.
+- Basmala: Fee Calculation.
+
+D45 — Automated local deployment using GitHub Actions self-hosted runner and Docker Compose. Deployment from approved main after successful CI, health checks, version identification, and documented rollback.
+
+D46 — ChatGPT planning, Codex implementation, automated tests, human review, and reviewed PRs. Preserve actual AI evidence and attribution.
+
+## 7. Confirmed Additional Decisions
+
+E01 — Support SMS, Email, and Push, with SMS and Push on successful and failed payments.
+
+E08 — Do not credit a wallet after an uncertain card top-up until success is confirmed. Query using the same merchant reference. Prevent duplicate charges and duplicate wallet credits.
+
+E10 — Rolling 60-second velocity window, including distinct rejected attempts and excluding idempotent replays. Retain pending instructor clarification.
+
+E15 — Ahmed owns the shared Audit Module. Every developer records audit events for their owned modules.
+
+E16 — Configuration and support ownership:
+
+- Ahmed: payment limits, payment search, and payment-related support.
+- Sama: authentication, account blocking, and account-related support.
+- Basmala: biller catalog, fees, promotions, and reconciliation-related operations.
+
+E20 — Flyway-managed schema, Hibernate validation, transactions, pessimistic locking, and real PostgreSQL integration tests.
+
+E21 — User-reported approval by Ahmed, Sama, and Basmala dated December 3, 2026.
+
+Do not invent signatures or independent approval evidence.
+
+### Provisional and Deferred Decisions
+
+Preserve these previously discussed selections without silently marking them as final:
+
+- E02: secure demo provisioning of privileged accounts.
+- E03: eight-hour maximum session lifetime and 30-minute inactivity timeout.
+- E04: concurrent sessions policy deferred.
+- E05: password reset policy deferred.
+- E06: five failed login attempts followed by a configurable 15-minute login restriction.
+- E07: earlier customer-funded preference superseded by final D19 deferral.
+- E09: daily exposure attributed to payment admission date.
+- E11: promotion start inclusive, end exclusive, and prevention of conflicting overlaps.
+
+The following remain open:
+
+- E12: lost TopUpNet callback handling.
+- E13: definitive settlement evidence.
+- E14: settlement import idempotency.
+- E17: performance measurement methodology.
+- E18: frontend ownership.
+- E19: exact inquiry timeout.
+
+## 8. Preserve Previous AQ Decisions
+
+Review every existing AQ entry.
+
+Preserve:
+
+- AQ-08: Unknown payments are not automatically refunded.
+- AQ-13: hold principal plus fee.
+- AQ-15: previously approved status inquiry offsets.
+- AQ-14: approved distinct-attempt interpretation, with unresolved daily exposure and velocity details clearly identified.
+- AQ-04: internal authentication direction.
+- AQ-07: optional completed-payment refunds deferred.
+- AQ-12: historical conditional support approval proposal, applicable only if optional completed refunds are activated.
+
+Preserve unresolved AQ entries and their original context.
+
+Do not delete ambiguities simply because a related D or E decision exists.
+
+## 9. Instructor Clarification Register
+
+The team has prepared clarification questions for the TAs. No instructor response has been supplied.
+
+Track:
+
+- Agent-assisted payment funding and authorization.
+- Applicable account for agent payment limits and velocity.
+- Daily limit inclusion of fees.
+- Pending payment exposure.
+- Release of exposure after confirmed failure.
+- Single-payment limit inclusion of fees.
+- Rejected attempts in velocity calculations.
+- Exact rolling-window boundaries.
+- Unknown inquiry interval semantics.
+- Lost TopUpNet callback handling.
+- Mandatory notification channels.
+- Notification retry scope and attempt counting.
+- Whether broker-backed consumers require independent deployment.
+- Mock account verification and authentication scope.
+- Throughput measurement methodology.
+- Other unresolved AQ items.
+
+For each question record:
+
+- Related requirement and decision identifiers.
+- Current team proposal.
+- Owner.
+- Affected modules.
+- Blocking or non-blocking status.
+- Instructor response: Pending.
+- Evidence.
+- Resolution when available.
+
+Do not implement agent-assisted payment until its funding and authorization model is approved.
+
+Do not block unrelated customer payment development.
+
+## 10. Revise the Foundation to Spring Data JPA/Hibernate
+
+Inspect the actual existing Maven dependencies and Spring Boot version.
+
+Preserve the current Java, Spring Boot, PostgreSQL, and Maven versions unless a verified incompatibility requires a change.
+
+Add the compatible Spring Data JPA dependency using managed versions where appropriate.
+
+Review the existing Spring JDBC dependency.
+
+Do not remove database infrastructure blindly, because JPA and Flyway may require JDBC-related components.
+
+Do not retain a competing direct JDBC repository architecture as the default.
+
+Preserve:
+
+- PostgreSQL driver.
+- Flyway.
+- Jakarta Validation.
+- JUnit.
+- Testcontainers.
+- Maven Failsafe.
+- JaCoCo.
+- Checkstyle.
+- Springdoc OpenAPI.
+- Swagger UI.
+- Actuator.
+
+### Hibernate Configuration
+
+Flyway must remain the sole schema-management authority.
+
+Do not enable automatic schema creation or modification through:
+
+- `ddl-auto=create`
+- `ddl-auto=create-drop`
+- `ddl-auto=update`
+
+Use Hibernate schema validation when mapped entities and their corresponding migrations exist.
+
+Handle the current foundation without production business tables safely.
+
+Disable Open Session in View where appropriate.
+
+Explain the selected configuration.
+
+### JPA Architecture
+
+Keep persistence entities and repositories within their owning module.
+
+Do not expose JPA entities through REST APIs or cross-module contracts.
+
+Do not expose repositories as cross-module service interfaces.
+
+Avoid uncontrolled cross-module entity associations, lazy loading, cascading deletes, and implicit financial mutations.
+
+Use explicit domain/persistence mapping where justified.
+
+### Financial Safety
+
+Document:
+
+- Application-service transaction boundaries.
+- JPA pessimistic locking.
+- Deterministic lock ordering.
+- Balance validation after lock acquisition.
+- Persistence-context and flush behavior.
+- Append-only ledger enforcement.
+- Balanced financial postings.
+- Database uniqueness constraints.
+- Idempotent financial movements.
+- Atomic capture and release.
+- Exactly-once commission credit.
+- Transaction rollback.
+
+Never hold financial database locks while waiting for external HTTP responses.
+
+Do not assume ORM annotations alone guarantee financial integrity.
+
+## 11. Add Meaningful JPA Foundation Tests
+
+Preserve the existing Money tests, application smoke tests, and PostgreSQL migration tests.
+
+Add minimal JPA integration tests using real PostgreSQL through Testcontainers.
+
+Use test-only entities and migration fixtures where necessary.
+
+Verify:
+
+- JPA and Hibernate initialization.
+- Flyway migration compatibility.
+- Schema validation.
+- Persistence and retrieval.
+- Transaction rollback.
+- Pessimistic locking behavior.
+- Required test execution.
+- Exclusion of test fixtures and test entities from the production artifact.
+
+For locking tests, use genuinely independent transactions and bounded synchronization.
+
+Avoid tests that appear concurrent but execute within one transaction.
+
+Do not create speculative production business entities.
+
+Do not claim the future wallet and ledger concurrency requirements are fully satisfied by foundation tests.
+
+Do not inflate coverage artificially.
+
+## 12. Update Module Contracts
+
+Revise `docs/phase2/module-contracts.md`.
+
+Define or refine boundaries for:
+
+- Accounts.
+- Authentication.
+- Wallet and Ledger.
+- Catalog.
+- Fees and Commissions.
+- Payments.
+- Fraud.
+- Biller Integration.
+- Notifications.
+- Reconciliation.
+- Audit.
+- Configuration.
+- Support.
+
+For each module document:
+
+- Owner.
+- Purpose.
+- Responsibilities.
+- Owned tables.
+- Public interfaces.
+- Input/output DTOs.
+- Dependencies.
+- Allowed dependency direction.
+- Transaction ownership.
+- Events.
+- Error behavior.
+- Authorization boundaries.
+- Required tests.
+- Related requirements.
+- Open decisions.
+
+Review existing proposed ports, including AccountPort, WalletPort, CatalogPort, FeePort, FraudPort, BillerAdapter, PaymentUseCases, NotificationUseCases, ReconciliationUseCases, AuditPort, and LimitConfigPort.
+
+Resolve contradictory contracts and circular dependencies.
+
+Do not implement empty interfaces merely to make the architecture appear complete.
+
+Finalize only the contracts supported by approved decisions.
+
+Clearly mark unresolved contract portions.
+
+## 13. Update Database Foundation and Phase 2 ERD
+
+Revise `docs/phase2/database-foundation.md` and the relevant Phase 2 database diagrams.
+
+Review the existing logical database design.
+
+Document:
+
+- Module-owned tables.
+- Primary and foreign keys.
+- Unique constraints.
+- Financial precision.
+- Currency representation.
+- Status constraints.
+- Ledger account types.
+- Financial movement identities.
+- Balanced posting constraints.
+- Append-only enforcement.
+- Payment idempotency.
+- Payment status history.
+- Callback deduplication.
+- Outbox records.
+- Notification delivery records.
+- Settlement imports.
+- Reconciliation discrepancies.
+- Audit records.
+- Configuration ownership.
+- Transaction boundaries.
+- Locking.
+- Indexes.
+- Migration dependencies.
+
+Correct the previously identified limitation of wallet-only ledger entries.
+
+Model appropriate counterparties, including available funds, held funds, clearing accounts, biller payable, and fee income.
+
+Document the proposed database-level enforcement mechanisms.
+
+Preserve the distinction between a logical design and implemented production schema.
+
+Ahmed coordinates migration versions.
+
+Each developer implements production migrations for their owned modules during feature development.
+
+Do not create all production tables during this foundation revision.
+
+## 14. Final Team Responsibilities
+
+### Ahmed — Architecture, Payments and CD
+
+- Payment Processing.
+- Payment Lifecycle and State Machine.
+- Payment Idempotency.
+- Payment orchestration.
+- Fraud Checks.
+- Daily and single-payment limits.
+- Velocity Rule.
+- Unknown handling and inquiry orchestration.
+- Notifications.
+- Shared Audit Module.
+- Payment search and related support.
+- Limits configuration.
+- Architecture and ADR coordination.
+- Module integration.
+- RabbitMQ and architecture evolution coordination.
+- Flyway migration-number coordination.
+- Dockerfiles and Docker Compose.
+- Docker image-build configuration.
+- Self-hosted runner and automated local deployment.
+- Health checks.
+- Rollback.
+- Release coordination.
+- Local versus cloud deployment comparison.
+
+### Sama — Accounts, Financial Backend and CI
+
+- Accounts and registration.
+- Verification.
+- Authentication and authorization.
+- Sessions.
+- Account blocking.
+- Wallets.
+- Ledger.
+- Card and agent cash top-ups.
+- Available and held funds.
+- Hold, capture, and release.
+- Commission credit.
+- Financial transaction integrity.
+- Wallet concurrency.
+- Account-related support.
+- Migrations for owned modules.
+- CI workflow.
+- Maven build verification.
+- Checkstyle.
+- Test infrastructure.
+- Testcontainers.
+- JaCoCo.
+- Coverage gates.
+- CI reports and artifacts.
+- Migration verification.
+
+### Basmala — Product, Integration and Reconciliation
+
+- Requirements and acceptance criteria.
+- Requirements traceability.
+- Business clarification coordination.
+- Biller Catalog.
+- Biller service metadata.
+- Fee and commission calculation.
+- Promotions.
+- Biller and fee configuration.
+- Integration contracts.
+- ElectroCo V1.
+- AquaCo.
+- TopUpNet.
+- Mock biller services.
+- Callback verification and deduplication.
+- Reconciliation.
+- Settlement imports and matching.
+- Discrepancy reports.
+- Reconciliation-related support.
+- ElectroCo V2.
+- Migrations for owned modules.
+
+### Shared Responsibilities
+
+Every developer owns their feature tests, relevant documentation, AI evidence, pattern evidence, code understanding, PR review, integration cooperation, and final demonstration contributions.
+
+Do not assign all testing work to Sama.
+
+Do not assign all database migrations to Ahmed.
+
+### Mandatory Role Rotation Review
+
+Inspect the official Student Brief's role-rotation requirements.
+
+Distinguish formal project leadership roles from technical module ownership.
+
+Review actual Phase 1 role assignments using available evidence.
+
+Check whether the current Phase 2 leadership assignments satisfy the required rotation.
+
+If a conflict exists, propose a compliant leadership rotation without unnecessarily changing technical module ownership.
+
+Do not assign a new formal leadership role without team approval.
+
+Report this as a separate decision if necessary.
+
+## 15. Update ADRs
+
+Review and update the existing architecture decision records.
+
+Cover:
+
+- Initial architecture style.
+- Module communication and future broker-backed evolution.
+- Database ownership and financial integrity.
+- JPA persistence selection.
+- Deployment direction where appropriate.
+
+Each ADR must contain:
+
+- Context.
+- Decision.
+- Status.
+- At least two relevant alternatives where required.
+- Trade-offs.
+- Consequences.
+- Requirements references.
+- Pending clarifications.
+- Date.
+- Approval evidence.
+
+Compare JDBC and JPA honestly.
+
+Do not claim ORM is automatically faster or safer.
+
+Preserve historical decisions and record superseded choices.
+
+## 16. Requirements and Design Consistency
+
+Review known inconsistencies:
+
+- Authentication described as implemented when only designed.
+- Velocity attempt recording and short-circuit ordering.
+- Wallet-only ledger entries.
+- Missing financial counterparty accounts.
+- Notification channel and retry scope.
+- Unknown payment handling.
+- Agent-assisted funding.
+- Optional completed-payment refunds.
+- Traceability and prompt-log references.
+- JPA replacing JDBC.
+- Module ownership.
+- Migration coordination.
+- Audit ownership.
+- Configuration and support ownership.
+
+Preserve submitted Phase 1 artifacts.
+
+Use clearly versioned Phase 2 documents or revisions.
+
+Do not rewrite historical Phase 1 deliverables silently.
+
+Do not describe planned features as implemented.
+
+## 17. Official Deliverable Coverage
+
+Verify and track all official Phase 2 requirements, including the following expected items:
+
+- Working payment system.
+- Required business modules.
+- Three mandatory mock billers.
+- Required relational table count.
+- Required REST endpoint count.
+- OpenAPI documentation.
+- Simple user interface.
+- Eight automated hard cases.
+- Three genuinely TDD-developed features.
+- Official domain coverage threshold.
+- At least five required design patterns and their evidence.
+- Before/after pattern refactoring evidence.
+- AI refactoring prompts and critique.
+- Required architecture decision records.
+- Architecture quality-attribute analysis.
+- Notifications and Reconciliation architecture evolution.
+- ElectroCo V2 integration-only changes.
+- Dockerfiles for runnable components.
+- Full-stack Docker Compose.
+- CI on every required push.
+- Build, lint, tests, coverage, and Docker image builds.
+- Automated local deployment from main.
+- Health checks and rollback.
+- Local deployment versus two cloud alternatives.
+- Required performance testing.
+- Financial audit requirements.
+- AI prompt-log requirements.
+- Rejected or corrected AI suggestions.
+- README execution instructions.
+- Final report.
+- Demonstration video.
+- Role rotation.
+- Final release tag.
+- Individual discussion preparation.
+
+Verify exact counts, wording, deadlines, and grading criteria against the official source.
+
+Do not treat this expected checklist as a substitute for the Student Brief.
+
+Create a deliverable traceability matrix with owners, planned milestones, required evidence, and current status.
+
+## 18. Prepare the Parallel Development Roadmap
+
+Create or revise a practical roadmap with:
+
+- Task ID.
+- Owner.
+- Objective.
+- Dependencies.
+- Required decisions.
+- Expected files.
+- Acceptance criteria.
+- Tests.
+- Recommended branch.
+- Relative effort.
+- Integration milestone.
+- Grading traceability.
+
+Use these milestones:
+
+### A — Revised Foundation
+
+Complete this task, review the changes, update PR #13, pass hosted CI, obtain fresh teammate approval, and merge into develop.
+
+### B — Team Onboarding
+
+All members pull the merged foundation, configure their environments, run Docker Compose, verify health and OpenAPI, and execute Maven verification.
+
+### C — Parallel Core Development
+
+Ahmed: payment domain, lifecycle, idempotency, fraud contracts, and audit.
+
+Sama: accounts, authentication, wallet, ledger, financial transactions, and CI.
+
+Basmala: catalog, fees, promotions, ElectroCo V1, and requirements clarification.
+
+### D — First End-to-End Payment
+
+Integrate customer registration, authentication, wallet funding, inquiry, fee calculation, hold, external submission, completion, capture, idempotency, and confirmed failure release.
+
+### E — Remaining Features
+
+AquaCo, TopUpNet, Unknown handling, notifications, reconciliation, support, and administrative operations.
+
+Agent-assisted payment only after clarification.
+
+### F — Architecture Evolution
+
+Preserve the initial working architecture baseline, introduce RabbitMQ and outbox, implement idempotent consumers, and demonstrate Notifications and Reconciliation event-driven workflows.
+
+### G — ElectroCo V2
+
+Preserve V1 evidence, implement V2 integration changes, and prove unrelated modules remain unchanged.
+
+### H — Final Quality and Delivery
+
+Complete hard cases, TDD evidence, pattern evidence, coverage, performance testing, frontend, deployment, rollback, cloud comparison, report, video, prompt log, and release.
+
+Identify tasks that can proceed independently and tasks that require cross-module contracts.
+
+Do not claim unresolved requirements are ready for implementation.
+
+## 19. CI and Docker Compatibility
+
+Preserve the existing working CI workflow and its triggers.
+
+Review compatibility with the JPA changes.
+
+Preserve:
+
+- Maven build.
+- Checkstyle.
+- Unit tests.
+- Integration tests.
+- PostgreSQL Testcontainers.
+- JaCoCo reports.
+- Verification artifacts.
+- Existing test execution guards.
+
+Update guards if new required foundation tests make this necessary.
+
+Do not weaken tests or skip required verification.
+
+Do not enable a misleading business coverage gate before meaningful business code exists.
+
+Document the future Docker image-build and deployment requirements.
+
+Do not implement the full deployment pipeline or register the self-hosted runner in this task.
+
+## 20. README and Prompt Log
+
+Update README to reflect the approved persistence technology and actual foundation behavior.
+
+Document:
+
+- JPA/Hibernate.
+- Flyway schema management.
+- Current startup instructions.
+- Test execution.
+- Integration test prerequisites.
+- Coverage reports.
+- Current foundation limitations.
+
+Update `docs/prompt-log.md` using the existing format.
+
+Record the actual prompt, tool, known model, date, changes, validation results, and human review status.
+
+Do not fabricate rejected suggestions or completed reviews.
+
+Mark this revision as awaiting human review.
+
+## 21. Local Validation
+
+Run the appropriate Maven Wrapper command:
+
+Windows:
+
+`.\mvnw.cmd -B clean verify`
+
+Linux/macOS:
+
+`./mvnw -B clean verify`
+
+Verify:
+
+- Dependency resolution.
+- Compilation.
+- Checkstyle.
+- Unit tests.
+- PostgreSQL integration tests.
+- JPA integration tests.
+- Flyway compatibility.
+- Hibernate validation.
+- JaCoCo reports.
+- Required tests are not skipped.
+- Production artifact excludes test fixtures.
+- Docker image build.
+- Docker Compose configuration.
+- Application startup.
+- Actuator health endpoint.
+- OpenAPI endpoint.
+- Swagger UI.
+
+Use an isolated Compose project and non-conflicting ports if an existing stack is running.
+
+Do not stop unrelated containers.
+
+Do not delete existing volumes.
+
+Do not run `docker compose down -v`.
+
+Do not expose secrets.
+
+Report actual command results, exit codes, test counts, and report locations.
+
+Distinguish executed validation from configuration inspection.
+
+## 22. Final Diff and Safety Review
+
+Before returning the report:
+
+- Review every changed file.
+- Review tracked and untracked changes.
+- Check for accidental generated artifacts.
+- Check for secrets without exposing their contents.
+- Check for unrelated modifications.
+- Verify historical Phase 1 artifacts.
+- Verify the Phase 1 tag remains unchanged.
+- Verify the working branch.
+- Confirm no unauthorized Git publication occurred.
+- Confirm no unresolved business feature was implemented.
+- Confirm no speculative production schema was created.
+
+## 23. Explicit Scope Restrictions
+
+Allowed:
+
+- JPA foundation revision.
+- Minimal foundation tests.
+- Decision consolidation.
+- Architecture documentation.
+- Database design.
+- Module contract alignment.
+- ADR updates.
+- Requirements consistency review.
+- Roadmap and ownership updates.
+- CI compatibility fixes.
+- README and prompt-log updates.
+
+Not allowed:
+
+- Full business module implementation.
+- Agent-assisted payment implementation.
+- Complete production schema.
+- RabbitMQ implementation.
+- Full frontend implementation.
+- ElectroCo V2 implementation.
+- Self-hosted runner registration.
+- Full deployment implementation.
+- Unapproved technology upgrades.
+- Repository ruleset changes.
+- Commit, push, PR publication, or merge without approval.
+
+## 24. Required Final Report
+
+Return a structured report with the following sections.
+
+### A. Repository Status
+
+- Original branch.
+- Working-tree status.
+- Latest develop commit.
+- PR #13 status.
+- Current foundation branch.
+- Phase 1 tag verification.
+
+### B. Official Requirements Review
+
+- Student Brief availability.
+- Source sections inspected.
+- Requirements verified.
+- Compliance matrix.
+- Conflicts and unresolved questions.
+
+### C. Decision Alignment
+
+- Accepted decisions.
+- Superseded decisions.
+- Provisional decisions.
+- Deferred decisions.
+- Instructor-dependent decisions.
+- Preserved AQ decisions.
+
+### D. JPA Foundation Revision
+
+- Dependencies changed.
+- Configuration changed.
+- Persistence strategy.
+- Financial safety constraints.
+- New tests.
+- Remaining limitations.
+
+### E. Architecture and Database Changes
+
+- Module boundaries.
+- Contract changes.
+- Database design changes.
+- ADR updates.
+- Migration ownership.
+
+### F. Team Responsibilities
+
+- Updated ownership matrix.
+- Role-rotation review.
+- Any required team approval.
+- Potential workload imbalance.
+
+### G. Validation Evidence
+
+For every validation command:
+
+- Exact command.
+- Exit code.
+- Actual result.
+- Test counts.
+- Warnings or failures.
+- Report locations.
+
+### H. Changed Files
+
+List every modified and newly created file, with its purpose.
+
+### I. Development Readiness
+
+For each team member:
+
+- Ready-to-start tasks after merge.
+- Blocked tasks.
+- Required dependencies.
+- Recommended first feature branch.
+
+### J. Final Verdict
+
+Choose one:
+
+- READY FOR HUMAN REVIEW.
+- READY WITH NON-BLOCKING LIMITATIONS.
+- BLOCKED — APPROVAL OR CLARIFICATION REQUIRED.
+
+Explain the verdict.
+
+Suggest a commit message, such as:
+
+`build: align Phase 2 foundation with approved JPA architecture`
+
+Do not commit or push.
+
+Wait for explicit authorization before updating PR #13.
+
+Begin with repository inspection, PR status verification, and official source review.
+````
 
 </details>
