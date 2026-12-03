@@ -2,9 +2,9 @@
 
 Revision date **3 December 2026**. Approval evidence is the requester’s report that Ahmed Khaled, Sama Sayed, and Basmala Ahmed agreed on the technical direction on that date (E21). It supplies neither individual signatures nor instructor answers.
 
-Apply authority in this order: mandatory Student Brief, documented instructor clarifications, compatible prior resolutions, latest team decisions, earlier recommendations, and new proposals. Business-policy proposals stay out of production code and schema until cleared. See the [official-source matrix](student-brief-traceability.md), [TA register](instructor-clarifications.md), and [ownership and roadmap](development-roadmap.md).
+Apply authority in this order: official Student Brief, explicit instructor clarifications, latest explicitly approved team decisions, compatible prior team decisions, and unapproved proposals. Business-policy proposals stay out of production code and schema until cleared. See the [official-source matrix](student-brief-traceability.md), [TA register](instructor-clarifications.md), and [ownership and roadmap](development-roadmap.md).
 
-## Team decisions D01–D46
+## Team decisions D01–D47
 
 | ID | Status | Decision, limits, and related records |
 |---|---|---|
@@ -20,20 +20,20 @@ Apply authority in this order: mandatory Student Brief, documented instructor cl
 | D10 | Accepted | EGP with `BigDecimal` and `NUMERIC(18,2)`. Use `HALF_UP` for calculated monetary results and reject invalid supplied precision before persistence. No floating-point money. Foundation `Money` remains exact arithmetic. |
 | D11 | Accepted | Hold principal plus service fee. AQ-13, brief §2.2. |
 | D12 | Accepted with implementation constraints | PostgreSQL transactions and JPA pessimistic row locking in a deterministic order. Validate balance after acquiring locks. Never hold a financial lock across an HTTP request. |
-| D13 | Accepted with implementation constraints | Credit 40% of service fee exactly once on eligible successful completion. Record commission and post it with capture in one transaction. D19 blocks activating agent-assisted payment. |
-| D14 | Accepted with implementation constraints | Customer registration uses full name, normalized unique phone and password. Phone is the login lookup key, with separate internal ID. Clarify privileged provisioning and graded scope separately. AQ-01, AQ-04, E02. |
+| D13 | Accepted with implementation constraints | Credit 40% of the service fee exactly once on eligible successful completion. Record commission and post it with capture in one transaction to the agent payer’s wallet under D19. |
+| D14 | Accepted with implementation constraints | Customer registration uses full name, normalized unique phone and password. Phone is the login lookup key, with separate internal ID. D19 selects the agent provisioning authority. Demo credential details and graded scope remain separate. AQ-01, AQ-04, E02. |
 | D15 | Team-approved proposal awaiting TA confirmation | Audited mock verification approved by an authorized Admin. AQ-02. |
 | D16 | Accepted | Internal Spring Security with database-backed sessions. AQ-04. Session policies E03–E06 are separate. |
 | D17 | Accepted with implementation constraints | Argon2id preferred, BCrypt fallback only for compatibility, with a detectable encoder policy. Never store plaintext credentials. |
-| D18 | Accepted with implementation constraints | RBAC, resource ownership and explicit agent authority. Contract for the agent subject and authority is gated by D19. |
-| D19 | Blocked pending clarification | Agent-assisted payment funding, consent/authority and limits subject. No choice between customer-funded and agent-funded payments. Do not block unrelated customer development. FR-17, E07. |
+| D18 | Accepted with implementation constraints | RBAC and resource ownership. Authorized Admins provision agents. Customer self-registration grants only the Customer role. Agents may pay bills for others using their own wallet and may fund a customer wallet through D47. Bill payment grants no permission to debit another wallet. D19/D47. |
+| D19 | Team Accepted — Instructor Confirmation Pending where applicable | Customers and agents each have a personal wallet and share one payment workflow. The authenticated payer funds the full payment and is the subject of balance, daily limit, velocity and block checks, holds, capture, release and failed-payment refunds. Agents can pay bills on behalf of others and receive 40% of the service fee exactly once at successful completion in the financial transaction. Authorized Admins alone create agents. Customers self-register. The payer is distinct from the bill owner and biller subscriber identifier. External cash arrangements are outside bill payment. FR-17, D13/D18, E07. |
 | D20 | Accepted with implementation constraints | Deterministic HTTP mock card provider with approve/decline/timeout and stable merchant reference. AQ-03, E08. Top-up limits remain unspecified. |
-| D21 | Accepted | Unique customer/idempotency key plus canonical fingerprint. Replay returns the original result without another payment or movement. Changed intent conflicts. FR-10, HC-01. |
+| D21 | Team Accepted | Unique `(payer_account_id, idempotency_key)` with a separately stored canonical request fingerprint. Payer comes from the authenticated security context. A new key creates a new logical request. Identical replay returns the original identity and recorded result or current status. Changed intent returns HTTP 409. Different payers may reuse a key independently. Concurrent requests share one logical payment. Replays repeat no hold, capture, release, refund, biller submission, commission, daily-limit or velocity consumption. Ahmed. FR-10, HC-01. |
 | D22 | Team-approved proposal awaiting TA confirmation | Daily limits include principal and service fee. AQ-14. |
 | D23 | Team-approved proposal awaiting TA confirmation | Count FundsHeld, SentToBiller, Unknown and Completed in daily exposure. Remove exposure on confirmed failure **and** financial release. Admission date attribution is provisional E09. AQ-14. |
 | D24 | Accepted | `Africa/Cairo` business dates and configurable schedule zone, UTC instants in storage. AQ-11. |
 | D25 | Team-approved proposal awaiting TA confirmation | Apply single-payment bounds to principal only. FR-18, AQ-14. |
-| D26 | Team-approved proposal awaiting TA confirmation | Rolling 60 seconds, sixth distinct attempt blocks for ten minutes. Include rejected attempts, exclude identical idempotent replays. Exact boundaries and subject still open. Preserve the recorded AQ-14 interpretation. E10. |
+| D26 | Team-approved proposal awaiting TA confirmation | Rolling 60 seconds, sixth distinct attempt blocks for ten minutes. Include rejected attempts, exclude identical idempotent replays. D19 resolves the payer as the team’s subject. Exact boundaries and qualifying attempts still await confirmation. Preserve the recorded AQ-14 interpretation. E10. |
 | D27 | Accepted with implementation constraints | Stop new admissions for blocked accounts. Allow admitted payments to resolve normally. Confirm grading interpretation of manual blocks. AQ-10. |
 | D28 | Accepted with implementation constraints | Preserve funds in Unknown. Prior user-approved +1/+5/+15 offsets from first Unknown entry are retained, with TA confirmation pending. Query status only, never automatically resubmit or refund. AQ-08, AQ-15. |
 | D29 | Accepted | A confirmed failure requires financial release and Failed → Refunded. Completed-payment refunds are optional and deferred. AQ-07, AQ-12. |
@@ -54,6 +54,7 @@ Apply authority in this order: mandatory Student Brief, documented instructor cl
 | D44 | Accepted with implementation constraints | 80% internal target, official final delivery strictly above 70% domain line coverage in CI. No foundation percentage gate. TDD owners are Ahmed (Payment Idempotency), Sama (Wallet Concurrency), Basmala (Fee Calculation). |
 | D45 | Accepted with implementation constraints | Future GitHub Actions local deployment on a self-hosted runner with Compose on approved main after CI. Check health, identify version, document rollback. No deployment pipeline or runner setup in this revision. ADR-005. |
 | D46 | Accepted | ChatGPT planning, Codex implementation, automated tests, human review and reviewed PRs. Preserve actual evidence. Brief §5 requires naming the actual AI tool in commit messages when it writes more than half the change. |
+| D47 | Team Accepted | Agent Cash Top-up. After receiving cash outside PayLink, an authorized agent transfers existing available funds from their own wallet to the identified customer wallet. Both postings, the transfer record and audit commit atomically. Validate funds under consistently ordered locks and deduplicate transfers. No fee, commission, balance overwrite or electronic money creation. Separate from bill payment. Sama. FR-4/5/25. |
 
 ## Additional decisions and open topics
 
@@ -65,7 +66,7 @@ Apply authority in this order: mandatory Student Brief, documented instructor cl
 | E04 | Deferred | Concurrent session policy. Sama. D16. |
 | E05 | Deferred | Password reset policy. Sama. D16. |
 | E06 | Proposed | Five failed logins followed by a configurable 15-minute restriction. Sama. D16. |
-| E07 | Superseded | Earlier customer-funded preference replaced by D19 deferral. |
+| E07 | Superseded by D19 | Earlier customer-funded delegated-payment preference was set aside by the previous D19 deferral. The 3 December 2026 decision resolves funding in favor of the agent’s own wallet and preserves paying on behalf of another person. |
 | E08 | Accepted with implementation constraints | No credit for an uncertain card top-up. Query the same merchant reference and prevent duplicate provider charges and local credits. D20. |
 | E09 | Proposed | Attribute daily exposure to admission business date. D23–D24. |
 | E10 | Team-approved proposal awaiting TA confirmation | Same velocity rule and pending interpretation as D26/AQ-14. |
@@ -75,11 +76,22 @@ Apply authority in this order: mandatory Student Brief, documented instructor cl
 | E14 | Proposed | Settlement import idempotency contract, file identity and revisions still open. D36. |
 | E15 | Accepted | Ahmed owns Audit. Every developer emits auditable facts for their own feature. |
 | E16 | Accepted | Ahmed owns limits and payment support/search. Sama owns auth, account blocking and account support. Basmala owns catalog, fees, promotions and reconciliation operations. |
-| E17 | Proposed | Agree on throughput measurement methodology and what counts as a payment. Brief §3.3. |
+| E17 | Team Accepted | Offer 100 payment requests/s for 60 seconds (6,000 target requests) to the actual application and mock billers with business and fraud rules enabled. Report actual accepted and completed throughput, eventual asynchronous outcomes and financial correctness. The official throughput acceptance definition remains pending. Sama coordinates and validates, Ahmed owns processing/concurrency/architecture, and Basmala owns representative mocks. Brief §3.3, [test plan](development-roadmap.md#e17-performance-test-plan). |
 | E18 | Proposed | Assign frontend ownership. D41. |
 | E19 | Blocked pending clarification | Exact inquiry timeout. D31. |
 | E20 | Accepted | Flyway, Hibernate validation, transactions, pessimistic locks and real PostgreSQL integration tests. D06/D12. |
 | E21 | Accepted with implementation constraints | User-reported agreement by Ahmed, Sama and Basmala on 3 December 2026. No independent evidence of signatures or instructor assent. |
+
+## Decision revision history
+
+The team’s approval date for D19, D21, D47 and E17 is **3 December 2026**, as reported by the requester.
+
+| Record | Previous position | Effect of the approval |
+|---|---|---|
+| D19 / D18 / E07 | D19 deferred both funding models and the fraud subject. D18 deferred the agent authority contract to D19. E07 recorded the earlier delegated customer-funded preference. | D19 selects self-funding and Admin provisioning. D18 retains RBAC and ownership. E07 remains historical because payment authority no longer includes debiting a customer wallet. |
+| D21 | Accepted with customer/key uniqueness and a canonical fingerprint. | Payer/key uniqueness replaces the customer-only scope. The canonical quote/request contract and payment recovery rules continue to apply. |
+| D47 | New decision. FR-4 already included agent cash funding. | Defines the electronic movement as an atomic wallet-to-wallet transfer. |
+| E17 | Proposed. Workload and measurement were open. | The test method is Team Accepted. The official acceptance interpretation still awaits instructor confirmation. |
 
 ## AQ continuity
 
@@ -90,7 +102,7 @@ Apply authority in this order: mandatory Student Brief, documented instructor cl
 | AQ-01 | Accepted with implementation constraints | Prior brief did not prescribe fields. D14 supplies registration fields by team decision. Confirm graded auth scope. |
 | AQ-02 | Team-approved proposal awaiting TA confirmation | D15 offers audited Admin verification. Approval workflow/evidence needs confirmation. |
 | AQ-03 | Accepted with implementation constraints | D20/E08 specify deterministic mock outcomes and uncertainty. Limits and provider details remain open. |
-| AQ-04 | Accepted with implementation constraints | Preserve internal auth. D14 selects a phone key for the current registration contract. Privileged onboarding/reset remain E02/E05. |
+| AQ-04 | Accepted with implementation constraints | Preserve internal auth and D14 phone lookup. D19 resolves who may create agent accounts by team decision. Credential lifecycle, demo provisioning and reset remain E02/E05 and the graded auth scope remains open. |
 | AQ-05 | Blocked pending clarification | Inquiry failure must not initiate payment. D31 bounds attempts, E19 leaves the deadline open. |
 | AQ-06 | Accepted with implementation constraints | D30 selects expiration and reconfirmation. Change detection details remain a contract task. |
 | AQ-07 | Deferred | Completed refund remains optional. Eligibility, amount, funding and reversal remain open. D29. |

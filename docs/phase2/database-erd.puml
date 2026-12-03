@@ -51,9 +51,11 @@ entity "ledger_entries" as ledger_entries {
 }
 entity "top_ups" as top_ups {
   * top_up_id : uuid PK
-  wallet_id : uuid FK
-  merchant_reference : UQ
-  amount, status
+  destination_wallet_id : uuid FK
+  source_agent_wallet_id : uuid FK (cash only)
+  merchant_reference : UQ (card only)
+  transfer_key : cash only
+  funding_type, amount, status
 }
 entity "commission_awards" as commission_awards {
   * payment_id : uuid PK FK
@@ -93,14 +95,16 @@ entity "promotions" as promotions {
 }
 entity "payment_quotes" as payment_quotes {
   * quote_id : uuid PK
-  customer_id, service_id : FK
+  payer_account_id, service_id : FK
+  biller_input_snapshot
   principal, fee, total, expires_at
 }
 entity "payments" as payments {
   * payment_id : uuid PK
-  customer_id, wallet_id, quote_id : FK
+  payer_account_id, payer_wallet_id, quote_id : FK
   public_reference : UQ
-  idempotency_key, fingerprint
+  idempotency_key, request_fingerprint
+  principal, fee, total, currency
   state, admission_date
 }
 entity "payment_status_history" as payment_status_history {
@@ -113,7 +117,7 @@ entity "status_inquiry_attempts" as status_inquiry_attempts {
 }
 entity "payment_attempts" as payment_attempts {
   * attempt_id : uuid PK
-  account_id : uuid FK
+  payer_account_id : uuid FK
   admission_key, attempted_at
 }
 entity "biller_callback_receipts" as biller_callback_receipts {
@@ -176,7 +180,8 @@ accounts ||--o{ sessions : sessions
 accounts ||--o{ account_blocks : blocking
 accounts ||--o{ wallets : wallet owner
 wallets |o--o{ ledger_accounts : available and held
-wallets ||--o{ top_ups : funding
+wallets ||--o{ top_ups : destination wallet
+wallets |o--o{ top_ups : source agent wallet for cash
 wallets ||--o{ commission_awards : agent credit
 financial_movements ||--|{ ledger_entries : balanced postings
 ledger_accounts ||--o{ ledger_entries : same-currency accounts
@@ -189,11 +194,11 @@ biller_services ||--o{ service_input_fields : input metadata
 biller_services ||--o{ fee_rules : pricing
 fee_rules ||--o{ fee_tiers : tiers
 billers ||--o{ promotions : discount
-accounts ||--o{ payment_quotes : quote owner
+accounts ||--o{ payment_quotes : authenticated quote owner
 biller_services ||--o{ payment_quotes : quoted service
 payment_quotes ||--o{ payments : accepted quote
-wallets ||--o{ payments : funding wallet
-accounts ||--o{ payments : customer
+wallets ||--o{ payments : payer's own wallet
+accounts ||--o{ payments : authenticated payer
 payments ||--o{ payment_status_history : transitions
 payments ||--o{ status_inquiry_attempts : scheduled attempts
 accounts ||--o{ payment_attempts : distinct admissions
@@ -209,7 +214,7 @@ financial_movements |o--o{ audit_log_entries : audit evidence
 reconciliation_reports ..> reconciliation_outbox : report event (reference)
 note bottom of ledger_accounts
   Wallet AVAILABLE and HELD.
-  System CARD_CLEARING, AGENT_CASH_CLEARING,
+  System CARD_CLEARING,
   BILLER_PAYABLE (per biller), FEE_INCOME.
   Wallet/bucket and system-code/currency uniqueness.
 end note
@@ -220,9 +225,16 @@ note bottom of financial_movements
   Append-only via database permissions and guards.
 end note
 note right of payments
-  UQ(customer_id, idempotency_key).
+  UQ(payer_account_id, idempotency_key).
+  Compare stored request_fingerprint separately.
+  Payer owns funding wallet and accepted quote.
   Persist immutable intent, price and currency.
   Exact lifecycle states from brief section 2.5.
+end note
+note right of top_ups
+  Agent cash UQ(source_agent_wallet_id, transfer_key).
+  One balanced movement between distinct AVAILABLE accounts.
+  Card reference remains separately unique.
 end note
 note right of biller_callback_receipts
   UQ(biller_id, provider_event_id).
