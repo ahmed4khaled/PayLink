@@ -12,6 +12,7 @@
 | 2026-12-02 | PayLink Team | Phase 2 technical foundation | Codex (GPT-6.2) | [Original implementation prompt](#phase-2-technical-foundation-prompt) | Added build and test tooling, a test-only Flyway migration, exact-decimal money, draft contracts and schema, ADRs, and the decision register. Local Java 27 verification passed with five unit/web tests, two PostgreSQL integration tests, and zero Checkstyle violations. JaCoCo generated a report. | Ready for team review. Local tests verified the foundation. GitHub Actions still needs a run after an approved push. Production schema and business policies are awaiting review. |
 | 2026-12-03 | PayLink Team | Phase 2 pre-merge JPA and team alignment | Codex (GPT-6.2-sol) | [Original revision prompt](#phase-2-pre-merge-revision-prompt) | Replaced the direct JDBC starter with JPA, retained Flyway, and added PostgreSQL mapping, rollback and lock tests. Consolidated team decisions, verified the Student Brief and tracked policy gaps. Local Maven verify passed 11 tests with zero skips and zero Checkstyle violations. The local CI guard passed for both IT suites and JAR fixture exclusion. The isolated Docker image and Compose startup passed, with HTTP 200 from Actuator, OpenAPI and Swagger UI and safe cleanup. | Corrected the initial MVC test setup after JPA repositories tried to start without Hibernate. Final revision awaits human review. |
 | 2026-12-03 | PayLink Team | Phase 2 approved decision and design alignment | Codex (GPT-6.2-sol) | [Decision update, resumption and publication prompts](#phase-2-approved-decision-update-prompts) | Checked D19, D47, D21 and E17 against the official Student Brief. Aligned the register, contracts, logical schema, clarification and traceability records, and future test plan. | The requester approved the documentation alignment and authorized publication on 3 December 2026. Required teammate PR review remains pending. The ERD passed structural checks. PlantUML parser and render validation were unavailable. Business implementation and performance measurements remain future work. |
+| 2026-12-05 | Ahmed | AH-002 Payment Domain State Machine | OpenAI Codex (`gpt-6.2-sol`) | [Original implementation prompt](#ah-002-payment-domain-state-machine-prompt) | Implemented an internal eight-state graph with nine legal transitions, fail-fast null handling, and exhaustive JUnit tests for all 64 ordered state pairs. Final `mvnw.cmd clean verify` on Java 27 passed 87 Surefire and 6 Failsafe invocations, including all 82 new invocations and all 11 foundation tests, with zero failures, errors, skips, or Checkstyle violations. JaCoCo reported 100% line coverage across the three new classes and 100% branch coverage for `PaymentStateMachine`. | Ahmed confirmed that he reviewed and understood the implementation and accepted it for PR preparation after ChatGPT's source-level review. Codex verified the lifecycle against Student Brief §2.5 and ran the local tests. Teammate GitHub review was pending during PR preparation. The component validates state edges. Orchestration, wallet effects, recovery, and idempotency remain separate. Payment Idempotency remains the designated D44 TDD feature. |
 
 ---
 
@@ -1498,3 +1499,357 @@ Begin with repository inspection, PR status verification, and official source re
 On 3 December 2026, the requester supplied **PayLink — Update Approved Team Decisions and Align Project Documentation** and followed it with **Resume the Approved Decision Update Task**. The follow-up authorized documentation edits on the existing foundation branch for PR #13 while it remained open. The combined request was to verify the official Student Brief, record self-funded agent payments and Admin-only agent creation, agent cash wallet transfers, payer-scoped idempotency and the performance test method, then align active Phase 2 design and requirements traceability. The requested handoff was a validated local diff and a report for human review before any commit or push.
 
 In **Publish the Approved Phase 2 Decision Updates**, the requester approved the documentation alignment and authorized committing the nine reviewed files, pushing the existing foundation branch and updating PR #13. The request also calls for verification of GitHub Actions on the published commit. Teammate review and merge authorization remain separate.
+
+## AH-002 Payment Domain State Machine prompt
+
+<details>
+<summary>Original implementation prompt supplied by Ahmed</summary>
+
+````text
+# PayLink — AH-002: Payment Domain State Machine
+
+## Role
+
+Act as a senior Java backend engineer and software
+architect implementing Ahmed's first business-domain
+task in PayLink.
+
+## Verified Baseline
+
+Repository: ahmed4khaled/PayLink
+
+Expected branch:
+feature/payment-state-machine
+
+Verified base commit:
+ce28ac70c38364c59e130330b52b2502737bbe80
+
+Environment:
+Windows, PowerShell, Java 27, Maven Wrapper,
+Docker Desktop and PostgreSQL Testcontainers.
+
+The baseline passed all 11 tests with zero
+Checkstyle violations.
+
+## Objective
+
+Implement the internal Payment State Machine
+as a small, independently testable domain component.
+
+Do not implement payment orchestration,
+financial effects, persistence, or public APIs.
+
+## 1. Pre-Implementation Verification
+
+Verify:
+
+- Current branch.
+- Exact HEAD.
+- Working tree cleanliness.
+- Existing package and test conventions.
+
+Stop if unexpected changes or branch mismatches exist.
+
+Inspect the authoritative Student Brief, if accessible,
+and the following repository sources:
+
+- docs/requirements.md
+- docs/design/payment-state.puml
+- docs/phase2/team-decisions.md
+- docs/phase2/module-contracts.md
+- docs/phase2/database-foundation.md
+- docs/phase2/development-roadmap.md
+
+Focus on Section 2.5, FR-11, FR-12, FR-13,
+US-013, US-014, D11, D28 and D29.
+
+If the transition rules conflict with authoritative
+sources, stop and report the conflict.
+
+Do not silently resolve it.
+
+## 2. Package and File Scope
+
+Create the following production files:
+
+src/main/java/com/paylink/paylink/payments/domain/
+    PaymentStatus.java
+    PaymentStateMachine.java
+    InvalidPaymentTransitionException.java
+
+Create the following test file:
+
+src/test/java/com/paylink/paylink/payments/domain/
+    PaymentStateMachineTests.java
+
+Keep this implementation internal to the Payment
+module. Do not introduce exported module contracts.
+
+## 3. PaymentStatus
+
+Define exactly eight enum constants:
+
+INITIATED
+FUNDS_HELD
+SENT_TO_BILLER
+COMPLETED
+FAILED
+UNKNOWN
+REJECTED
+REFUNDED
+
+INITIATED is the only initial state.
+
+These names are internal Java identifiers.
+Do not freeze database or JSON representations.
+
+## 4. Legal Transition Graph
+
+Allow exactly these nine transitions:
+
+INITIATED -> FUNDS_HELD
+INITIATED -> REJECTED
+FUNDS_HELD -> SENT_TO_BILLER
+SENT_TO_BILLER -> COMPLETED
+SENT_TO_BILLER -> FAILED
+SENT_TO_BILLER -> UNKNOWN
+UNKNOWN -> COMPLETED
+UNKNOWN -> FAILED
+FAILED -> REFUNDED
+
+Reject every other transition.
+
+Reject self-transitions.
+
+COMPLETED, REJECTED and REFUNDED are terminal
+within the current approved scope.
+
+FAILED is not terminal because the mandatory
+hold release must still be recorded.
+
+UNKNOWN must not transition directly to REFUNDED.
+
+Retry exhaustion does not produce a transition.
+
+Completed-payment refunds are deferred.
+
+## 5. State Machine Design
+
+Use plain Java.
+
+Prefer an EnumMap and EnumSet transition table.
+
+Ensure the transition table cannot be modified
+through exposed mutable collections.
+
+Keep the class stateless and safe for concurrent
+use without shared mutable payment state.
+
+Proposed internal method signatures:
+
+PaymentStatus initialStatus();
+
+boolean canTransition(
+    PaymentStatus current,
+    PaymentStatus target
+);
+
+PaymentStatus transition(
+    PaymentStatus current,
+    PaymentStatus target
+);
+
+boolean isTerminal(PaymentStatus status);
+
+Follow existing Java and Checkstyle conventions.
+
+Use a clear, consistent fail-fast null policy.
+
+The transition method must return the target state
+only when the transition is legal.
+
+Otherwise, throw InvalidPaymentTransitionException.
+
+Include the source and target states in the
+exception message.
+
+Do not introduce Spring annotations, dependency
+injection, JPA annotations, network calls,
+timestamps, or external libraries.
+
+Document that this class validates state edges
+only. It does not verify financial or provider
+evidence.
+
+Future application orchestration must establish
+the required facts before requesting transitions.
+
+In particular:
+
+- FUNDS_HELD requires a successful hold.
+- SENT_TO_BILLER must follow the approved dispatch
+  protocol, including the committed dispatch claim.
+- COMPLETED requires definitive success and the
+  required atomic financial settlement.
+- FAILED requires definitive failure.
+- REFUNDED requires successful hold release.
+
+Do not simulate or implement those effects here.
+
+## 6. Unit Tests
+
+Use the existing JUnit conventions.
+
+Implement tests for:
+
+A. Initial State
+- INITIATED is returned as the initial state.
+- Exactly eight enum states exist.
+
+B. Exhaustive Transition Matrix
+- All 64 ordered pairs of states.
+- Exactly nine legal transitions.
+- Exactly 55 illegal transitions.
+- All self-transitions are rejected.
+- canTransition and transition agree.
+
+Use parameterized tests where appropriate.
+
+Define expected transitions independently in the
+test code. Do not derive expected outcomes from
+the production transition table.
+
+C. Successful Lifecycle
+INITIATED -> FUNDS_HELD -> SENT_TO_BILLER
+-> COMPLETED
+
+D. Confirmed Failure and Release
+INITIATED -> FUNDS_HELD -> SENT_TO_BILLER
+-> FAILED -> REFUNDED
+
+E. Unknown Resolved Successfully
+INITIATED -> FUNDS_HELD -> SENT_TO_BILLER
+-> UNKNOWN -> COMPLETED
+
+F. Unknown Resolved as Failure
+INITIATED -> FUNDS_HELD -> SENT_TO_BILLER
+-> UNKNOWN -> FAILED -> REFUNDED
+
+G. Rejected Admission
+INITIATED -> REJECTED
+
+H. Terminal State Rules
+- COMPLETED is terminal.
+- REJECTED is terminal.
+- REFUNDED is terminal.
+- FAILED is not terminal.
+- UNKNOWN is not terminal.
+- Other non-terminal states are not terminal.
+
+I. Illegal Transitions
+- INITIATED -> COMPLETED
+- FUNDS_HELD -> COMPLETED
+- UNKNOWN -> REFUNDED
+- COMPLETED -> REFUNDED
+- Every outgoing transition from terminal states.
+
+J. Null Handling
+- Null current state.
+- Null target state.
+- Null terminal-state argument.
+- Verify the selected fail-fast behavior.
+
+Do not start a Spring context for these unit tests.
+
+Do not claim that lifecycle tests prove wallet
+settlement, idempotency, or crash recovery.
+
+## 7. Validation
+
+First run the targeted tests:
+
+.\mvnw.cmd "-Dtest=PaymentStateMachineTests" test
+
+Then run the complete verification:
+
+.\mvnw.cmd clean verify
+
+Report:
+
+- Exact commands and exit codes.
+- New unit test invocation count.
+- Total unit and integration test counts.
+- Failures, errors and skipped tests.
+- Checkstyle results.
+- JaCoCo coverage for the new domain classes.
+- Existing foundation test regression results.
+
+Inspect the actual generated reports.
+
+Do not disable tests or quality checks.
+
+If an unrelated foundation failure occurs,
+report it instead of modifying unrelated code.
+
+## 8. Restrictions
+
+Do not:
+
+- Create database migrations.
+- Create Payment entities or repositories.
+- Implement Wallet or Account interfaces.
+- Implement idempotency.
+- Implement Fraud or Audit.
+- Implement REST endpoints.
+- Implement RabbitMQ or Outbox.
+- Add Maven dependencies.
+- Modify CI workflows.
+- Modify unrelated files.
+- Freeze exported DTOs or module contracts.
+- Change branches.
+- Commit, push, merge, or open a PR.
+
+Ahmed's designated formal TDD feature remains
+Payment Idempotency under D44.
+
+Do not misrepresent this lifecycle task as the
+required formal Red-Green-Refactor submission.
+
+## 9. Final Output
+
+Return:
+
+A. Requirement and Decision Traceability
+B. Design Explanation
+C. Files Created or Modified
+D. Complete Source Code of the New Files
+E. Test Matrix and Test Results
+F. Maven Verification and Quality Results
+G. Final Git Status and Diff Summary
+H. Limitations and Remaining Work
+I. Suggested Prompt Log Entry
+J. Recommended Commit Message
+
+Suggested commit subject:
+
+feat(payments): implement payment state machine
+
+Include the actual AI tool and model attribution
+required by the repository's AI usage policy
+in the proposed commit message and prompt log.
+Do not invent the model identity.
+
+Do not commit.
+
+Finish with:
+
+READY FOR HUMAN CODE REVIEW
+
+or:
+
+BLOCKED
+
+Stop after implementation and reporting.
+````
+
+</details>
