@@ -1,0 +1,243 @@
+@startuml
+title PayLink Phase 2 logical data ownership and ledger (design only)
+hide circle
+skinparam linetype ortho
+legend right
+  Proposed feature schema. Phase 1 ERD remains historical.
+  PK/FK/UQ are design constraints, not applied migrations.
+  See database-foundation.md for ownership and approval constraints.
+endlegend
+entity "accounts" as accounts {
+  * account_id : uuid PK
+  normalized_phone : varchar UQ
+  role, verification_level
+}
+entity "account_credentials" as credentials {
+  * account_id : uuid PK FK
+  password_hash, encoder
+}
+entity "login_sessions" as sessions {
+  * session_id : uuid PK
+  account_id : uuid FK
+  token_digest : UQ
+  expires_at, revoked_at
+}
+entity "account_blocks" as account_blocks {
+  * block_id : uuid PK
+  account_id : uuid FK
+  reason, expiry
+}
+entity "wallets" as wallets {
+  * wallet_id : uuid PK
+  account_id : uuid FK
+  currency : EGP
+}
+entity "ledger_accounts" as ledger_accounts {
+  * ledger_account_id : uuid PK
+  wallet_id : uuid FK (nullable)
+  kind, system_code, currency
+}
+entity "financial_movements" as financial_movements {
+  * movement_id : uuid PK
+  operation_key : UQ
+  payment_id, top_up_id : FK (source)
+  kind, occurred_at
+}
+entity "ledger_entries" as ledger_entries {
+  * movement_id, line_no : PK
+  ledger_account_id : uuid FK
+  signed_amount : numeric(18,2)
+  currency : EGP
+}
+entity "top_ups" as top_ups {
+  * top_up_id : uuid PK
+  destination_wallet_id : uuid FK
+  source_agent_wallet_id : uuid FK (cash only)
+  merchant_reference : UQ (card only)
+  transfer_key : cash only
+  funding_type, amount, status
+}
+entity "commission_awards" as commission_awards {
+  * payment_id : uuid PK FK
+  movement_id : uuid FK UQ
+  agent_wallet_id : uuid FK
+  amount : numeric(18,2)
+}
+entity "billers" as billers {
+  * biller_id : uuid PK
+  code : UQ
+  active
+}
+entity "biller_services" as biller_services {
+  * service_id : uuid PK
+  biller_id : uuid FK
+  service_code, bounds, active
+}
+entity "service_input_fields" as service_input_fields {
+  * field_id : uuid PK
+  service_id : uuid FK
+  field_key, required
+}
+entity "fee_rules" as fee_rules {
+  * rule_id : uuid PK
+  service_id : uuid FK
+  strategy, amount, rate
+}
+entity "fee_tiers" as fee_tiers {
+  * tier_id : uuid PK
+  rule_id : uuid FK
+  upper_bound, fee
+}
+entity "promotions" as promotions {
+  * promotion_id : uuid PK
+  biller_id : uuid FK
+  date range, status
+}
+entity "payment_quotes" as payment_quotes {
+  * quote_id : uuid PK
+  payer_account_id, service_id : FK
+  biller_input_snapshot
+  principal, fee, total, expires_at
+}
+entity "payments" as payments {
+  * payment_id : uuid PK
+  payer_account_id, payer_wallet_id, quote_id : FK
+  public_reference : UQ
+  idempotency_key, request_fingerprint
+  principal, fee, total, currency
+  state, admission_date
+}
+entity "payment_status_history" as payment_status_history {
+  * payment_id, sequence : PK
+  from_state, to_state, evidence_ref
+}
+entity "status_inquiry_attempts" as status_inquiry_attempts {
+  * payment_id, attempt_no : PK
+  due_at, lease, result
+}
+entity "payment_attempts" as payment_attempts {
+  * attempt_id : uuid PK
+  payer_account_id : uuid FK
+  admission_key, attempted_at
+}
+entity "biller_callback_receipts" as biller_callback_receipts {
+  * receipt_id : uuid PK
+  biller_id : uuid FK
+  provider_event_id, fingerprint
+}
+entity "payment_outbox" as payment_outbox {
+  * event_id : uuid PK
+  payment_id : uuid FK
+  version, payload, state, lease
+}
+entity "notifications" as notifications {
+  * notification_id : uuid PK
+  event_id, recipient_id, channel
+  state, next_attempt_at
+}
+entity "notification_attempts" as notification_attempts {
+  * notification_id, attempt_no : PK
+  result, sent_at
+}
+entity "settlement_files" as settlement_files {
+  * file_id : uuid PK
+  biller_id : uuid FK
+  business_date, digest, revision
+}
+entity "settlement_records" as settlement_records {
+  * file_id, row_no : PK
+  biller_payment_reference
+  amount, currency, status
+}
+entity "reconciliation_reports" as reconciliation_reports {
+  * report_id : uuid PK
+  business_date, input_revision
+}
+entity "reconciliation_differences" as reconciliation_differences {
+  * difference_id : uuid PK
+  report_id : uuid FK
+  payment_id : uuid FK (nullable)
+  evidence, disposition
+}
+entity "reconciliation_outbox" as reconciliation_outbox {
+  * event_id : uuid PK
+  aggregate_ref, type, version
+  payload, state, lease
+}
+entity "audit_log_entries" as audit_log_entries {
+  * audit_id : uuid PK
+  movement_id : uuid FK (optional)
+  actor, action, time, reason
+  entity_ref, correlation_id
+}
+entity "configuration_items" as configuration_items {
+  * config_key : PK
+  typed_value, version
+}
+
+accounts ||--o{ credentials : auth identity
+accounts ||--o{ sessions : sessions
+accounts ||--o{ account_blocks : blocking
+accounts ||--o{ wallets : wallet owner
+wallets |o--o{ ledger_accounts : available and held
+wallets ||--o{ top_ups : destination wallet
+wallets |o--o{ top_ups : source agent wallet for cash
+wallets ||--o{ commission_awards : agent credit
+financial_movements ||--|{ ledger_entries : balanced postings
+ledger_accounts ||--o{ ledger_entries : same-currency accounts
+payments |o--o{ financial_movements : financial source
+top_ups |o--o{ financial_movements : funding source
+payments ||--o| commission_awards : zero or one award
+financial_movements ||--o| commission_awards : award posting
+billers ||--o{ biller_services : catalog
+biller_services ||--o{ service_input_fields : input metadata
+biller_services ||--o{ fee_rules : pricing
+fee_rules ||--o{ fee_tiers : tiers
+billers ||--o{ promotions : discount
+accounts ||--o{ payment_quotes : authenticated quote owner
+biller_services ||--o{ payment_quotes : quoted service
+payment_quotes ||--o{ payments : accepted quote
+wallets ||--o{ payments : payer's own wallet
+accounts ||--o{ payments : authenticated payer
+payments ||--o{ payment_status_history : transitions
+payments ||--o{ status_inquiry_attempts : scheduled attempts
+accounts ||--o{ payment_attempts : distinct admissions
+billers ||--o{ biller_callback_receipts : provider dedupe
+payments ||--o{ payment_outbox : committed events
+payment_outbox ..> notifications : event contract, no cross-module write
+notifications ||--o{ notification_attempts : delivery
+billers ||--o{ settlement_files : provider evidence
+settlement_files ||--o{ settlement_records : batch records
+reconciliation_reports ||--o{ reconciliation_differences : reported differences
+payments |o--o{ reconciliation_differences : counterpart if known
+financial_movements |o--o{ audit_log_entries : audit evidence
+reconciliation_reports ..> reconciliation_outbox : report event (reference)
+note bottom of ledger_accounts
+  Wallet AVAILABLE and HELD.
+  System CARD_CLEARING,
+  BILLER_PAYABLE (per biller), FEE_INCOME.
+  Wallet/bucket and system-code/currency uniqueness.
+end note
+note bottom of financial_movements
+  Operation key unique. Stable hold identity.
+  Capture or release once per payment.
+  Deferred same-currency zero-sum check across postings.
+  Append-only via database permissions and guards.
+end note
+note right of payments
+  UQ(payer_account_id, idempotency_key).
+  Compare stored request_fingerprint separately.
+  Payer owns funding wallet and accepted quote.
+  Persist immutable intent, price and currency.
+  Exact lifecycle states from brief section 2.5.
+end note
+note right of top_ups
+  Agent cash UQ(source_agent_wallet_id, transfer_key).
+  One balanced movement between distinct AVAILABLE accounts.
+  Card reference remains separately unique.
+end note
+note right of biller_callback_receipts
+  UQ(biller_id, provider_event_id).
+  Match digest on replay, audit duplicates/conflicts.
+end note
+@enduml

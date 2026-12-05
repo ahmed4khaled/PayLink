@@ -34,5 +34,69 @@ jobs:
       - name: Verify Java Version
         run: java -version
 
-      - name: Build and Run Tests
+      - name: Build, Test with PostgreSQL, and Check Style
         run: ./mvnw -B clean verify
+
+      - name: Verify required test and coverage reports
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          from xml.etree import ElementTree
+          from zipfile import ZipFile
+
+          required = {
+              "surefire-reports/TEST-com.paylink.paylink.PaylinkApplicationTests.xml": {
+                  "contextLoads",
+                  "servesOpenApiAndSwaggerUi",
+              },
+              "surefire-reports/TEST-com.paylink.paylink.shared.MoneyTests.xml": {
+                  "addsAndSubtractsExactly",
+                  "preservesPrecisionWithoutChoosingARoundingPolicy",
+                  "rejectsArithmeticAcrossCurrencies",
+              },
+              "failsafe-reports/TEST-com.paylink.paylink.PostgresMigrationIT.xml": {
+                  "migratesOnceAcrossApplicationRestarts",
+                  "defaultMigrationLocationExcludesTestFixture",
+              },
+              "failsafe-reports/TEST-com.paylink.foundationfixture.JpaFoundationIT.xml": {
+                  "validatesMigratedSchemaAndPersistsAcrossTransactions",
+                  "rollsBackFlushedInsert",
+                  "rejectsSchemaWithoutMappedTable",
+                  "pessimisticWriteLockBlocksIndependentTransactionUntilRelease",
+              },
+          }
+          for report, expected in required.items():
+              suite = ElementTree.parse(Path("target") / report)
+              passed = {
+                  case.attrib["name"] for case in suite.findall("testcase")
+                  if all(case.find(state) is None for state in ("failure", "error", "skipped"))
+              }
+              if not expected <= passed:
+                  raise SystemExit(f"{report}: required tests did not pass: {sorted(expected - passed)}")
+
+          if not Path("target/site/jacoco/jacoco.xml").is_file():
+              raise SystemExit("JaCoCo did not generate its XML report")
+
+          with ZipFile(next(Path("target").glob("paylink-*.jar"))) as jar:
+              forbidden = (
+                  "BOOT-INF/classes/db/foundation-test/",
+                  "BOOT-INF/classes/db/jpa-foundation-test/",
+                  "BOOT-INF/classes/com/paylink/foundationfixture/",
+                  "BOOT-INF/classes/com/paylink/paylink/PostgresMigrationIT.class",
+                  "BOOT-INF/lib/testcontainers",
+              )
+              if any(name.startswith(forbidden) for name in jar.namelist()):
+                  raise SystemExit("Test-only code, dependencies or migrations in the application JAR")
+          PY
+
+      - name: Upload verification reports
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: paylink-verification-reports
+          path: |
+            target/surefire-reports/*.xml
+            target/failsafe-reports/*.xml
+            target/site/jacoco/
+            target/checkstyle-result.xml
+          if-no-files-found: warn

@@ -6,6 +6,18 @@ PayLink is a payment platform project developed as part of a university year-wor
 
 The goal of PayLink is to build a platform for managing payment operations and related services.
 
+The Phase 2 foundation uses Spring Data JPA/Hibernate with PostgreSQL, Flyway, exact-decimal money,
+and OpenAPI tooling. Business modules and the production schema are still being designed.
+
+- [Module boundaries and contracts](docs/phase2/module-contracts.md)
+- [Database foundation and migration ownership](docs/phase2/database-foundation.md)
+- [Phase 2 logical ERD](docs/phase2/database-erd.puml)
+- [Team decision register](docs/phase2/team-decisions.md)
+- [Student Brief traceability](docs/phase2/student-brief-traceability.md)
+- [Instructor clarifications](docs/phase2/instructor-clarifications.md)
+- [Ownership and roadmap](docs/phase2/development-roadmap.md)
+- [Architecture decision records](docs/adr/)
+
 ## Development Workflow
 
 - `main`: Stable branch.
@@ -37,6 +49,12 @@ curl --fail http://localhost:8080/actuator/health
 
 Wait until both `paylink-db` and `paylink-api` report `healthy`. The API waits for the PostgreSQL health
 check before starting. Its health check calls `/actuator/health`.
+Flyway is the only schema manager. It uses the configured PostgreSQL data source and looks for production
+migrations in `classpath:db/migration`. Hibernate validates mapped tables without creating or updating them.
+Open Session in View is disabled. No production business tables or entities are present yet, so an empty
+migration location is expected. The migration and JPA fixtures are exclusive to the test source set.
+Local API documentation is available at `http://localhost:8080/v3/api-docs` and Swagger UI at
+`http://localhost:8080/swagger-ui/index.html`.
 
 Stop the services while keeping the named database volume:
 
@@ -52,7 +70,14 @@ Use the Maven wrapper from the repository root:
 ./mvnw -B clean verify
 ```
 
-`verify` builds the application, runs the tests, and runs Checkstyle. To run only tests or lint, use:
+`verify` builds the application, runs Surefire unit and Spring web smoke tests, runs Failsafe
+`*IT` tests against disposable PostgreSQL 17 through Testcontainers, generates JaCoCo reports,
+and runs Checkstyle. Start the Docker daemon before running it. Testcontainers starts its own databases.
+The integration suites cover Flyway re-run safety and fixture isolation, JPA read/write and rollback,
+Hibernate rejection of a missing mapped table, and a competing pessimistic lock in another transaction.
+The DB-free web smoke test checks startup and generated API docs. The integration suites verify JPA itself.
+
+To run the fast test suite or lint without a running Docker daemon:
 
 ```sh
 ./mvnw -B test
@@ -60,12 +85,21 @@ Use the Maven wrapper from the repository root:
 ```
 
 On Windows, use `mvnw.cmd` in place of `./mvnw`.
+Reports are generated in `target/surefire-reports`, `target/failsafe-reports`, and `target/site/jacoco`.
+Use `clean verify` for coverage across both test phases. The foundation generates reports without a percentage gate.
+
+For business features using TDD, keep a Red commit with a failing behavior assertion, a Green
+commit with the smallest passing change, and a Refactor commit with the tests still passing.
+Record the commits and evidence in the PR. Use a merge method that preserves the sequence.
 
 ### Continuous integration
 
-GitHub Actions runs the Maven wrapper on pushes to `main`, `develop`, and `feature/**`, and on pull requests
+GitHub Actions runs the Maven wrapper on pushes to branches and on pull requests
 targeting `main` or `develop`. Pushing the `phase-1` tag also starts the workflow. CI uses Java 27 and
-`./mvnw -B clean verify`, so build, tests, and Checkstyle must all pass.
+`./mvnw -B clean verify`. The workflow checks the named unit, web, PostgreSQL and JPA tests ran and passed,
+checks the application JAR excludes test fixtures, and uploads test XML, coverage, and Checkstyle reports.
+All-component image CI, the mock billers, RabbitMQ and local CD are later milestones. The foundation
+Compose stack contains the API and database. See the [delivery plan](docs/adr/ADR-005-local-deployment.md).
 
 ## Team
 
