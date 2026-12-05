@@ -12,6 +12,7 @@
 | 2026-12-02 | PayLink Team | Phase 2 technical foundation | Codex (GPT-6.2) | [Original implementation prompt](#phase-2-technical-foundation-prompt) | Added build and test tooling, a test-only Flyway migration, exact-decimal money, draft contracts and schema, ADRs, and the decision register. Local Java 27 verification passed with five unit/web tests, two PostgreSQL integration tests, and zero Checkstyle violations. JaCoCo generated a report. | Ready for team review. Local tests verified the foundation. GitHub Actions still needs a run after an approved push. Production schema and business policies are awaiting review. |
 | 2026-12-03 | PayLink Team | Phase 2 pre-merge JPA and team alignment | Codex (GPT-6.2-sol) | [Original revision prompt](#phase-2-pre-merge-revision-prompt) | Replaced the direct JDBC starter with JPA, retained Flyway, and added PostgreSQL mapping, rollback and lock tests. Consolidated team decisions, verified the Student Brief and tracked policy gaps. Local Maven verify passed 11 tests with zero skips and zero Checkstyle violations. The local CI guard passed for both IT suites and JAR fixture exclusion. The isolated Docker image and Compose startup passed, with HTTP 200 from Actuator, OpenAPI and Swagger UI and safe cleanup. | Corrected the initial MVC test setup after JPA repositories tried to start without Hibernate. Final revision awaits human review. |
 | 2026-12-03 | PayLink Team | Phase 2 approved decision and design alignment | Codex (GPT-6.2-sol) | [Decision update, resumption and publication prompts](#phase-2-approved-decision-update-prompts) | Checked D19, D47, D21 and E17 against the official Student Brief. Aligned the register, contracts, logical schema, clarification and traceability records, and future test plan. | The requester approved the documentation alignment and authorized publication on 3 December 2026. Required teammate PR review remains pending. The ERD passed structural checks. PlantUML parser and render validation were unavailable. Business implementation and performance measurements remain future work. |
+| 2026-12-05 | Ahmed | AH-003C shared Java contracts | OpenAI Codex (`gpt-6.2-sol`) | [Original implementation prompt](#ah-003c-shared-java-contracts-prompt) | Implemented eleven `0.1.0-review` contract files and seven JUnit test classes. Bound Fraud attempts to the locked payer, propagated trusted Wallet actor context, and separated safe receipt references from internal evidence. The targeted run passed 48 tests. Java 27 `clean verify` passed 53 Surefire and 6 PostgreSQL integration tests, including all 11 existing foundation invocations, with zero failures, errors, skips or Checkstyle violations. JaCoCo generated reports, and compiled dependency inspection found no module cycles or forbidden API dependencies. | Ahmed authorized implementation for review. Teammate and instructor approval of the declarations remains unverified. The tests cover structure rather than business behavior. Idempotency TDD, business adapters, ledger posting, schema and instructor-dependent policy remain open. |
 
 ---
 
@@ -1498,3 +1499,477 @@ Begin with repository inspection, PR status verification, and official source re
 On 3 December 2026, the requester supplied **PayLink — Update Approved Team Decisions and Align Project Documentation** and followed it with **Resume the Approved Decision Update Task**. The follow-up authorized documentation edits on the existing foundation branch for PR #13 while it remained open. The combined request was to verify the official Student Brief, record self-funded agent payments and Admin-only agent creation, agent cash wallet transfers, payer-scoped idempotency and the performance test method, then align active Phase 2 design and requirements traceability. The requested handoff was a validated local diff and a report for human review before any commit or push.
 
 In **Publish the Approved Phase 2 Decision Updates**, the requester approved the documentation alignment and authorized committing the nine reviewed files, pushing the existing foundation branch and updating PR #13. The request also calls for verification of GitHub Actions on the published commit. Teammate review and merge authorization remain separate.
+
+## AH-003C Shared Java Contracts prompt
+
+<details>
+<summary>Original implementation prompt supplied by Ahmed</summary>
+
+````text
+# PayLink — AH-003C: Implement Shared Java Contracts
+
+## Authorization
+
+Proceed with implementation of the AH-003B
+PayLink Shared Contracts 0.1.0-review proposal.
+
+Ahmed authorizes the contract-first implementation
+direction and the proposed initial Java contract set.
+
+Do not wait for teammate business implementations.
+
+Do not claim that Sama, Basmala or the instructor
+have approved the exact declarations.
+
+## 1. Repository Preparation
+
+Inspect the current branch, HEAD and working tree.
+
+Fetch origin.
+
+Verify the latest develop baseline.
+
+Previously verified develop:
+
+ce28ac70c38364c59e130330b52b2502737bbe80
+
+Check PR #14 and newly published teammate work.
+
+Preserve all existing changes.
+
+If develop has advanced, inspect the changes and
+check compatibility before proceeding.
+
+Create an independent branch:
+
+feature/shared-module-contracts
+
+from the verified origin/develop.
+
+Do not stack this branch on PR #14.
+
+Stop if unexpected local changes or incompatible
+teammate contracts exist.
+
+## 2. Implementation Scope
+
+Implement the eleven proposed Java files from
+the complete AH-003B section L specification.
+
+Base package:
+
+com.paylink.paylink
+
+Files:
+
+shared/ContractValues.java
+shared/ContractIds.java
+accounts/api/AccountPort.java
+auth/api/ActorContext.java
+wallet/api/WalletPort.java
+catalog/api/CatalogPort.java
+fees/api/FeePort.java
+integration/api/BillerAdapter.java
+payments/api/PaymentUseCases.java
+fraud/api/FraudPort.java
+audit/api/AuditPort.java
+
+Reuse the existing shared/Money.java.
+
+Do not duplicate or silently modify Money.
+
+Preserve the proposed module dependency direction.
+
+Use Java records, sealed interfaces and ordinary
+interfaces as specified.
+
+Follow existing Java and Checkstyle conventions.
+
+## 3. Pre-Implementation Contract Review
+
+Before writing the files, resolve structural
+inconsistencies in the proposed declarations.
+
+Review these specific points:
+
+A. Fraud attempt information
+
+Determine how Fraud can obtain the qualifying
+attempt count for velocity evaluation.
+
+Do not finalize instructor-dependent thresholds,
+attempt qualification or exposure policies.
+
+B. Account blocking
+
+Identify the future Accounts-owned block command.
+
+Do not implement or silently freeze unresolved
+automatic/manual block policy.
+
+C. Audit actor propagation
+
+Ensure the Wallet implementation can obtain the
+trusted actor and correlation information needed
+for required financial audit facts.
+
+Do not trust client-supplied actor information.
+
+Do not introduce a dependency cycle.
+
+D. Payment result representation
+
+Review whether PaymentView sufficiently represents
+the original successful payment result and safe
+provider receipt required for HC-01.
+
+Preserve the distinction between internal evidence
+and customer-visible result data.
+
+E. Commission calculation and posting
+
+Preserve Basmala's calculation responsibility and
+Sama's ledger posting responsibility.
+
+Do not create zero-value ledger postings.
+
+F. Dispatch recovery
+
+Keep dispatch claim, actual send evidence and
+definitive outcome distinct.
+
+Do not implement or silently resolve ambiguous
+dispatch recovery in this contract-only task.
+
+Make small structural corrections where justified
+by existing approved decisions.
+
+Document every deviation from AH-003B.
+
+If a correction requires a new financial,
+security or instructor-dependent policy decision,
+stop and request human review.
+
+Do not silently invent a policy.
+
+## 4. Contract Validation
+
+Implement the reviewed structural validation:
+
+- Non-null required fields.
+- Non-nil UUID identities.
+- Nominal identity type separation.
+- Bounded case-sensitive identifier tokens.
+- Immutable copies of maps and lists.
+- Valid subscriber field structures.
+- Strict UTF-8 encodability.
+- Exact EGP validation.
+- NUMERIC(18,2) range validation.
+- Rejection of supplied scale above two.
+- Positive principal.
+- Non-negative fee.
+- Exact principal-plus-fee total.
+- Definitive provider outcome evidence.
+- Consistent hold and movement identity.
+
+Do not round invalid supplied amounts.
+
+Do not change Money.equals semantics.
+
+Do not confuse structural DTO validation with
+authentication, authorization or provider
+evidence verification.
+
+## 5. Financial Contract Documentation
+
+Add appropriate JavaDoc for important guarantees.
+
+Wallet:
+
+- Full principal-plus-fee hold.
+- No posting for insufficient funds.
+- Stable operation identity.
+- Matching replay returns original movement.
+- Changed operation material conflicts.
+- Capture and release are mutually exclusive.
+- Disposal derives financial data from the hold.
+- Posting joins the caller transaction.
+- Required audit failure causes rollback.
+
+Accounts:
+
+- Trusted payer identity.
+- Admission lock joins caller transaction.
+- Wallet ownership resolution.
+- Replay is resolved before new admission effects.
+
+Integration:
+
+- No HTTP under financial database locks.
+- Timeout does not establish definitive failure.
+- Definitive evidence must be authoritative.
+- Stable provider correlation.
+- No blind redispatch after ambiguous submission.
+
+Payment:
+
+- Payer-scoped idempotency.
+- Original reference and result/current state.
+- Changed-intent conflict.
+- No repeated admission or financial effects.
+
+These are contract guarantees, not claims that
+their implementations already exist.
+
+## 6. Contract Tests
+
+Create focused JUnit Jupiter tests.
+
+Suggested organization:
+
+src/test/java/com/paylink/paylink/shared/
+    ContractIdsTests.java
+    ContractValuesTests.java
+
+src/test/java/com/paylink/paylink/accounts/api/
+    AccountPortTests.java
+
+src/test/java/com/paylink/paylink/auth/api/
+    ActorContextTests.java
+
+src/test/java/com/paylink/paylink/wallet/api/
+    WalletPortTests.java
+
+src/test/java/com/paylink/paylink/catalog/api/
+    CatalogPortTests.java
+
+src/test/java/com/paylink/paylink/fees/api/
+    FeePortTests.java
+
+src/test/java/com/paylink/paylink/integration/api/
+    BillerAdapterTests.java
+
+src/test/java/com/paylink/paylink/payments/api/
+    PaymentUseCasesTests.java
+
+src/test/java/com/paylink/paylink/fraud/api/
+    FraudPortTests.java
+
+src/test/java/com/paylink/paylink/audit/api/
+    AuditPortTests.java
+
+Adjust test organization if a simpler structure
+better matches repository conventions.
+
+Cover valid construction and meaningful invalid
+boundary cases.
+
+Include:
+
+- Null and nil UUID rejection.
+- Identity equality and type separation.
+- Token length and character boundaries.
+- Case-sensitive identifiers.
+- Non-EGP rejection.
+- Negative and zero amount rules.
+- Excess fractional precision.
+- Maximum monetary range and overflow.
+- Exact total comparison across valid scales.
+- Defensive collection copying.
+- Invalid subscriber fields.
+- Duplicate subscriber schema names.
+- Invalid UTF-8 input.
+- Missing definitive outcome evidence.
+- Hold ID and movement ID mismatch.
+- Invalid limit ranges.
+- Required actor and audit fields.
+
+Use parameterized tests where appropriate.
+
+Do not create meaningless tests solely to
+increase coverage.
+
+Do not claim that DTO tests prove real financial
+posting, authorization or transaction safety.
+
+## 7. Module Dependency Verification
+
+Verify:
+
+- Integration does not depend on Payment.
+- Accounts does not depend on Wallet implementation.
+- Exported APIs do not expose JPA entities.
+- Exported APIs do not import payments.domain.
+- No module accesses another module's repositories.
+- No circular module dependencies are introduced.
+
+Use existing tooling where possible.
+
+Do not introduce ArchUnit or other new Maven
+dependencies without separate authorization.
+
+## 8. Documentation
+
+Update the relevant existing documentation:
+
+docs/phase2/module-contracts.md
+docs/phase2/database-foundation.md
+docs/phase2/development-roadmap.md
+
+Update the existing decision register only where
+needed to record actual proposal status.
+
+Document:
+
+- Exact implemented signatures.
+- Stable PL-* contract identifiers.
+- Contract version 0.1.0-review.
+- Owners and consumers.
+- Ahmed authorization.
+- Pending teammate confirmation.
+- Pending instructor decisions.
+- Structural corrections from AH-003B.
+- Deferred contracts and implementation work.
+
+Record the proposed migration allocation:
+
+V1 accounts_base
+V2 wallet_accounts
+V3 audit_facts
+V4 base_ledger_and_funding
+V5 catalog_electroco_base
+V6 fee_rules
+V7 payment_admission
+V8 payment_ledger_links
+V9 fraud_attempts
+
+Mark these versions as proposed and unreserved
+unless actual coordination establishes otherwise.
+
+Do not create SQL migrations.
+
+Do not mark instructor-dependent decisions as
+resolved.
+
+## 9. Team Handoff
+
+Prepare exact implementation handoffs for:
+
+Sama:
+- Accounts
+- Authentication
+- Wallet and Ledger
+- Transaction guarantees
+- Audit actor propagation
+- Proposed migration dependencies
+
+Basmala:
+- Catalog
+- Fees
+- Biller Integration
+- Provider evidence mapping
+- Subscriber field conventions
+- Proposed migration dependencies
+
+Use the actual implemented Java declarations,
+not outdated AH-003A draft signatures.
+
+State that owner review remains pending.
+
+## 10. Verification
+
+Run the targeted contract tests.
+
+Then run:
+
+.\mvnw.cmd clean verify
+
+Inspect:
+
+- Compilation.
+- Surefire results.
+- Failsafe results.
+- Checkstyle.
+- JaCoCo reports.
+- Existing regression tests.
+- Module dependency direction.
+
+Report actual commands, exit codes, counts
+and report locations.
+
+Distinguish coverage of structural contracts
+from coverage of business domain behavior.
+
+Do not claim that the final domain coverage
+requirement is satisfied by DTO tests.
+
+Fix genuine implementation and formatting issues.
+
+Do not disable checks or weaken tests.
+
+## 11. Prompt Log
+
+Follow the repository's existing prompt-log
+and AI attribution conventions.
+
+Record the actual prompt, tool/model, changes,
+verification results and limitations.
+
+## 12. Restrictions
+
+Do not implement:
+
+- Payment orchestration.
+- Payment idempotency.
+- Real Accounts or Wallet services.
+- Ledger posting.
+- Fee calculation strategies.
+- ElectroCo HTTP adapters.
+- Fraud policy.
+- Audit persistence.
+- JPA entities or repositories.
+- REST controllers.
+- Spring beans.
+- Flyway migrations.
+- RabbitMQ or outbox.
+
+Do not create temporary AH-004A interfaces.
+
+Do not modify AH-002 state-machine files.
+
+Do not add dependencies.
+
+Do not commit, push, open a PR or merge.
+
+Leave changes available for human code review.
+
+## 13. Final Report
+
+Return:
+
+A. Repository Status
+B. Implemented File Manifest
+C. Structural Corrections to AH-003B
+D. Complete Production Source Code
+E. Complete Test Source Code
+F. Contract and Dependency Review
+G. Test Results
+H. Checkstyle and Coverage Results
+I. Documentation Changes
+J. Sama Handoff
+K. Basmala Handoff
+L. Remaining Decisions and Limitations
+M. Git Diff Summary and Final Status
+
+Finish with:
+
+READY FOR SHARED CONTRACT CODE REVIEW
+
+or:
+
+BLOCKED — DECISION REQUIRED
+
+Stop and wait for human review.
+````
+
+</details>

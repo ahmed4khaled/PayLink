@@ -44,4 +44,24 @@ Each movement has a stable operation key and at least two same-currency nonzero 
 
 Ahmed allocates versions and dependencies. Sama writes Accounts/Auth/Wallet migrations and verifies all migration paths in CI. Basmala writes Catalog/Fees/Integration/Reconciliation migrations. Ahmed writes Payments/Fraud/Notifications/Audit/limit configuration migrations. First create role/account/ledger foundations and catalog, then payments/quotes, FKs and movements, then callbacks, outbox/notification records, settlement tables and reports as features land. Add cross-module references after their owners' base tables exist. Review upgrade and clean DB validation for every migration. An applied version is immutable. The fixture `V1` namespaces are test-only and do not reserve a production Flyway version.
 
-Before feature branches add numbered SQL, Ahmed should publish a version allocation with the table owners. Accounts and Wallet agree their base IDs first, alongside Catalog and the Audit base table. Payment quotes and payment rows need the account, wallet and service tables before referencing them. Either create payment/top-up-dependent ledger FKs after their targets exist or add those FKs in a later migration. Apply the same ordering to the optional Audit-to-movement FK. Test both an empty database and an upgrade from the last merged schema. This dependency order proposes no production version numbers or business DDL. The future plan must include payer and payer-wallet ownership references for Payment, payer-scoped quotes, the D21 unique pair and separate fingerprint, and D47 references for both wallets, stable transfer identity and correlated audit.
+Before feature branches add numbered SQL, Ahmed should confirm the version allocation with the table owners. Test both an empty database and an upgrade from the last merged schema. The plan must preserve payer and wallet ownership, payer-scoped quote and payment identity, D21 uniqueness and fingerprint, and D47 source/destination ownership and audit.
+
+### PL-MIG-01 · Proposed and unreserved
+
+The AH-003B sequence moves base postings ahead of Payment so a wallet can be funded before admission. No production migrations are implemented. The test-only `V1` fixtures do not reserve a version.
+
+| Version and filename | Owner | Tables, constraints and prerequisites |
+|---|---|---|
+| `V1__accounts_base.sql` | Sama | Accounts and blocks, account identity, roles, verification and normalized-phone uniqueness. |
+| `V2__wallet_accounts.sql` | Sama | Wallets and ledger accounts, account FK, currency and bucket uniqueness. After V1. |
+| `V3__audit_facts.sql` | Ahmed | Audit facts and unique fact IDs. Keep movement references scalar initially. |
+| `V4__base_ledger_and_funding.sql` | Sama | Base movements, entries, posting key uniqueness and funding sources. After V2 and coordinated V3. Leave payment source IDs without the Payment FK here. |
+| `V5__catalog_electroco_base.sql` | Basmala | Billers, services, subscriber input metadata and keys. |
+| `V6__fee_rules.sql` | Basmala | First fee rules and related configuration after V5. |
+| `V7__payment_admission.sql` | Ahmed | Payer-owned quotes, payments, history, dispatch claim metadata, unique payer/key and public reference, fingerprint version and bytes. After V1, V2 and V5. |
+| `V8__payment_ledger_links.sql` | Sama with Ahmed | Payment FK and one capture-or-release guard over base movements after V4/V7. Keep the reverse hold reference scalar to avoid an insert cycle. |
+| `V9__fraud_attempts.sql` | Ahmed | Distinct admission attempts and account/time lookup after V1/V7. Keep disputed exposure/velocity policy outside constraints. |
+
+### PL-TX-01 · Review boundary
+
+AH-003C DTOs carry trusted actor and correlation data for future transactional audit. The database lock and rollback rules above describe implementation obligations. A durable claim is separate from actual send evidence, and neither establishes a definitive outcome. Ambiguous recovery remains open, with no basis for blind redispatch or fund release. The exact isolation protocol, wallet-ID comparator, physical uniqueness constraints and award record policy still require owner review.

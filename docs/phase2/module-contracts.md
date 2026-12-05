@@ -1,6 +1,6 @@
 # Phase 2 module contracts
 
-3 December 2026 · Team-approved boundaries with **draft signatures**. The [decision register](team-decisions.md) controls policy. TA-sensitive policies, DTO fields and provider details marked open below remain unfrozen. Only `shared.Money` and technical scaffolding are implemented.
+The [decision register](team-decisions.md) controls policy. Team-approved boundaries are distinct from the Java review baseline. TA-sensitive rules and provider details marked open remain unfrozen.
 
 ## Shared rules
 
@@ -10,7 +10,40 @@ Implicit infrastructure is limited to the shared transaction manager and composi
 
 Use exact `Money(BigDecimal, Currency)`. The generic foundation record preserves input scale, rejects arithmetic across currencies and retains Java record equality. D10 sets EGP, validation of supplied precision, and `HALF_UP` for **calculated results** at the business boundary. Proposed HTTP wire representation is a decimal string with currency. Map stable problem codes and correlation IDs at `/api/v1` boundaries. Business outcomes (decline, rejection or uncertainty) remain structured outcomes. Invalid input is 400 or 422, authentication/authorization 401/403, unknown references 404, and changed idempotent intent/conflicts 409.
 
-In the table, table names and event envelopes are design candidates. None is a production migration. Events are illustrative business facts with stable IDs, version and minimal payload.
+Table names and event envelopes are design candidates. Events are illustrative business facts with stable IDs, version and minimal payload.
+
+## Shared Java contracts `0.1.0-review`
+
+Ahmed authorized implementing this contract-first baseline. The Java interfaces, records and structural checks exist on the AH-003C branch. The declarations are review proposals pending Sama and Basmala's confirmation where they own or consume a contract. The instructor register retains its existing status. Terms such as replay, transaction joining and atomic settlement below specify required behavior for future implementations.
+
+| Stable ID | Owner and consumers | Implemented Java boundary |
+|---|---|---|
+| PL-ID-01–11 | Owner APIs and three neutral shared IDs. Accounts/Auth/Wallet: Sama. Catalog/Fees/Integration: Basmala. Payment: Ahmed. | `AccountPort.AccountId`, `ContractIds.WalletId`, `ContractIds.PaymentId`, `PaymentUseCases.PaymentReference`, `WalletPort.HoldId`, `WalletPort.MovementRef`, `CatalogPort.ServiceId`, `PaymentUseCases.QuoteId`, `ActorContext`, `WalletPort.OperationKey`, `ContractIds.CorrelationId`. UUID IDs reject nil and null. Tokens are case-sensitive. |
+| PL-MNY-01 | Shared foundation and financial boundaries | Existing `shared.Money` is unchanged. `ContractValues` checks EGP, supplied scale at most two, `NUMERIC(18,2)` range, sign and exact totals. `Money.equals` still includes scale. Calculated pricing retains D10 rounding rules. |
+| PL-ACC-01/02 | Sama → Payment, Auth, Wallet, Fraud | `accounts.api.AccountPort.get(AccountId) → AccountView`; `lockForAdmission(AccountId) → AccountSnapshot`. Account view contains ID, role, verification and optional personal wallet. Snapshot adds block status. |
+| PL-ID-09 | Sama → Payment, Wallet, Audit | `auth.api.ActorContext.Authenticated(AccountId, AccountRole, CorrelationId)` and `SystemActor(String component, CorrelationId)`. Trusted server code constructs these. The DTO itself supplies no authentication. |
+| PL-WAL-01–05 | Sama → Payment | `wallet.api.WalletPort.balance(WalletId) → BalanceView`; `hold(HoldCommand) → HoldResult`; `capture(CaptureCommand) → MovementRef`; `release(ReleaseCommand) → MovementRef`; `creditCommission(CommissionPosting) → MovementRef`. |
+| PL-CAT-01 | Basmala → Payment, Fees | `catalog.api.CatalogPort.getService(ServiceId) → ServiceDefinition`. Response carries biller and provider-service codes, active status and immutable subscriber field rules. |
+| PL-FEE-01/02 | Basmala → Payment | `fees.api.FeePort.quote(ServiceId, Money, LocalDate) → FeeQuote` with service, business date, principal, fee, total and pricing evidence reference. `calculateCommission(FeeQuote) → CommissionPlan` returns amount and pricing evidence, with posting owned by Wallet. |
+| PL-BIL-01 | Basmala → Payment composition | `integration.api.BillerAdapter.code() → String`; `inquire(BillInquiry) → InquiryResult`; `submit(BillerRequest) → BillerResult`; `inquireStatus(ProviderCorrelation) → BillerResult`. Integration owns `ProviderCorrelation`. Composition maps the Payment reference and outcome. |
+| PL-PAY-01–04 | Ahmed → web, composition, tests | `payments.api.PaymentUseCases.inquire(InquiryCommand, ActorContext) → QuoteView`; `pay(PayCommand, ActorContext) → PaymentView`; `get(PaymentReference, ActorContext) → PaymentView`; `applyOutcome(OutcomeEvidence) → OutcomeResult`. `PayCommand` carries only quote ID and client key. |
+| PL-FRD-01 | Ahmed → Payment | `fraud.api.FraudPort.recordAttempt(AttemptContext) → AttemptSnapshot`; `evaluate(FraudContext) → FraudDecision`. |
+| PL-AUD-01 | Ahmed → owner modules | `audit.api.AuditPort.append(AuditFact) → AuditId`. Fact carries stable ID, actor, action, reason, time, source, object reference and optional scalar movement ID. Correlation comes from the actor. |
+
+### Structural corrections from AH-003B
+
+- `AttemptSnapshot` carries `payerId`, and `FraudContext` requires it to match the locked account. Fraud evaluates the qualifying count from its own recorded attempts under the payer lock, using the eventual policy. No assumed count, window, exposure formula or threshold enters the API. A future Accounts-owned block command applies or updates block records. Its signature and rules are deferred.
+- Wallet `HoldCommand(payerId, walletId, paymentId, billerCode, principal, fee, key, actor)` requires a trusted `Authenticated` actor with the matching account ID. `CaptureCommand(paymentId, holdId, key, actor)`, `ReleaseCommand(paymentId, holdId, key, actor)` and `CommissionPosting(paymentId, agentPayerId, walletId, amount, key, actor)` accept trusted authenticated or system context for audit. Actor/correlation metadata is separate from financial replay material. `wallet.api → auth.api → accounts.api` is acyclic.
+- `BillerResult`, `OutcomeEvidence` and `PaymentView` carry an optional customer-safe receipt reference for successful results. Internal provider evidence is a separate field and is absent from `PaymentView`. The adapter is responsible for classifying a receipt as customer-safe. A successful outcome may have no exposed receipt.
+- Wallet derives capture split and release amount/destination from the original hold. Fees can return a zero commission plan. The Wallet posting contract requires a positive amount, leaving zero-award recording open. A durable dispatch claim, actual-send evidence and a definitive provider outcome are distinct. Ambiguous dispatch recovery remains a design decision.
+
+No additional business policy was selected. The interfaces do not add Accounts provisioning, block writing, provider HTTP, accounting, audit persistence, or Payment orchestration. Catalog discovery/admin, callback DTOs, Audit queries, Notifications, RabbitMQ and Outbox remain future contracts. The AH-004A temporary application seam is superseded. Future HC-01 tests use the same records and ports as the implementations.
+
+`PL-IDEM-01` and `PL-TX-01` remain review proposals. The client key is structurally limited to a case-sensitive ASCII token of 1–128 characters. The proposed HTTP header, SHA-256/versioned encoding, same-quote rules and exact persistence/locking protocol are not implemented. D21 replay effects and D12 financial lock constraints still govern future implementation.
+
+## Earlier module boundaries and wider design
+
+The table below preserves the wider module design. Where a draft overlaps with the implemented contract, the versioned API and corrections above describe this branch.
 
 | Module and owner | Purpose, draft ports and DTOs | Owned data, direction and transaction | Events, authorization and errors | Required proof, source and open decisions |
 |---|---|---|---|---|
