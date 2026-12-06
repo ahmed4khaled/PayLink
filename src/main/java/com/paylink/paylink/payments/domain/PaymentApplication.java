@@ -70,13 +70,9 @@ final class PaymentApplication implements PaymentUseCases {
         if (!(actor instanceof Authenticated payer) || payer.role() != AccountRole.CUSTOMER) {
             throw new PaymentFailure(Error.FORBIDDEN);
         }
-        var existing = payments.find(payer.accountId(), command.idempotencyKey());
-        if (existing.isPresent()) {
-            var saved = existing.get();
-            if (!saved.identity().quote().offer().quoteId().equals(command.quoteId())) {
-                throw new PaymentFailure(Error.IDEMPOTENCY_CONFLICT);
-            }
-            return saved.view();
+        var replay = resolveReplay(payer.accountId(), command);
+        if (replay.isPresent()) {
+            return replay.get();
         }
 
         var quote = quotes.find(command.quoteId()).orElseThrow(() -> new PaymentFailure(Error.NOT_FOUND));
@@ -132,6 +128,15 @@ final class PaymentApplication implements PaymentUseCases {
         recordMovement(paymentId, capture, payer, "CAPTURE", result.reasonCode(), clock.instant());
         status = states.transition(status, PaymentStatus.COMPLETED);
         return save(identity, status, Optional.of(result.reasonCode()), result.receiptReference());
+    }
+
+    private Optional<PaymentView> resolveReplay(AccountId payerId, PayCommand command) {
+        return payments.find(payerId, command.idempotencyKey()).map(saved -> {
+            if (!saved.identity().quote().offer().quoteId().equals(command.quoteId())) {
+                throw new PaymentFailure(Error.IDEMPOTENCY_CONFLICT);
+            }
+            return saved.view();
+        });
     }
 
     private PaymentView reject(PaymentIdentity identity, PaymentStatus current, String reason) {

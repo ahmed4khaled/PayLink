@@ -1935,3 +1935,28 @@ On 2026-12-06, the reviewed GREEN source and seven tests were re-run before the 
 
 - `.\mvnw.cmd '-Dtest=PaymentIdempotencyTests' test` finished at 20:25:57 Cairo time, exit 0, with seven passing tests.
 - `.\mvnw.cmd clean verify` finished at 20:26:48 Cairo time, exit 0, with 142 Surefire tests, six PostgreSQL integration tests and zero Checkstyle violations. There were zero failures, errors or skips, including all 82 payment state-machine tests.
+
+## AH-004C Payment Idempotency TDD — REFACTOR
+
+| Date | Author | Stage | Tool and model | Prompt | Summary of answer | Verdict and why |
+| --- | --- | --- | --- | --- | --- | --- |
+| 2026-12-06 | Ahmed | AH-004C, HC-01 and FR-10 | OpenAI Codex (`gpt-6.2-sol`) | Re-verify and commit GREEN locally, then make a minimal behavior-preserving refactor if justified. Verify the same cases and leave the change for human review. | Extracted the payer-scoped replay lookup and quote-ID comparison into the private `resolveReplay` method. The call remains after authorization and before quote validation or new admission. | A single method makes the early return and conflict path easier to see in `pay`. The immutable identity, persistence interface and test assertions already serve their purpose. |
+
+- RED commit `a1446972617bb1a4bcf87b351fb9b38943387f1d` preserves the original baseline and replay runs above. The single payment passed. The original replay test exited 1 with four failed assertions, including EGP 295.00 remaining instead of EGP 647.50 in the wallet double.
+- GREEN commit `54094c8035b7d1674f0e5e77ddf3a5b704a8a0db` preserves the reviewed implementation, seven scenarios and the GREEN re-run. Both Maven commands exited 0 before the commit.
+- REFACTOR remains local and uncommitted for human review. Only the private replay logic moved. The state machine, internal persistence interface, public contracts, and all seven tests and their assertions were kept as reviewed.
+
+Post-refactoring verification on 2026-12-06:
+
+- `.\mvnw.cmd '-Dtest=PaymentIdempotencyTests' test` finished at 20:27:49 Cairo time, exit 0, with seven passing tests.
+- `.\mvnw.cmd clean verify` finished at 20:28:39 Cairo time, exit 0, with 142 Surefire tests (including all 82 payment state-machine tests), six PostgreSQL integration tests and zero Checkstyle violations.
+- Both commands reported zero failures, errors or skips. `git diff --check` passed, and the index was empty. Build reports stayed under the ignored `target` directory.
+
+Remaining integration work:
+
+- The tests prove sequential application behavior. The recording repository is a map-based test double with no concurrency protection. PostgreSQL payment persistence, payer/key uniqueness and protection against concurrent admission remain future work.
+- The immutable accepted quote ID is the temporary intent discriminator. Canonical fingerprint fields, encoding and durable comparison remain open, as does reuse of a quote under a different key.
+- Payment currently appends financial movement audit facts. Assign those facts to Wallet during financial integration and implement Payment-owned transition audit facts separately.
+- Align the operation key format before financial integration. Replace the constructor-supplied daily exposure and limit snapshots with authoritative admission inputs.
+- Real transaction boundaries remain future work. Provider HTTP submission must run outside financial database locks. Non-confirmed and deferred outcomes remain unsupported.
+- The local application is unwired in Spring and exercises only the customer path. The full agent payment workflow remains future work.
