@@ -1854,35 +1854,109 @@ Stop after implementation and reporting.
 
 </details>
 
-## AH-005A Shared database schema foundation
+## AH-004A Payment Idempotency TDD — RED
 
 | Date | Author | Stage | Tool and model | Prompt | Summary of answer | Verdict and why |
 | --- | --- | --- | --- | --- | --- | --- |
-| 2026-12-06 | Ahmed | AH-005A | OpenAI Codex (`gpt-6.2-sol`) | Implement and execute the proposed six Flyway migrations, verify constraints and upgrades on PostgreSQL, and document the physical schema for owner review. | Added 22 production tables, a physical Mermaid ERD and PostgreSQL integration tests. Wallet owns the hold link; Payment reads immutable amounts from its quote. | Ready for owner review after verification. This entry records Ahmed's task authorization and does not record Sama or Basmala approval. |
+| 2026-12-06 | Ahmed | AH-004A, HC-01 and FR-10 | OpenAI Codex (`gpt-6.2-sol`) | Build the smallest executable customer-payment baseline with the merged ports and state machine. Pass one payment, then run the same payer/quote/key twice and capture the expected failure. Stop at RED. | Added an unwired Payment implementation and recording test doubles. The passing case completed one EGP 352.50 payment. The replay case completed two independent payments and duplicated each effect. | RED reproduced. Both calls reached real Payment orchestration, and the assertions failed on identity, result, effect counts and the fake wallet balance. Human review and the Git commit sequence are pending. |
 
-Fetched `origin/develop` at `3a6e91b066efdc502f10f0b45b66ddba48eebeb5` and created `feature/database-schema-foundation` from the matching clean local branch. No production SQL or competing teammate schema branch was found. AH-004 PR #16 was open with successful hosted checks and remains separate. The official Student Brief was read directly, including §§2.2–2.7 and §§3.1–3.4.
+The local `feature/payment-idempotency` branch started at `3a6e91b066efdc502f10f0b45b66ddba48eebeb5`, the `develop` SHA verified during AH-003D and still matched by the cached `origin/develop` ref. GitHub fetch, fast-forward pull and API verification timed out on this run. Docker Desktop's Linux daemon answered successfully. The existing suite passed before the code changes (`.\mvnw.cmd -o clean verify`, exit 0, 135 Surefire and 6 PostgreSQL integration tests, zero Checkstyle violations).
 
-The design originally considered duplicating quote monetary fields in `payments`, adding a reverse FK to the hold, and implementing a cross-row ledger trigger. The implemented design keeps one immutable accepted price, lets Wallet locate the hold by a unique payment-linked movement, and leaves balance/finalization enforcement for the owners to settle. These choices avoid duplicated amounts, a circular dependency, and treating an unresolved write protocol as final policy. The tests check the FK direction, quote ownership, immutable linkage, exact amounts, and hold disposal. They do not prove balanced commit sets or concurrent admission.
+Source at the time of execution, identified by SHA-256 of the working-tree bytes on Windows:
 
-The first focused PostgreSQL run executed 14 schema tests with zero failures at 20:49:38 Cairo time. Before the final reruns, the schema and tests were extended to cover admission identity immutability and definitive inquiry evidence.
+- `src/main/java/com/paylink/paylink/payments/domain/PaymentApplication.java` — `3afe892a4f7d2e6d35d6ecb89d27534cde9e41ce32ff6d8276fcdad4bc2e8a26`
+- `src/test/java/com/paylink/paylink/payments/domain/PaymentIdempotencyTests.java` — `3788c5a57512f443338a1187db4a367ca91db7afeaedb7d9a41ad6b4c5d344fb`
 
-Final verification on 6 December 2026:
+On 2026-12-06 at 19:18:12 Cairo time, `.\mvnw.cmd -o '-Dtest=PaymentIdempotencyTests#completesOnePayment' test` finished with exit 0. One test ran with zero failures, errors or skips.
 
-- `.\mvnw.cmd '-Dit.test=DatabaseSchemaIT' verify` finished at 20:52:45 Cairo time, exit 0. All 15 schema integration tests and 135 Surefire tests passed.
-- `.\mvnw.cmd clean verify` finished at 20:54:04 Cairo time, exit 0. All 135 Surefire tests and 21 PostgreSQL integration tests passed, including both existing fixture suites. Checkstyle reported zero violations. There were zero failures, errors or skips. AH-004's tests are on its separate open PR.
-- PostgreSQL 17.12 applied V1–V6 to a fresh database and reported exactly 22 production tables, excluding the Flyway history table. V4 → V5 → V6 upgrades preserved existing rows and enforced V6 guards. Two reboots through the production Spring Flyway location found the schema current. Validation and repeat migration succeeded with no changed checksums. The two isolated test-only V1 locations remained intact.
-- The Mermaid ERD was checked against the SQL: 22 tables and 29 foreign-key relationships. JaCoCo recorded 305 of 360 Java lines and 85 of 88 Java branches. The SQL assertions supply the database evidence.
-- `git diff --check` passed. The six SQL files and new test also passed a trailing-whitespace check. All changes remain uncommitted for owner review.
+At 19:18:33 Cairo time, `.\mvnw.cmd -o '-Dtest=PaymentIdempotencyTests#identicalReplayReturnsOriginalResultAndChargesOnce' test` finished with exit 1. The `assertAll` at line 92 reported this failure (Surefire excerpt):
 
-## AH-005C Database schema integrity fixes
+```text
+[ERROR] Tests run: 1, Failures: 1, Errors: 0, Skipped: 0, Time elapsed: 1.852 s <<< FAILURE! -- in com.paylink.paylink.payments.domain.PaymentIdempotencyTests
+HC-01: identical payment replay (4 failures)
+org.opentest4j.AssertionFailedError: same payment reference ==> expected: <PaymentReference[value=4611b726-8474-437b-b93e-f6cd02b78811]> but was: <PaymentReference[value=2b207441-9b70-4027-8e32-431053ed8c8c]>
+org.opentest4j.AssertionFailedError: same recorded successful result ==> expected: <PaymentView[reference=PaymentReference[value=4611b726-8474-437b-b93e-f6cd02b78811], state=COMPLETED, principal=Money[amount=350.00, currency=EGP], fee=Money[amount=2.50, currency=EGP], total=Money[amount=352.50, currency=EGP], resultCode=Optional[PAID], receiptReference=Optional[receipt:4611b726-8474-437b-b93e-f6cd02b78811]]> but was: <PaymentView[reference=PaymentReference[value=2b207441-9b70-4027-8e32-431053ed8c8c], state=COMPLETED, principal=Money[amount=350.00, currency=EGP], fee=Money[amount=2.50, currency=EGP], total=Money[amount=352.50, currency=EGP], resultCode=Optional[PAID], receiptReference=Optional[receipt:2b207441-9b70-4027-8e32-431053ed8c8c]]>
+org.opentest4j.AssertionFailedError: one logical payment and one set of effects ==> expected: <Effects[payments=1, attempts=1, evaluations=1, holds=1, submissions=1, captures=1, holdAudits=1, captureAudits=1, allAudits=2]> but was: <Effects[payments=2, attempts=2, evaluations=2, holds=2, submissions=2, captures=2, holdAudits=2, captureAudits=2, allAudits=4]>
+org.opentest4j.AssertionFailedError: reserve the total once ==> expected: <Money[amount=647.50, currency=EGP]> but was: <Money[amount=295.00, currency=EGP]>
+```
+
+The available balance and posting counts come from recording test doubles. This run covers the synchronous confirmed customer path. `inquire`, `get`, `applyOutcome` and other provider outcomes report unsupported operations. Database-backed replay, concurrency, transaction rollback, provider recovery and the canonical fingerprint remain future work. This records the local run. The brief's graded RED → GREEN → refactor history requires later commits.
+
+On the RED branch, `.\mvnw.cmd -o '-Dtest=!PaymentIdempotencyTests' verify` finished at 19:19:42 Cairo time with exit 0 and zero Checkstyle violations. Surefire ran the 135 existing unit/web tests and also selected the six PostgreSQL integration tests. Failsafe reran those six integration tests. The focused RED report remained in `target/surefire-reports`.
+
+### RED re-run before AH-004B
+
+On 2026-12-06, `git fetch origin` succeeded. Fetched `origin/develop` matched local `develop` and the RED parent, `3a6e91b066efdc502f10f0b45b66ddba48eebeb5`. The Java source hashes matched the earlier RED run. Docker Engine 29.9.3 responded.
+
+- `.\mvnw.cmd -o '-Dtest=PaymentIdempotencyTests#completesOnePayment' test` finished at 19:35:59 Cairo time, exit 0. One test passed.
+- `.\mvnw.cmd -o '-Dtest=PaymentIdempotencyTests#identicalReplayReturnsOriginalResultAndChargesOnce' test` finished at 19:36:28 Cairo time, exit 1. One test failed with zero errors or skips. The original `assertAll` at line 92 again reported four assertion failures.
+
+```text
+HC-01: identical payment replay (4 failures)
+org.opentest4j.AssertionFailedError: same payment reference ==> expected: <PaymentReference[value=68f7dd16-8dfd-419e-b33c-0c680e6b4fa7]> but was: <PaymentReference[value=3373bf87-1039-4b58-a592-c754eaf49148]>
+org.opentest4j.AssertionFailedError: same recorded successful result ==> expected: <PaymentView[reference=PaymentReference[value=68f7dd16-8dfd-419e-b33c-0c680e6b4fa7], state=COMPLETED, principal=Money[amount=350.00, currency=EGP], fee=Money[amount=2.50, currency=EGP], total=Money[amount=352.50, currency=EGP], resultCode=Optional[PAID], receiptReference=Optional[receipt:68f7dd16-8dfd-419e-b33c-0c680e6b4fa7]]> but was: <PaymentView[reference=PaymentReference[value=3373bf87-1039-4b58-a592-c754eaf49148], state=COMPLETED, principal=Money[amount=350.00, currency=EGP], fee=Money[amount=2.50, currency=EGP], total=Money[amount=352.50, currency=EGP], resultCode=Optional[PAID], receiptReference=Optional[receipt:3373bf87-1039-4b58-a592-c754eaf49148]]>
+org.opentest4j.AssertionFailedError: one logical payment and one set of effects ==> expected: <Effects[payments=1, attempts=1, evaluations=1, holds=1, submissions=1, captures=1, holdAudits=1, captureAudits=1, allAudits=2]> but was: <Effects[payments=2, attempts=2, evaluations=2, holds=2, submissions=2, captures=2, holdAudits=2, captureAudits=2, allAudits=4]>
+org.opentest4j.AssertionFailedError: reserve the total once ==> expected: <Money[amount=647.50, currency=EGP]> but was: <Money[amount=295.00, currency=EGP]>
+```
+
+## AH-004B Payment Idempotency TDD — GREEN
 
 | Date | Author | Stage | Tool and model | Prompt | Summary of answer | Verdict and why |
 | --- | --- | --- | --- | --- | --- | --- |
-| 2026-12-06 | Ahmed | AH-005C | OpenAI Codex (`gpt-6.2-sol`) | Close the ledger finalization, Wallet/funding identity, and Payment history gaps found in the source review. Preserve the existing migrations if already shared or applied to persistent environments. Verify the constraints and package the updated source for review. | Added a one-way ledger seal, a parent-locking entry insert guard, and an initially deferred commit check in V2. Added Wallet/funding identity guards and blocked ordinary Payment history deletion/truncation in V5. Preserved V6. | Verified on disposable PostgreSQL 17.12. The posting mechanism is Ahmed's proposal for teammate review. Business posting rules, runtime roles and fingerprint mutation remain open. |
+| 2026-12-06 | Ahmed | AH-004B, HC-01 and FR-10 | OpenAI Codex (`gpt-6.2-sol`) | Re-run and commit the reviewed RED evidence locally. Implement payer-scoped replay and conflict handling using the accepted quote ID. Verify the focused cases and full suite, then leave GREEN uncommitted for review. | Added a payer/key lookup at the Payment persistence boundary and kept replay and conflict decisions in the application. State saves retain the original payment identity and accepted quote. | Application-level slice. PostgreSQL payment persistence, race handling, and the canonical request fingerprint remain open. |
 
-Fetched and rechecked `origin/develop` at `3a6e91b066efdc502f10f0b45b66ddba48eebeb5`. PR #16 was still open. The schema branch and V1–V6 remained unpublished. The recorded AH-005A runs used disposable Testcontainers. Read-only checks of the two databases on the active named PayLink volume returned no Flyway history or AH-005 tables. No migration ran against that volume. Only V2 and V5 differ from the prior AH-005B source export among the six migrations.
+The local RED commit is `a1446972617bb1a4bcf87b351fb9b38943387f1d`. It contains only the two reviewed Java files and the RED evidence above.
 
-- `.\mvnw.cmd '-Dit.test=DatabaseSchemaIT' verify` finished at 21:18:19 Cairo time with exit 0. All 23 schema integration tests and 135 Surefire tests passed, with zero Checkstyle violations. The original 15 schema methods were retained.
-- `.\mvnw.cmd clean verify` finished at 21:19:45 Cairo time with exit 0. All 135 Surefire and 29 PostgreSQL integration tests passed with zero failures, errors, skips, or Checkstyle violations. The 29 include 23 schema tests and both original fixture suites. The 22-table V1–V6 install, V4 → V5 → V6 valid-data upgrade with three finalized movements, validation and repeat startup passed.
-- The raw JDBC commit tests observed SQLSTATE `23514` for empty, unfinalized, unbalanced and one-line sets, with no header or lines left after rollback. The ordered two-connection test observed `23503` for the uncommitted parent, `55P03` while the visible parent was held under the finalization lock mode, and `55000` for a late insert after release. Immutable identity and history checks also observed `55000`. V6 mismatch/uniqueness checks retained `23503`/`23505`.
-- `git diff --check` exited 0. No failed test run occurred. The changes remain local and unstaged.
+Before changing production code, `.\mvnw.cmd -o '-Dtest=PaymentIdempotencyTests' test` finished at 19:38:06 Cairo time with exit 1. Of seven tests, the single-payment and separate-payer cases passed. Five failed with zero errors or skips.
+
+| Case | Observed on RED |
+| --- | --- |
+| Identical replay | A new result and duplicate effects. The available balance in the wallet double fell to EGP 295.00. |
+| Same payer/key, different quote | The call completed instead of raising a conflict and all effects repeated. |
+| Replay after expiry | The call raised `QUOTE_EXPIRED` and performed a second quote read. |
+| Replay of rejection | A second rejected payment was recorded, with another fraud attempt and evaluation. |
+| Changed correlation ID | The replay returned a new payment and repeated all effects. |
+
+With the GREEN implementation, `.\mvnw.cmd '-Dtest=PaymentIdempotencyTests' test` finished at 19:39:29 Cairo time with exit 0. All seven tests passed. The original HC-01 assertions still require the same reference and result, one set of effects, and EGP 647.50 remaining in the wallet double.
+
+`.\mvnw.cmd clean verify` finished at 19:42:39 Cairo time with exit 0 in online mode. Surefire passed 142 tests, including all seven focused tests. Failsafe passed six PostgreSQL integration tests. Both phases reported zero failures, errors or skips. Checkstyle reported zero violations. The RED evidence is committed locally and the GREEN changes remain unstaged.
+
+Temporary integration choices still present in the slice:
+
+- Payment appends the movement audit facts used in these tests. Move this responsibility to Wallet during financial integration and preserve the audit coverage.
+- Operation keys still use `payment:<uuid>:hold` and `payment:<uuid>:capture`. Review alignment with the proposed UUID plus uppercase operation suffix during integration.
+- Constructor-supplied limits and daily exposure are local inputs. Production admission still needs the authoritative sources.
+- The synchronous path still lacks production transaction boundaries. Deferred and non-confirmed provider outcomes remain unsupported. The tests verify sequential application behavior with recording doubles.
+- The accepted quote ID is the intent discriminator for this cycle. The canonical fingerprint and the policy for reusing a quote with a different key remain open.
+
+### GREEN re-run before AH-004C
+
+On 2026-12-06, the reviewed GREEN source and seven tests were re-run before the local GREEN commit.
+
+- `.\mvnw.cmd '-Dtest=PaymentIdempotencyTests' test` finished at 20:25:57 Cairo time, exit 0, with seven passing tests.
+- `.\mvnw.cmd clean verify` finished at 20:26:48 Cairo time, exit 0, with 142 Surefire tests, six PostgreSQL integration tests and zero Checkstyle violations. There were zero failures, errors or skips, including all 82 payment state-machine tests.
+
+## AH-004C Payment Idempotency TDD — REFACTOR
+
+| Date | Author | Stage | Tool and model | Prompt | Summary of answer | Verdict and why |
+| --- | --- | --- | --- | --- | --- | --- |
+| 2026-12-06 | Ahmed | AH-004C, HC-01 and FR-10 | OpenAI Codex (`gpt-6.2-sol`) | Re-verify and commit GREEN locally, then make a minimal behavior-preserving refactor if justified. Verify the same cases and leave the change for human review. | Extracted the payer-scoped replay lookup and quote-ID comparison into the private `resolveReplay` method. The call remains after authorization and before quote validation or new admission. | A single method makes the early return and conflict path easier to see in `pay`. The immutable identity, persistence interface and test assertions already serve their purpose. |
+
+- RED commit `a1446972617bb1a4bcf87b351fb9b38943387f1d` preserves the original baseline and replay runs above. The single payment passed. The original replay test exited 1 with four failed assertions, including EGP 295.00 remaining instead of EGP 647.50 in the wallet double.
+- GREEN commit `54094c8035b7d1674f0e5e77ddf3a5b704a8a0db` preserves the reviewed implementation, seven scenarios and the GREEN re-run. Both Maven commands exited 0 before the commit.
+- REFACTOR remains local and uncommitted for human review. Only the private replay logic moved. The state machine, internal persistence interface, public contracts, and all seven tests and their assertions were kept as reviewed.
+
+Post-refactoring verification on 2026-12-06:
+
+- `.\mvnw.cmd '-Dtest=PaymentIdempotencyTests' test` finished at 20:27:49 Cairo time, exit 0, with seven passing tests.
+- `.\mvnw.cmd clean verify` finished at 20:28:39 Cairo time, exit 0, with 142 Surefire tests (including all 82 payment state-machine tests), six PostgreSQL integration tests and zero Checkstyle violations.
+- Both commands reported zero failures, errors or skips. `git diff --check` passed, and the index was empty. Build reports stayed under the ignored `target` directory.
+
+Remaining integration work:
+
+- The tests prove sequential application behavior. The recording repository is a map-based test double with no concurrency protection. PostgreSQL payment persistence, payer/key uniqueness and protection against concurrent admission remain future work.
+- The immutable accepted quote ID is the temporary intent discriminator. Canonical fingerprint fields, encoding and durable comparison remain open, as does reuse of a quote under a different key.
+- Payment currently appends financial movement audit facts. Assign those facts to Wallet during financial integration and implement Payment-owned transition audit facts separately.
+- Align the operation key format before financial integration. Replace the constructor-supplied daily exposure and limit snapshots with authoritative admission inputs.
+- Real transaction boundaries remain future work. Provider HTTP submission must run outside financial database locks. Non-confirmed and deferred outcomes remain unsupported.
+- The local application is unwired in Spring and exercises only the customer path. The full agent payment workflow remains future work.
