@@ -1898,3 +1898,40 @@ org.opentest4j.AssertionFailedError: same recorded successful result ==> expecte
 org.opentest4j.AssertionFailedError: one logical payment and one set of effects ==> expected: <Effects[payments=1, attempts=1, evaluations=1, holds=1, submissions=1, captures=1, holdAudits=1, captureAudits=1, allAudits=2]> but was: <Effects[payments=2, attempts=2, evaluations=2, holds=2, submissions=2, captures=2, holdAudits=2, captureAudits=2, allAudits=4]>
 org.opentest4j.AssertionFailedError: reserve the total once ==> expected: <Money[amount=647.50, currency=EGP]> but was: <Money[amount=295.00, currency=EGP]>
 ```
+
+## AH-004B Payment Idempotency TDD — GREEN
+
+| Date | Author | Stage | Tool and model | Prompt | Summary of answer | Verdict and why |
+| --- | --- | --- | --- | --- | --- | --- |
+| 2026-12-06 | Ahmed | AH-004B, HC-01 and FR-10 | OpenAI Codex (`gpt-6.2-sol`) | Re-run and commit the reviewed RED evidence locally. Implement payer-scoped replay and conflict handling using the accepted quote ID. Verify the focused cases and full suite, then leave GREEN uncommitted for review. | Added a payer/key lookup at the Payment persistence boundary and kept replay and conflict decisions in the application. State saves retain the original payment identity and accepted quote. | Application-level slice. PostgreSQL payment persistence, race handling, and the canonical request fingerprint remain open. |
+
+The local RED commit is `a1446972617bb1a4bcf87b351fb9b38943387f1d`. It contains only the two reviewed Java files and the RED evidence above.
+
+Before changing production code, `.\mvnw.cmd -o '-Dtest=PaymentIdempotencyTests' test` finished at 19:38:06 Cairo time with exit 1. Of seven tests, the single-payment and separate-payer cases passed. Five failed with zero errors or skips.
+
+| Case | Observed on RED |
+| --- | --- |
+| Identical replay | A new result and duplicate effects. The available balance in the wallet double fell to EGP 295.00. |
+| Same payer/key, different quote | The call completed instead of raising a conflict and all effects repeated. |
+| Replay after expiry | The call raised `QUOTE_EXPIRED` and performed a second quote read. |
+| Replay of rejection | A second rejected payment was recorded, with another fraud attempt and evaluation. |
+| Changed correlation ID | The replay returned a new payment and repeated all effects. |
+
+With the GREEN implementation, `.\mvnw.cmd '-Dtest=PaymentIdempotencyTests' test` finished at 19:39:29 Cairo time with exit 0. All seven tests passed. The original HC-01 assertions still require the same reference and result, one set of effects, and EGP 647.50 remaining in the wallet double.
+
+`.\mvnw.cmd clean verify` finished at 19:42:39 Cairo time with exit 0 in online mode. Surefire passed 142 tests, including all seven focused tests. Failsafe passed six PostgreSQL integration tests. Both phases reported zero failures, errors or skips. Checkstyle reported zero violations. The RED evidence is committed locally and the GREEN changes remain unstaged.
+
+Temporary integration choices still present in the slice:
+
+- Payment appends the movement audit facts used in these tests. Move this responsibility to Wallet during financial integration and preserve the audit coverage.
+- Operation keys still use `payment:<uuid>:hold` and `payment:<uuid>:capture`. Review alignment with the proposed UUID plus uppercase operation suffix during integration.
+- Constructor-supplied limits and daily exposure are local inputs. Production admission still needs the authoritative sources.
+- The synchronous path still lacks production transaction boundaries. Deferred and non-confirmed provider outcomes remain unsupported. The tests verify sequential application behavior with recording doubles.
+- The accepted quote ID is the intent discriminator for this cycle. The canonical fingerprint and the policy for reusing a quote with a different key remain open.
+
+### GREEN re-run before AH-004C
+
+On 2026-12-06, the reviewed GREEN source and seven tests were re-run before the local GREEN commit.
+
+- `.\mvnw.cmd '-Dtest=PaymentIdempotencyTests' test` finished at 20:25:57 Cairo time, exit 0, with seven passing tests.
+- `.\mvnw.cmd clean verify` finished at 20:26:48 Cairo time, exit 0, with 142 Surefire tests, six PostgreSQL integration tests and zero Checkstyle violations. There were zero failures, errors or skips, including all 82 payment state-machine tests.

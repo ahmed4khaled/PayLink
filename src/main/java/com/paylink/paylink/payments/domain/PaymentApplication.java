@@ -35,7 +35,7 @@ import com.paylink.paylink.wallet.api.WalletPort.HoldCommand;
 import com.paylink.paylink.wallet.api.WalletPort.MovementRef;
 import com.paylink.paylink.wallet.api.WalletPort.OperationKey;
 
-/** Local AH-004A baseline for an accepted customer quote and synchronous confirmation. */
+/** Local idempotency slice for an accepted customer quote and synchronous confirmation. */
 final class PaymentApplication implements PaymentUseCases {
     private static final ZoneId BUSINESS_ZONE = ZoneId.of("Africa/Cairo");
     private final PaymentStateMachine states = new PaymentStateMachine();
@@ -70,6 +70,15 @@ final class PaymentApplication implements PaymentUseCases {
         if (!(actor instanceof Authenticated payer) || payer.role() != AccountRole.CUSTOMER) {
             throw new PaymentFailure(Error.FORBIDDEN);
         }
+        var existing = payments.find(payer.accountId(), command.idempotencyKey());
+        if (existing.isPresent()) {
+            var saved = existing.get();
+            if (!saved.identity().quote().offer().quoteId().equals(command.quoteId())) {
+                throw new PaymentFailure(Error.IDEMPOTENCY_CONFLICT);
+            }
+            return saved.view();
+        }
+
         var quote = quotes.find(command.quoteId()).orElseThrow(() -> new PaymentFailure(Error.NOT_FOUND));
         var now = clock.instant();
         if (!quote.owner().equals(payer.accountId())) {
@@ -86,28 +95,28 @@ final class PaymentApplication implements PaymentUseCases {
         var walletId = account.account().personalWalletId()
                 .orElseThrow(() -> new PaymentFailure(Error.PAYER_WALLET_MISSING));
         var paymentId = new PaymentId(UUID.randomUUID());
-        // AH-004A admits every call. The client key has no replay lookup yet.
+        var identity = new PaymentIdentity(paymentId, command.idempotencyKey(), quote);
         var status = states.initialStatus();
-        save(paymentId, quote, status, Optional.empty(), Optional.empty());
+        save(identity, status, Optional.empty(), Optional.empty());
 
         var attempt = fraud.recordAttempt(new AttemptContext(payer.accountId(), paymentId, now));
         var offer = quote.offer();
         var decision = fraud.evaluate(new FraudContext(account, attempt, offer.principal(), offer.fee(),
                 dailyExposure, limits, LocalDate.ofInstant(now, BUSINESS_ZONE)));
         if (decision instanceof FraudPort.Rejected rejected) {
-            return reject(paymentId, quote, status, rejected.reasonCode());
+            return reject(identity, status, rejected.reasonCode());
         }
         var hold = wallet.hold(new HoldCommand(payer.accountId(), walletId, paymentId, quote.billerCode(),
                 offer.principal(), offer.fee(), operationKey(paymentId, "hold"), payer));
         if (!(hold instanceof Held held)) {
-            return reject(paymentId, quote, status, "INSUFFICIENT_FUNDS");
+            return reject(identity, status, "INSUFFICIENT_FUNDS");
         }
         status = states.transition(status, PaymentStatus.FUNDS_HELD);
         recordMovement(paymentId, held.movement(), payer, "HOLD", "PAYMENT_ADMITTED", clock.instant());
-        save(paymentId, quote, status, Optional.empty(), Optional.empty());
+        save(identity, status, Optional.empty(), Optional.empty());
 
         status = states.transition(status, PaymentStatus.SENT_TO_BILLER);
-        var sent = save(paymentId, quote, status, Optional.empty(), Optional.empty());
+        var sent = save(identity, status, Optional.empty(), Optional.empty());
         var correlation = new ProviderCorrelation(sent.reference().value());
         var result = biller.submit(new BillerRequest(correlation, quote.providerServiceCode(),
                 quote.subscriberFields(), offer.principal(), quote.providerEvidence()));
@@ -122,20 +131,20 @@ final class PaymentApplication implements PaymentUseCases {
                 operationKey(paymentId, "capture"), payer));
         recordMovement(paymentId, capture, payer, "CAPTURE", result.reasonCode(), clock.instant());
         status = states.transition(status, PaymentStatus.COMPLETED);
-        return save(paymentId, quote, status, Optional.of(result.reasonCode()), result.receiptReference());
+        return save(identity, status, Optional.of(result.reasonCode()), result.receiptReference());
     }
 
-    private PaymentView reject(PaymentId id, AcceptedQuote quote, PaymentStatus current, String reason) {
-        return save(id, quote, states.transition(current, PaymentStatus.REJECTED), Optional.of(reason),
+    private PaymentView reject(PaymentIdentity identity, PaymentStatus current, String reason) {
+        return save(identity, states.transition(current, PaymentStatus.REJECTED), Optional.of(reason),
                 Optional.empty());
     }
 
-    private PaymentView save(PaymentId id, AcceptedQuote quote, PaymentStatus status, Optional<String> reason,
+    private PaymentView save(PaymentIdentity identity, PaymentStatus status, Optional<String> reason,
             Optional<String> receipt) {
-        var offer = quote.offer();
-        var view = new PaymentView(new PaymentReference(id.value().toString()), PaymentState.valueOf(status.name()),
-                offer.principal(), offer.fee(), offer.total(), reason, receipt);
-        payments.save(id, quote, view);
+        var offer = identity.quote().offer();
+        var view = new PaymentView(new PaymentReference(identity.id().value().toString()),
+                PaymentState.valueOf(status.name()), offer.principal(), offer.fee(), offer.total(), reason, receipt);
+        payments.save(new SavedPayment(identity, view));
         return view;
     }
 
@@ -169,7 +178,15 @@ final class PaymentApplication implements PaymentUseCases {
     }
 
     interface Payments {
-        void save(PaymentId id, AcceptedQuote quote, PaymentView view);
+        Optional<SavedPayment> find(AccountId payerId, String idempotencyKey);
+
+        void save(SavedPayment payment);
+    }
+
+    record PaymentIdentity(PaymentId id, String idempotencyKey, AcceptedQuote quote) {
+    }
+
+    record SavedPayment(PaymentIdentity identity, PaymentView view) {
     }
 
     record AcceptedQuote(AccountId owner, OfferedQuote offer, String billerCode, String providerServiceCode,
