@@ -32,11 +32,13 @@ Brief §7 p. 15 requires switching formal requirements/product, quality/DevOps a
 | G1 ElectroCo V2 | Basmala · M · `feature/electroco-v2` | Preserve V1 baseline from C3/D1 | ElectroCo mapper/signing/mock changes only. Contract test and actual files changed. Run common payment regression suite. | §2.4, §4, Phase 2 item 5 |
 | H1 Quality and delivery | All · L · `feature/final-verification` plus small owner branches | D1–G1, ADR/role approval, E17 test plan, E18, course policy | ≥20 OpenAPI ops, ≥10 tables, eight hard cases, simple UI, five genuine pattern refactors, >70% domain coverage in CI (internal 80%), actual E17 measurements and throughput acceptance interpretation, all-images CI/local CD/rollback, VM vs managed container comparison, ≤15-page report, 8-minute demo, logged AI evidence, approved final tag. | §§3.3–3.4, 4–7 |
 
-First agree on `Money` wire format, ID ownership, canonical replay fingerprint, lock order, audit fact shape, payment outcome semantics and the migration version queue. Review `pom.xml`, CI, Compose, main resource config and any shared API changes with affected owners. Use merged contracts or local fakes during parallel work. Unresolved business behavior must remain behind a separately reviewed decision and must not be inferred from test fixtures.
+Review the [shared Java contracts 0.1.0-review](module-contracts.md#shared-java-contracts-010-review) with Sama and Basmala before integrating their implementations. Ahmed authorized AH-003C's interface and DTO direction. The contract branch contains structural checks and tests. Money wire format, exact replay fingerprint, lock order details, provider evidence mapping and the [unreserved migration queue](database-foundation.md#pl-mig-01--proposed-and-unreserved) still need the relevant approval. Keep instructor-dependent behavior behind separate decisions.
 
 ## Planned Idempotency TDD and HC-01
 
 Ahmed owns Payment Idempotency Red–Green–Refactor. Start with the failing FR-10/HC-01 test of two identical submissions producing one payment and one charge and satisfying US-012 criteria 2–3. Add these cases to the API/real PostgreSQL integration proof and assert biller call counts against mocks or recorded test doubles.
+
+Build that test through the Payment application implementation of `PaymentUseCases.pay(PayCommand, ActorContext)`. Recording fakes use the versioned owner contracts. Compare the original reference and result, including any saved customer-safe receipt, and count holds, captures and submissions. The temporary AH-004A seam is superseded. AH-003C verifies DTO structure only and does not supply RED, GREEN or Refactor evidence for idempotency.
 
 | Scenario | Expected evidence |
 |---|---|
