@@ -7,11 +7,11 @@ PayLink is a payment platform project developed as part of a university year-wor
 The goal of PayLink is to build a platform for managing payment operations and related services.
 
 The Phase 2 foundation uses Spring Data JPA/Hibernate with PostgreSQL, Flyway, exact-decimal money,
-and OpenAPI tooling. Business modules and the production schema are still being designed.
+and OpenAPI tooling. The AH-005A schema branch provides the initial production Flyway migrations for owner review.
 
 - [Module boundaries and contracts](docs/phase2/module-contracts.md)
 - [Database foundation and migration ownership](docs/phase2/database-foundation.md)
-- [Phase 2 logical ERD](docs/phase2/database-erd.puml)
+- [Physical schema ERD](docs/phase2/database-foundation.md#physical-erd) and [Phase 2 logical ERD](docs/phase2/database-erd.puml)
 - [Team decision register](docs/phase2/team-decisions.md)
 - [Student Brief traceability](docs/phase2/student-brief-traceability.md)
 - [Instructor clarifications](docs/phase2/instructor-clarifications.md)
@@ -51,8 +51,10 @@ Wait until both `paylink-db` and `paylink-api` report `healthy`. The API waits f
 check before starting. Its health check calls `/actuator/health`.
 Flyway is the only schema manager. It uses the configured PostgreSQL data source and looks for production
 migrations in `classpath:db/migration`. Hibernate validates mapped tables without creating or updating them.
-Open Session in View is disabled. No production business tables or entities are present yet, so an empty
-migration location is expected. The migration and JPA fixtures are exclusive to the test source set.
+Open Session in View is disabled. V1–V6 create the production schema on startup. Business JPA mappings
+remain future work. The migration and JPA fixtures are exclusive to the test source set.
+See the [database foundation](docs/phase2/database-foundation.md#local-verification-and-owner-review)
+for the focused PostgreSQL test and migration review rules.
 Local API documentation is available at `http://localhost:8080/v3/api-docs` and Swagger UI at
 `http://localhost:8080/swagger-ui/index.html`.
 

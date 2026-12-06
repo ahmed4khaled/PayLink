@@ -1853,3 +1853,36 @@ Stop after implementation and reporting.
 ````
 
 </details>
+
+## AH-005A Shared database schema foundation
+
+| Date | Author | Stage | Tool and model | Prompt | Summary of answer | Verdict and why |
+| --- | --- | --- | --- | --- | --- | --- |
+| 2026-12-06 | Ahmed | AH-005A | OpenAI Codex (`gpt-6.2-sol`) | Implement and execute the proposed six Flyway migrations, verify constraints and upgrades on PostgreSQL, and document the physical schema for owner review. | Added 22 production tables, a physical Mermaid ERD and PostgreSQL integration tests. Wallet owns the hold link; Payment reads immutable amounts from its quote. | Ready for owner review after verification. This entry records Ahmed's task authorization and does not record Sama or Basmala approval. |
+
+Fetched `origin/develop` at `3a6e91b066efdc502f10f0b45b66ddba48eebeb5` and created `feature/database-schema-foundation` from the matching clean local branch. No production SQL or competing teammate schema branch was found. AH-004 PR #16 was open with successful hosted checks and remains separate. The official Student Brief was read directly, including §§2.2–2.7 and §§3.1–3.4.
+
+The design originally considered duplicating quote monetary fields in `payments`, adding a reverse FK to the hold, and implementing a cross-row ledger trigger. The implemented design keeps one immutable accepted price, lets Wallet locate the hold by a unique payment-linked movement, and leaves balance/finalization enforcement for the owners to settle. These choices avoid duplicated amounts, a circular dependency, and treating an unresolved write protocol as final policy. The tests check the FK direction, quote ownership, immutable linkage, exact amounts, and hold disposal. They do not prove balanced commit sets or concurrent admission.
+
+The first focused PostgreSQL run executed 14 schema tests with zero failures at 20:49:38 Cairo time. Before the final reruns, the schema and tests were extended to cover admission identity immutability and definitive inquiry evidence.
+
+Final verification on 6 December 2026:
+
+- `.\mvnw.cmd '-Dit.test=DatabaseSchemaIT' verify` finished at 20:52:45 Cairo time, exit 0. All 15 schema integration tests and 135 Surefire tests passed.
+- `.\mvnw.cmd clean verify` finished at 20:54:04 Cairo time, exit 0. All 135 Surefire tests and 21 PostgreSQL integration tests passed, including both existing fixture suites. Checkstyle reported zero violations. There were zero failures, errors or skips. AH-004's tests are on its separate open PR.
+- PostgreSQL 17.12 applied V1–V6 to a fresh database and reported exactly 22 production tables, excluding the Flyway history table. V4 → V5 → V6 upgrades preserved existing rows and enforced V6 guards. Two reboots through the production Spring Flyway location found the schema current. Validation and repeat migration succeeded with no changed checksums. The two isolated test-only V1 locations remained intact.
+- The Mermaid ERD was checked against the SQL: 22 tables and 29 foreign-key relationships. JaCoCo recorded 305 of 360 Java lines and 85 of 88 Java branches. The SQL assertions supply the database evidence.
+- `git diff --check` passed. The six SQL files and new test also passed a trailing-whitespace check. All changes remain uncommitted for owner review.
+
+## AH-005C Database schema integrity fixes
+
+| Date | Author | Stage | Tool and model | Prompt | Summary of answer | Verdict and why |
+| --- | --- | --- | --- | --- | --- | --- |
+| 2026-12-06 | Ahmed | AH-005C | OpenAI Codex (`gpt-6.2-sol`) | Close the ledger finalization, Wallet/funding identity, and Payment history gaps found in the source review. Preserve the existing migrations if already shared or applied to persistent environments. Verify the constraints and package the updated source for review. | Added a one-way ledger seal, a parent-locking entry insert guard, and an initially deferred commit check in V2. Added Wallet/funding identity guards and blocked ordinary Payment history deletion/truncation in V5. Preserved V6. | Verified on disposable PostgreSQL 17.12. The posting mechanism is Ahmed's proposal for teammate review. Business posting rules, runtime roles and fingerprint mutation remain open. |
+
+Fetched and rechecked `origin/develop` at `3a6e91b066efdc502f10f0b45b66ddba48eebeb5`. PR #16 was still open. The schema branch and V1–V6 remained unpublished. The recorded AH-005A runs used disposable Testcontainers. Read-only checks of the two databases on the active named PayLink volume returned no Flyway history or AH-005 tables. No migration ran against that volume. Only V2 and V5 differ from the prior AH-005B source export among the six migrations.
+
+- `.\mvnw.cmd '-Dit.test=DatabaseSchemaIT' verify` finished at 21:18:19 Cairo time with exit 0. All 23 schema integration tests and 135 Surefire tests passed, with zero Checkstyle violations. The original 15 schema methods were retained.
+- `.\mvnw.cmd clean verify` finished at 21:19:45 Cairo time with exit 0. All 135 Surefire and 29 PostgreSQL integration tests passed with zero failures, errors, skips, or Checkstyle violations. The 29 include 23 schema tests and both original fixture suites. The 22-table V1–V6 install, V4 → V5 → V6 valid-data upgrade with three finalized movements, validation and repeat startup passed.
+- The raw JDBC commit tests observed SQLSTATE `23514` for empty, unfinalized, unbalanced and one-line sets, with no header or lines left after rollback. The ordered two-connection test observed `23503` for the uncommitted parent, `55P03` while the visible parent was held under the finalization lock mode, and `55000` for a late insert after release. Immutable identity and history checks also observed `55000`. V6 mismatch/uniqueness checks retained `23503`/`23505`.
+- `git diff --check` exited 0. No failed test run occurred. The changes remain local and unstaged.
