@@ -1853,3 +1853,48 @@ Stop after implementation and reporting.
 ````
 
 </details>
+
+## AH-004A Payment Idempotency TDD — RED
+
+| Date | Author | Stage | Tool and model | Prompt | Summary of answer | Verdict and why |
+| --- | --- | --- | --- | --- | --- | --- |
+| 2026-12-06 | Ahmed | AH-004A, HC-01 and FR-10 | OpenAI Codex (`gpt-6.2-sol`) | Build the smallest executable customer-payment baseline with the merged ports and state machine. Pass one payment, then run the same payer/quote/key twice and capture the expected failure. Stop at RED. | Added an unwired Payment implementation and recording test doubles. The passing case completed one EGP 352.50 payment. The replay case completed two independent payments and duplicated each effect. | RED reproduced. Both calls reached real Payment orchestration, and the assertions failed on identity, result, effect counts and the fake wallet balance. Human review and the Git commit sequence are pending. |
+
+The local `feature/payment-idempotency` branch started at `3a6e91b066efdc502f10f0b45b66ddba48eebeb5`, the `develop` SHA verified during AH-003D and still matched by the cached `origin/develop` ref. GitHub fetch, fast-forward pull and API verification timed out on this run. Docker Desktop's Linux daemon answered successfully. The existing suite passed before the code changes (`.\mvnw.cmd -o clean verify`, exit 0, 135 Surefire and 6 PostgreSQL integration tests, zero Checkstyle violations).
+
+Source at the time of execution, identified by SHA-256 of the working-tree bytes on Windows:
+
+- `src/main/java/com/paylink/paylink/payments/domain/PaymentApplication.java` — `3afe892a4f7d2e6d35d6ecb89d27534cde9e41ce32ff6d8276fcdad4bc2e8a26`
+- `src/test/java/com/paylink/paylink/payments/domain/PaymentIdempotencyTests.java` — `3788c5a57512f443338a1187db4a367ca91db7afeaedb7d9a41ad6b4c5d344fb`
+
+On 2026-12-06 at 19:18:12 Cairo time, `.\mvnw.cmd -o '-Dtest=PaymentIdempotencyTests#completesOnePayment' test` finished with exit 0. One test ran with zero failures, errors or skips.
+
+At 19:18:33 Cairo time, `.\mvnw.cmd -o '-Dtest=PaymentIdempotencyTests#identicalReplayReturnsOriginalResultAndChargesOnce' test` finished with exit 1. The `assertAll` at line 92 reported this failure (Surefire excerpt):
+
+```text
+[ERROR] Tests run: 1, Failures: 1, Errors: 0, Skipped: 0, Time elapsed: 1.852 s <<< FAILURE! -- in com.paylink.paylink.payments.domain.PaymentIdempotencyTests
+HC-01: identical payment replay (4 failures)
+org.opentest4j.AssertionFailedError: same payment reference ==> expected: <PaymentReference[value=4611b726-8474-437b-b93e-f6cd02b78811]> but was: <PaymentReference[value=2b207441-9b70-4027-8e32-431053ed8c8c]>
+org.opentest4j.AssertionFailedError: same recorded successful result ==> expected: <PaymentView[reference=PaymentReference[value=4611b726-8474-437b-b93e-f6cd02b78811], state=COMPLETED, principal=Money[amount=350.00, currency=EGP], fee=Money[amount=2.50, currency=EGP], total=Money[amount=352.50, currency=EGP], resultCode=Optional[PAID], receiptReference=Optional[receipt:4611b726-8474-437b-b93e-f6cd02b78811]]> but was: <PaymentView[reference=PaymentReference[value=2b207441-9b70-4027-8e32-431053ed8c8c], state=COMPLETED, principal=Money[amount=350.00, currency=EGP], fee=Money[amount=2.50, currency=EGP], total=Money[amount=352.50, currency=EGP], resultCode=Optional[PAID], receiptReference=Optional[receipt:2b207441-9b70-4027-8e32-431053ed8c8c]]>
+org.opentest4j.AssertionFailedError: one logical payment and one set of effects ==> expected: <Effects[payments=1, attempts=1, evaluations=1, holds=1, submissions=1, captures=1, holdAudits=1, captureAudits=1, allAudits=2]> but was: <Effects[payments=2, attempts=2, evaluations=2, holds=2, submissions=2, captures=2, holdAudits=2, captureAudits=2, allAudits=4]>
+org.opentest4j.AssertionFailedError: reserve the total once ==> expected: <Money[amount=647.50, currency=EGP]> but was: <Money[amount=295.00, currency=EGP]>
+```
+
+The available balance and posting counts come from recording test doubles. This run covers the synchronous confirmed customer path. `inquire`, `get`, `applyOutcome` and other provider outcomes report unsupported operations. Database-backed replay, concurrency, transaction rollback, provider recovery and the canonical fingerprint remain future work. This records the local run. The brief's graded RED → GREEN → refactor history requires later commits.
+
+On the RED branch, `.\mvnw.cmd -o '-Dtest=!PaymentIdempotencyTests' verify` finished at 19:19:42 Cairo time with exit 0 and zero Checkstyle violations. Surefire ran the 135 existing unit/web tests and also selected the six PostgreSQL integration tests. Failsafe reran those six integration tests. The focused RED report remained in `target/surefire-reports`.
+
+### RED re-run before AH-004B
+
+On 2026-12-06, `git fetch origin` succeeded. Fetched `origin/develop` matched local `develop` and the RED parent, `3a6e91b066efdc502f10f0b45b66ddba48eebeb5`. The Java source hashes matched the earlier RED run. Docker Engine 29.9.3 responded.
+
+- `.\mvnw.cmd -o '-Dtest=PaymentIdempotencyTests#completesOnePayment' test` finished at 19:35:59 Cairo time, exit 0. One test passed.
+- `.\mvnw.cmd -o '-Dtest=PaymentIdempotencyTests#identicalReplayReturnsOriginalResultAndChargesOnce' test` finished at 19:36:28 Cairo time, exit 1. One test failed with zero errors or skips. The original `assertAll` at line 92 again reported four assertion failures.
+
+```text
+HC-01: identical payment replay (4 failures)
+org.opentest4j.AssertionFailedError: same payment reference ==> expected: <PaymentReference[value=68f7dd16-8dfd-419e-b33c-0c680e6b4fa7]> but was: <PaymentReference[value=3373bf87-1039-4b58-a592-c754eaf49148]>
+org.opentest4j.AssertionFailedError: same recorded successful result ==> expected: <PaymentView[reference=PaymentReference[value=68f7dd16-8dfd-419e-b33c-0c680e6b4fa7], state=COMPLETED, principal=Money[amount=350.00, currency=EGP], fee=Money[amount=2.50, currency=EGP], total=Money[amount=352.50, currency=EGP], resultCode=Optional[PAID], receiptReference=Optional[receipt:68f7dd16-8dfd-419e-b33c-0c680e6b4fa7]]> but was: <PaymentView[reference=PaymentReference[value=3373bf87-1039-4b58-a592-c754eaf49148], state=COMPLETED, principal=Money[amount=350.00, currency=EGP], fee=Money[amount=2.50, currency=EGP], total=Money[amount=352.50, currency=EGP], resultCode=Optional[PAID], receiptReference=Optional[receipt:3373bf87-1039-4b58-a592-c754eaf49148]]>
+org.opentest4j.AssertionFailedError: one logical payment and one set of effects ==> expected: <Effects[payments=1, attempts=1, evaluations=1, holds=1, submissions=1, captures=1, holdAudits=1, captureAudits=1, allAudits=2]> but was: <Effects[payments=2, attempts=2, evaluations=2, holds=2, submissions=2, captures=2, holdAudits=2, captureAudits=2, allAudits=4]>
+org.opentest4j.AssertionFailedError: reserve the total once ==> expected: <Money[amount=647.50, currency=EGP]> but was: <Money[amount=295.00, currency=EGP]>
+```
