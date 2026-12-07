@@ -1960,3 +1960,16 @@ Remaining integration work:
 - Align the operation key format before financial integration. Replace the constructor-supplied daily exposure and limit snapshots with authoritative admission inputs.
 - Real transaction boundaries remain future work. Provider HTTP submission must run outside financial database locks. Non-confirmed and deferred outcomes remain unsupported.
 - The local application is unwired in Spring and exercises only the customer path. The full agent payment workflow remains future work.
+
+## AH-006A/B Audit Module Implementation and Integration Tests
+
+| Date | Author | Stage | Tool and model | Prompt | Summary of answer | Verdict and why |
+| --- | --- | --- | --- | --- | --- | --- |
+| 2026-12-07 | Ahmed | AH-006A/B, FR-25 | OpenAI Codex | Implement the real Audit append port on the verified database foundation. Prove insert-only replay, caller rollback, and concurrent submissions on PostgreSQL. Leave the source for review. | Added a Spring-managed Audit service with a JDBC insert and persisted comparison, plus ten PostgreSQL integration tests. | Ready for source review. The owning modules still need to emit their required events. |
+
+- Local branch `feature/audit-module` starts at fetched `origin/develop` commit `85bbdfa430cb3f7f1e843cc5cc9fe36e8dd6b9d4`. PR #17 and PR #16 are merged into this baseline.
+- The stable fact UUID is the V3 primary key and returned Audit ID. The service uses `INSERT ... ON CONFLICT (fact_id) DO NOTHING`, then reads and compares the stored fields for a duplicate key. A material conflict raises an unchecked exception. The append uses `MANDATORY` propagation through the Spring proxy and rolls back with the caller.
+- Occurrence instants are truncated to microseconds before binding in UTC. V3 records actor type, account identity or system component, and correlation. The authenticated role remains authorization context. See the [Audit implementation notes](phase2/module-contracts.md#audit-append-implementation--ah-006ab) for replay, caller responsibilities and integration work.
+- `.\mvnw.cmd '-Dit.test=AuditServiceIT' verify` finished at 23:32:37 Cairo time with exit 0. Surefire passed 142 tests and Failsafe passed ten Audit integration tests against PostgreSQL 17.12.
+- `.\mvnw.cmd clean verify` finished at 23:34:11 Cairo time with exit 0. Surefire passed 142 tests, including all seven AH-004 idempotency tests. Failsafe passed 39 PostgreSQL integration tests, including ten for Audit. Both Maven runs had zero failures, errors, skips or Checkstyle violations.
+- The clean JaCoCo report shows 30 of 30 lines and six of six branches covered for the Audit application package. Existing event producers remain to be integrated by their owners.
