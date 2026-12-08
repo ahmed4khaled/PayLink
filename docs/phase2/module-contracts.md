@@ -78,7 +78,7 @@ For a new authenticated and valid request, coordinate replay and conflict resolu
 
 The future Fraud coordinator supplies server-selected principal for D25, principal plus fee for D22, and existing exposure per D23/E09 for the original Cairo admission date. Evaluate projected exposure before the new hold. Derive exposure from financial state so a provider failure keeps capacity occupied while the hold remains. The future coordinator applies D49 explicitly and retains all applicable internal reasons and any valid D48 expiry. These policy choices belong to trusted server composition.
 
-AH-009's package-private `FraudPolicy` takes amount bases and a supplied count and returns an unordered set. It can calculate a velocity expiry for a supplied count above five even when the account snapshot is blocked. The active-block gate belongs before recording and velocity evaluation in the future path. The current sequential Payment slice calls `recordAttempt` without this gate and consumes the outward reason alone. It does not integrate the new policy, map precedence or persist block requests.
+AH-009's package-private `FraudPolicy` takes amount bases and a supplied count and returns an unordered set. For a blocked snapshot it suppresses velocity block requests and preserves applicable monetary reasons. The future Payment coordinator must still gate active blocks before recording qualifying attempts. Accounts must enforce fixed expiry and prevent renewal during an active block. The current sequential Payment slice calls `recordAttempt` without this gate and consumes the outward reason alone. Policy integration, precedence mapping, and persistent block requests remain future work.
 
 ## Payment HTTP and DTO design · D19, D21, D30
 

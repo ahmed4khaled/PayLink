@@ -49,7 +49,8 @@ final class FraudPolicy {
         if (projectedExposure.amount().compareTo(limits.dailyLimit().amount()) > 0) {
             rejections.add(rejection("DAILY_LIMIT_EXCEEDED"));
         }
-        if (qualifyingAttempts > MAX_QUALIFYING_ATTEMPTS) {
+        if (context.account().blockStatus() == AdmissionBlockStatus.CLEAR
+                && qualifyingAttempts > MAX_QUALIFYING_ATTEMPTS) {
             rejections.add(new Rejected("VELOCITY_LIMIT_EXCEEDED",
                     Optional.of(attemptedAt.plus(VELOCITY_BLOCK_DURATION))));
         }
