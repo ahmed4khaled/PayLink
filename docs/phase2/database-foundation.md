@@ -4,7 +4,7 @@
 
 ## Executable foundation
 
-Flyway manages production SQL under `src/main/resources/db/migration`. The PostgreSQL integration suite uses the same classpath location. The existing V1 probes still use `db/foundation-test` and `db/jpa-foundation-test` in the test source set. Spring Data JPA/Hibernate remains the agreed future repository layer. Runtime settings are `ddl-auto=validate`, `open-in-view=false`, and `spring.sql.init.mode=never`. AH-005A adds schema and database tests. Business mappings and repositories are future work under D06/E20.
+Flyway manages production SQL under `src/main/resources/db/migration`. The PostgreSQL integration suite uses the same classpath location. The existing V1 probes still use `db/foundation-test` and `db/jpa-foundation-test` in the test source set. Spring Data JPA/Hibernate implements the Payment mappings under D06/E20. Runtime settings are `ddl-auto=validate`, `open-in-view=false`, and `spring.sql.init.mode=never`.
 
 ## Physical schema and constraints
 
@@ -23,6 +23,25 @@ Use UUID PKs where cross-module identity is needed, `timestamptz` for instants, 
 Payment amounts are read from the immutable accepted quote. The schema permits reuse of a quote across distinct keys pending policy. Fingerprint encoding, backfill and mutation rules remain unresolved and must be settled before fingerprint-based replay is enabled. Holds are located by payment ID in Wallet's movements, with a typed self-reference on capture/release. This avoids a reverse Payment-to-Ledger FK. Award eligibility, state edges, and evidence authority remain business rules. The schema checks paid receipts against `COMPLETED`, allows `FAILED` and `REFUNDED` separately, and supplies no automatic refund action.
 
 The Student Brief requires exact ledger-derived balances, holds, replay and fee/audit behavior (pp. 2–9), and at least ten relational tables with repository migrations (§3.4, p. 10). The 22 tables satisfy the structural minimum. §2.6 pricing is configuration: EGP 2.50 for electricity/water, 1.5% with EGP 1 minimum for mobile, EGP 2 up to EGP 200 and EGP 4 above for internet, a zero-fee promotion for the selected biller, and 40% agent commission. This foundation supplies representations and test data. The catalog/fees owner will add approved production configuration. No fee, retry, limit, or promotion policy is encoded as a migration default.
+
+### Payment persistence · AH-007A/B/C
+
+The new files live in `src/main/java/com/paylink/paylink/payments/domain` so they can use the module's package-private `PaymentStatus` and state machine. All eight production types in this slice have package visibility. The public `payments.api` contract stays at the DTO boundary.
+
+| Files | Table and responsibilities |
+| --- | --- |
+| `PaymentQuoteEntity.java`, `PaymentQuoteRepository.java` | `payment_quotes`. Immutable accepted quote loaded by quote ID and payer. Maps routing and owner UUIDs, `timestamptz` as `Instant`, the Cairo business date as `LocalDate`, evidence references, exact `BigDecimal` amounts as `numeric(18,2)`, and ISO `EGP` as `char(3)`. `@JdbcTypeCode(SqlTypes.JSON)` maps the subscriber field string map to JSONB. The existing `Money` and `ContractValues` validate amounts before PostgreSQL can round them. |
+| `PaymentEntity.java`, `PaymentRepository.java` | `payments`. Lookup by UUID, public reference, or payer/key. The assigned identity, payer, wallet, accepted quote, biller, key and creation instant have no mutators and are mapped as non-updatable. Hibernate dirty checking saves changes to the status, dispatch correlation and claim time, result and receipt, and the nullable opaque `smallint`/`bytea` fingerprint pair. Payment amounts come from the accepted quote. |
+| `PaymentStatusHistoryEntity.java`, `PaymentStatusHistoryRepository.java` | `payment_status_history`. An immutable entry with an `@EmbeddedId` for `(payment_id, sequence_no)`. The history query returns rows for one payment in ascending sequence. Status fields on payment and history use the existing `PaymentStatus` enum and store string names. |
+| `PaymentInserts.java`, `PaymentInsertsImpl.java` | One shared Spring Data fragment invokes `EntityManager.persist` for all three entity types. It requires the caller's transaction. Assigned non-null IDs never drive `save` or merge-based new-entity detection. Repositories expose focused reads and insert, with no delete operations. |
+
+Account, Wallet and Catalog references remain scalar UUIDs. Existing PostgreSQL foreign keys protect quote ownership, payer wallet ownership and biller routing. The quote and history entities have Hibernate `@Immutable` mappings backed by the existing database triggers. Repository queries are Spring Data derived methods and JPQL. Native PostgreSQL SQL is used only by tests for cross-module fixtures, database constraints and lock instrumentation.
+
+`PaymentPersistenceIT.java` validates the production migrations with Hibernate and verifies the mapped behavior against PostgreSQL. The fixture-only restart probe in `PostgresMigrationIT.java` skips Hibernate schema validation because it creates only its probe table. Its default-location case keeps validation enabled and points Hibernate at the test schema Flyway migrates. The migration assertions are unchanged.
+
+For a future outcome, the caller opens the transaction and uses `PaymentRepository.findForUpdate` to acquire `PESSIMISTIC_WRITE` on a fresh, existing Payment row. Call the internal status method on the managed entity so each edge passes through `PaymentStateMachine`. The caller must establish business evidence, follow the lock order below, append history, and commit the related financial and audit writes together. Provider I/O belongs outside the transaction. The lock test proves contention for an existing row. The unique payer/key test proves the PostgreSQL constraint. Concurrent admission, replay recovery, fingerprint policy, Wallet/Fraud/Audit integration and provider outcome orchestration remain separate work.
+
+In Laravel terms, the three entities correspond to Eloquent models with casts, such as a JSON array cast. The history model uses JPA's embedded ID for the two-column key. The repositories and insert fragment correspond to focused queries and insert methods called within `DB::transaction`. `findForUpdate` corresponds to `lockForUpdate()`, and Hibernate flushes managed changes at the caller's transaction boundary.
 
 ## Ledger invariants and write protocol
 
