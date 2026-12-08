@@ -107,6 +107,19 @@ class FraudPolicyTests {
     }
 
     @Test
+    void alreadyBlockedAccountDoesNotRequestAnotherVelocityBlock() {
+        var context = input(BASIC, BLOCKED, "350", "2.50", "0");
+        assertEquals(Set.of(rejection("ACCOUNT_BLOCKED")), policy.evaluate(context, PRINCIPAL, TOTAL, 6));
+    }
+
+    @Test
+    void alreadyBlockedAccountPreservesMonetaryRejectionsWithoutAnotherVelocityBlock() {
+        var context = input(VERIFIED, BLOCKED, "10000.01", "2.50", "25000");
+        assertEquals(Set.of(rejection("ACCOUNT_BLOCKED"), rejection("PAYMENT_ABOVE_MAXIMUM"),
+                rejection("DAILY_LIMIT_EXCEEDED")), policy.evaluate(context, PRINCIPAL, TOTAL, 6));
+    }
+
+    @Test
     void approvesAtFiveSuppliedQualifyingAttempts() {
         assertEquals(APPROVED, evaluate(basic("350", "0"), 5));
     }
