@@ -1973,3 +1973,24 @@ Remaining integration work:
 - `.\mvnw.cmd '-Dit.test=AuditServiceIT' verify` finished at 23:32:37 Cairo time with exit 0. Surefire passed 142 tests and Failsafe passed ten Audit integration tests against PostgreSQL 17.12.
 - `.\mvnw.cmd clean verify` finished at 23:34:11 Cairo time with exit 0. Surefire passed 142 tests, including all seven AH-004 idempotency tests. Failsafe passed 39 PostgreSQL integration tests, including ten for Audit. Both Maven runs had zero failures, errors, skips or Checkstyle violations.
 - The clean JaCoCo report shows 30 of 30 lines and six of six branches covered for the Audit application package. Existing event producers remain to be integrated by their owners.
+
+## AH-009 Independent Fraud domain rules
+
+| Date | Author | Stage | Tool and model | Prompt | Summary of answer | Verdict and why |
+| --- | --- | --- | --- | --- | --- | --- |
+| 2026-12-08 | Ahmed | AH-009, FR-18/19/21 | OpenAI Codex | Verify the Student Brief and team decision status, implement independent fraud rules through genuine TDD, and leave a full source review bundle. | Added a pure Fraud policy for blocked accounts, exact single and projected daily limits, and velocity from a supplied count. Callers must supply monetary bases and inputs. | Ready for source review. Persistent enforcement awaits Accounts admission locking and reviewed exposure and attempt policies. |
+
+- Fetched `origin/develop` at `62764479a74883bc5149c0d15e49c56780fce89c` with merged Audit PR #18. The unmodified baseline ran 181 tests with exit 0. Open Payment persistence PR #19 was outside the feature branch.
+- Student Brief §2.2 step 4 (p. 2), §2.6 (p. 5) and FR-18/19/21 (p. 9) support the implemented checks. See the [Fraud traceability section](phase2/student-brief-traceability.md#ah-009-fraud-domain-evidence) for confirmed values and unresolved D22–D27, E09/E10, and AQ-14 details. The policy keeps simultaneous reasons and any velocity block request without imposing precedence.
+- RED ran `.\mvnw.cmd '-Dtest=FraudPolicyTests' test` at 18:04:04 Cairo time. Exit 1. Of 25 cases, 13 failed and 12 passed, with zero errors or skips. The initial stub returned `Approved` below the minimum and at the sixth qualifying attempt. The sixth-attempt case expected expiry at `2026-12-08T22:10:00Z` for an attempt at `22:00:00Z`.
+- GREEN ran the same command at 18:04:43 Cairo time. Exit 0 with all 25 cases passing. After refactoring, the collection holds only `Rejected` values during evaluation and a helper supplies the no-expiry rejection. The unchanged 25 tests passed again at 18:05:45 Cairo time with exit 0.
+- Final `.\mvnw.cmd clean verify` finished at 18:06:55 Cairo time with exit 0. All 167 Surefire tests and 39 PostgreSQL integration tests passed with zero failures, errors, skips or Checkstyle violations. JaCoCo covered 31 of 31 lines and 18 of 18 branches in the Fraud domain, and 466 of 505 lines and 125 of 134 branches project-wide. The evidence was captured from the actual runs without local TDD commits.
+
+## Fraud policy decision resolution · 8 December 2026
+
+| Date | Author | Stage | Tool and model | Prompt | Summary of answer | Verdict and why |
+| --- | --- | --- | --- | --- | --- | --- |
+| 2026-12-08 | Ahmed | AH-009 decision update before AH-010 | OpenAI Codex | Record eight approved internal Fraud decisions, review consistency and preserve the reviewed source. | Updated D22–D23, D25–D26 and E09–E10, added D48 for fixed velocity blocks and D49 for outward reason precedence, and aligned the Phase 2 contracts, roadmap and traceability. | Ahmed approved implementation on 8 December. TA grading interpretation remains open and approval by Sama or Basmala is unrecorded. |
+
+- The earlier AH-009 entry records the policy status at its original run. The approved bases, exposure rules, attempt window and precedence now govern future coordination. The reviewed standalone domain and its 25 tests retain the same source.
+- Review identified two integration points. The pure policy can return a velocity request when given both a blocked snapshot and a count above five. The sequential Payment slice records an attempt before checking an existing block and ignores the requested expiry. The future coordinator must gate active blocks, enforce D26/E10, apply D49 and preserve any valid expiry for Accounts to write. See the [Fraud coordination contract](phase2/module-contracts.md#fraud-coordination--ah-009-and-ah-010).

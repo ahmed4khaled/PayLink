@@ -1,10 +1,10 @@
 # Phase 2 team decision register
 
-Revision date **3 December 2026**. Approval evidence is the requester’s report that Ahmed Khaled, Sama Sayed, and Basmala Ahmed agreed on the technical direction on that date (E21). It supplies neither individual signatures nor instructor answers.
+Revision date **8 December 2026**. E21 records the requester’s report of team agreement on 3 December. Ahmed separately approved the eight Fraud decisions below on 8 December as the internal implementation baseline. Sama, Basmala and the TA have no recorded approval of that update.
 
-Apply authority in this order: official Student Brief, explicit instructor clarifications, latest explicitly approved team decisions, compatible prior team decisions, and unapproved proposals. Business-policy proposals stay out of production code and schema until cleared. See the [official-source matrix](student-brief-traceability.md), [TA register](instructor-clarifications.md), and [ownership and roadmap](development-roadmap.md).
+Apply authority in this order: official Student Brief, explicit instructor clarifications, latest explicitly approved team decisions, compatible prior team decisions, and unapproved proposals. For the Fraud decisions labeled Ahmed-approved, use the recorded baseline for implementation and track grading interpretation separately. Business-policy proposals stay out of production code and schema until cleared. See the [official-source matrix](student-brief-traceability.md), [TA register](instructor-clarifications.md), and [ownership and roadmap](development-roadmap.md).
 
-## Team decisions D01–D47
+## Decision register D01–D49
 
 | ID | Status | Decision, limits, and related records |
 |---|---|---|
@@ -29,11 +29,11 @@ Apply authority in this order: official Student Brief, explicit instructor clari
 | D19 | Team Accepted — Instructor Confirmation Pending where applicable | Customers and agents each have a personal wallet and share one payment workflow. The authenticated payer funds the full payment and is the subject of balance, daily limit, velocity and block checks, holds, capture, release and failed-payment refunds. Agents can pay bills on behalf of others and receive 40% of the service fee exactly once at successful completion in the financial transaction. Authorized Admins alone create agents. Customers self-register. The payer is distinct from the bill owner and biller subscriber identifier. External cash arrangements are outside bill payment. FR-17, D13/D18, E07. |
 | D20 | Accepted with implementation constraints | Deterministic HTTP mock card provider with approve/decline/timeout and stable merchant reference. AQ-03, E08. Top-up limits remain unspecified. |
 | D21 | Team Accepted | Unique `(payer_account_id, idempotency_key)` with a separately stored canonical request fingerprint. Payer comes from the authenticated security context. A new key creates a new logical request. Identical replay returns the original identity and recorded result or current status. Changed intent returns HTTP 409. Different payers may reuse a key independently. Concurrent requests share one logical payment. Replays repeat no hold, capture, release, refund, biller submission, commission, daily-limit or velocity consumption. Ahmed. FR-10, HC-01. |
-| D22 | Team-approved proposal awaiting TA confirmation | Daily limits include principal and service fee. AQ-14. |
-| D23 | Team-approved proposal awaiting TA confirmation | Count FundsHeld, SentToBiller, Unknown and Completed in daily exposure. Remove exposure on confirmed failure **and** financial release. Admission date attribution is provisional E09. AQ-14. |
+| D22 | Ahmed-approved implementation baseline · TA pending | Calculate projected Cairo business-day exposure before admitting a new hold. Add principal plus fee and permit equality with the daily limit of EGP 5,000.00 for BASIC or EGP 30,000.00 for VERIFIED. FR-18, AQ-14. |
+| D23 | Ahmed-approved implementation baseline · TA pending | Include FUNDS_HELD, SENT_TO_BILLER, UNKNOWN and COMPLETED. Include FAILED while the associated funds remain held. Exclude INITIATED without a financial hold, REJECTED and REFUNDED after confirmed financial release. Provider failure alone leaves exposure in place. Restore capacity only when the release takes effect. D29, E09, AQ-14. |
 | D24 | Accepted | `Africa/Cairo` business dates and configurable schedule zone, UTC instants in storage. AQ-11. |
-| D25 | Team-approved proposal awaiting TA confirmation | Apply single-payment bounds to principal only. FR-18, AQ-14. |
-| D26 | Team-approved proposal awaiting TA confirmation | Rolling 60 seconds, sixth distinct attempt blocks for ten minutes. Include rejected attempts, exclude identical idempotent replays. D19 resolves the payer as the team’s subject. Exact boundaries and qualifying attempts still await confirmation. Preserve the recorded AQ-14 interpretation. E10. |
+| D25 | Ahmed-approved implementation baseline · TA pending | Apply inclusive EGP 5.00 to EGP 10,000.00 bounds to principal alone. Service fees are excluded from the single-payment comparison. FR-18, AQ-14. |
+| D26 | Ahmed-approved implementation baseline · TA pending | Count each distinct authenticated, valid new initiation that reaches attempt recording, including attempts later rejected for financial limits, insufficient funds or provider failure. Exclude identical replays, idempotency conflicts, unauthenticated or malformed requests, and requests rejected by an already-active block. Count the current qualifying attempt exactly once. D19, D21, D27, D48, E10, AQ-14. |
 | D27 | Accepted with implementation constraints | Stop new admissions for blocked accounts. Allow admitted payments to resolve normally. Confirm grading interpretation of manual blocks. AQ-10. |
 | D28 | Accepted with implementation constraints | Preserve funds in Unknown. Prior user-approved +1/+5/+15 offsets from first Unknown entry are retained, with TA confirmation pending. Query status only, never automatically resubmit or refund. AQ-08, AQ-15. |
 | D29 | Accepted | A confirmed failure requires financial release and Failed → Refunded. Completed-payment refunds are optional and deferred. AQ-07, AQ-12. |
@@ -55,6 +55,8 @@ Apply authority in this order: official Student Brief, explicit instructor clari
 | D45 | Accepted with implementation constraints | Future GitHub Actions local deployment on a self-hosted runner with Compose on approved main after CI. Check health, identify version, document rollback. No deployment pipeline or runner setup in this revision. ADR-005. |
 | D46 | Accepted | ChatGPT planning, Codex implementation, automated tests, human review and reviewed PRs. Preserve actual evidence. Brief §5 requires naming the actual AI tool in commit messages when it writes more than half the change. |
 | D47 | Team Accepted | Agent Cash Top-up. After receiving cash outside PayLink, an authorized agent transfers existing available funds from their own wallet to the identified customer wallet. Both postings, the transfer record and audit commit atomically. Validate funds under consistently ordered locks and deduplicate transfers. No fee, commission, balance overwrite or electronic money creation. Separate from bill payment. Sama. FR-4/5/25. |
+| D48 | Ahmed-approved implementation baseline · TA pending | A velocity block expires ten minutes after the triggering attempt timestamp. Requests during an active block create no qualifying attempts and cannot renew or extend it. The velocity block ends when current time reaches its expiry. Independent administrative blocks follow their own lifecycle. Accounts owns persistent block creation and enforcement. D26–27, E10, FR-19/21. |
+| D49 | Ahmed-approved implementation baseline | Select the first applicable outward reason in the order ACCOUNT_BLOCKED, VELOCITY_LIMIT_EXCEEDED, PAYMENT_BELOW_MINIMUM, PAYMENT_ABOVE_MAXIMUM, DAILY_LIMIT_EXCEEDED. Preserve every applicable internal reason and a valid velocity block request when a monetary rule also fails. An active-block exclusion produces no new velocity block request. Use explicit ordering independent of collection iteration. FR-18, D48. |
 
 ## Additional decisions and open topics
 
@@ -68,8 +70,8 @@ Apply authority in this order: official Student Brief, explicit instructor clari
 | E06 | Proposed | Five failed logins followed by a configurable 15-minute restriction. Sama. D16. |
 | E07 | Superseded by D19 | Earlier customer-funded delegated-payment preference was set aside by the previous D19 deferral. The 3 December 2026 decision resolves funding in favor of the agent’s own wallet and preserves paying on behalf of another person. |
 | E08 | Accepted with implementation constraints | No credit for an uncertain card top-up. Query the same merchant reference and prevent duplicate provider charges and local credits. D20. |
-| E09 | Proposed | Attribute daily exposure to admission business date. D23–D24. |
-| E10 | Team-approved proposal awaiting TA confirmation | Same velocity rule and pending interpretation as D26/AQ-14. |
+| E09 | Ahmed-approved implementation baseline · TA pending | Attribute exposure to the original admission business date in Africa/Cairo and persist timestamps as UTC instants. Completion, failure, reconciliation and recovery leave attribution on the original date. D23–D24. |
+| E10 | Ahmed-approved implementation baseline · TA pending | Count D26-qualified attempts with `attemptedAt > currentAttemptTime.minusSeconds(60)` and `attemptedAt <= currentAttemptTime`. The lower bound is exclusive and the upper bound inclusive. The velocity rule permits five qualifying attempts and rejects the sixth with a ten-minute block request under D48. FR-19, AQ-14. |
 | E11 | Proposed | Promotion start inclusive, end exclusive, prevent conflicting overlaps. FR-16/D24. |
 | E12 | Blocked pending clarification | Lost TopUpNet callback handling. Preserve no premature release. D28/D32. |
 | E13 | Blocked pending clarification | Define definitive settlement evidence and treatment of absence. D36. |
@@ -92,6 +94,7 @@ The team’s approval date for D19, D21, D47 and E17 is **3 December 2026**, as 
 | D21 | Accepted with customer/key uniqueness and a canonical fingerprint. | Payer/key uniqueness replaces the customer-only scope. The canonical quote/request contract and payment recovery rules continue to apply. |
 | D47 | New decision. FR-4 already included agent cash funding. | Defines the electronic movement as an atomic wallet-to-wallet transfer. |
 | E17 | Proposed. Workload and measurement were open. | The test method is Team Accepted. The official acceptance interpretation still awaits instructor confirmation. |
+| D22–D23, D25–D26, E09–E10, D48–D49 | Amount bases, attribution, qualification and window endpoints were provisional. Block lifecycle and outward reason ordering had no dedicated records. | On 8 December Ahmed approved the internal Fraud baseline and assigned D48 to the fixed velocity block and D49 to reason precedence. Grading questions remain in the TA register. |
 
 ## AQ continuity
 
@@ -112,10 +115,10 @@ The team’s approval date for D19, D21, D47 and E17 is **3 December 2026**, as 
 | AQ-11 | Accepted | D24 chooses Cairo local business dates and UTC instants. |
 | AQ-12 | Deferred | Retain historical conditional single-Support-reviewer proposal with actor, reason, outcome, time and resulting movement audited. It applies only if AQ-07 is activated and approved. |
 | AQ-13 | Accepted | Full principal plus fee hold per brief §2.2. D11. |
-| AQ-14 | Team-approved proposal awaiting TA confirmation | Keep prior distinct-attempt interpretation. Fees, pending/released exposure and exact velocity boundaries await TA. D22–23/D25–26, E09–10. |
+| AQ-14 | Ahmed-approved implementation baseline · TA pending | D22–D23, D25–D26 and E09–E10 settle implementation of the fee bases, exposure, admission date, qualifying attempts and rolling window. D48–D49 add fixed block lifecycle and deterministic reason precedence. Grading interpretation remains open. |
 | AQ-15 | Accepted with implementation constraints | Keep previously approved +1/+5/+15 from first Unknown entry. Instructor confirmation remains pending. D28. |
 | AQ-16 | Team-approved proposal awaiting TA confirmation | Brief §2.6 explicitly covers SMS/email. Generalized push retries and counting remain D39. |
 
 ## Corrections carried forward
 
-Phase 1 PDFs and diagrams remain historical. The Phase 2 draft documents distinguish designed authentication from executable code, record velocity before early rejection, replace wallet-only postings with counterparty accounts, separate mandatory delivery from retry policy, preserve Unknown holds and optional refund deferral, and record JPA, module ownership and migration coordination. The current source review found the official Student Brief PDF outside the worktree. The new matrix supersedes older traceability statements for Phase 2 only.
+Phase 1 PDFs, diagrams and the Phase 1 requirements pack remain historical for Fraud policy. The Phase 2 documents distinguish designed authentication from executable code, record qualifying attempts before later limit or financial rejection, replace wallet-only postings with counterparty accounts, separate mandatory delivery from retry policy, preserve Unknown holds and optional refund deferral, and record JPA, module ownership and migration coordination. The official Student Brief PDF remains outside the worktree. The Phase 2 matrix supersedes older traceability statements for Phase 2 only.
