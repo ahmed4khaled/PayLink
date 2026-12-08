@@ -61,7 +61,7 @@ class PostgresMigrationIT {
                         "--spring.datasource.username=" + POSTGRES.getUsername(),
                         "--spring.datasource.password=" + POSTGRES.getPassword(),
                         flywayOption,
-                        hibernateOption);
+                        "--spring.jpa.hibernate.ddl-auto=none");
     }
 
     private void assertMigrationAppliedOnce(JdbcTemplate jdbc) {
