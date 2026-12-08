@@ -1974,15 +1974,34 @@ Remaining integration work:
 - `.\mvnw.cmd clean verify` finished at 23:34:11 Cairo time with exit 0. Surefire passed 142 tests, including all seven AH-004 idempotency tests. Failsafe passed 39 PostgreSQL integration tests, including ten for Audit. Both Maven runs had zero failures, errors, skips or Checkstyle violations.
 - The clean JaCoCo report shows 30 of 30 lines and six of six branches covered for the Audit application package. Existing event producers remain to be integrated by their owners.
 
-## AH-007A/B/C Payment Persistence with JPA and Hibernate
+## AH-009 Independent Fraud domain rules
 
 | Date | Author | Stage | Tool and model | Prompt | Summary of answer | Verdict and why |
 | --- | --- | --- | --- | --- | --- | --- |
-| 2026-12-08 | Ahmed | AH-007A/B/C, FR-10/11/20 | OpenAI Codex | Create the Payment persistence foundation on current develop using JPA and the existing migrations. Verify with PostgreSQL and export the complete source for review. | Added package-private quote, payment and history mappings, focused Spring Data repositories and one explicit insert fragment. Added 14 PostgreSQL persistence tests. | Ready for source review. The implementation supplies database access for the owning payment use cases. |
+| 2026-12-08 | Ahmed | AH-009, FR-18/19/21 | OpenAI Codex | Verify the Student Brief and team decision status, implement independent fraud rules through genuine TDD, and leave a full source review bundle. | Added a pure Fraud policy for blocked accounts, exact single and projected daily limits, and velocity from a supplied count. Callers must supply monetary bases and inputs. | Ready for source review. Persistent enforcement awaits Accounts admission locking and reviewed exposure and attempt policies. |
 
-- Implementation began on `feature/payment-persistence` at `85bbdfa430cb3f7f1e843cc5cc9fe36e8dd6b9d4` with PRs #16 and #17 merged. PR #18 was open during source review, so the AH-007A/B/C results below exclude its ten Audit tests.
-- The package-private mappings use the existing `PaymentStatus`, exact EGP `Money`, Hibernate JSONB, and scalar foreign keys. Quote and history inserts and payment admission use `EntityManager.persist` in the caller transaction. Managed payment status changes pass through the existing state machine. The caller can lock an existing payment by ID with `PESSIMISTIC_WRITE`. See the [Payment persistence documentation](phase2/database-foundation.md#payment-persistence--ah-007abc) for the mappings, file structure and Laravel comparison.
-- `.\mvnw.cmd '-Dit.test=PaymentPersistenceIT' verify` finished at 00:20:35 Cairo time with exit 0. Surefire passed 142 tests and Failsafe passed all 14 Payment persistence tests against PostgreSQL 17.12. Checkstyle reported zero violations.
-- The first `.\mvnw.cmd clean verify` exited 1 with two errors in `PostgresMigrationIT`. Hibernate validated production entities in a fixture-only database or against the wrong named schema. The test-only setup now scopes validation to the production-schema case and points it at the migrated schema. The existing migration assertions were retained.
-- The final `.\mvnw.cmd clean verify` finished at 00:23:22 Cairo time with exit 0. Surefire passed 142 tests and Failsafe passed 43 PostgreSQL tests, including all 14 new persistence tests. Both successful runs had zero failures, errors or skips and zero Checkstyle violations. Clean JaCoCo covered 97 of 97 lines and two of two branches in the new persistence classes. Project coverage was 502 of 541 lines and 103 of 112 branches.
-- Payer/key uniqueness and existing-payment row contention are verified at the database. Concurrent admission, the canonical fingerprint policy, history coordination, and financial, provider and audit integration remain future work.
+- Fetched `origin/develop` at `62764479a74883bc5149c0d15e49c56780fce89c` with merged Audit PR #18. The unmodified baseline ran 181 tests with exit 0. Open Payment persistence PR #19 was outside the feature branch.
+- Student Brief §2.2 step 4 (p. 2), §2.6 (p. 5) and FR-18/19/21 (p. 9) support the implemented checks. See the [Fraud traceability section](phase2/student-brief-traceability.md#ah-009-fraud-domain-evidence) for confirmed values and unresolved D22–D27, E09/E10, and AQ-14 details. The policy keeps simultaneous reasons and any velocity block request without imposing precedence.
+- RED ran `.\mvnw.cmd '-Dtest=FraudPolicyTests' test` at 18:04:04 Cairo time. Exit 1. Of 25 cases, 13 failed and 12 passed, with zero errors or skips. The initial stub returned `Approved` below the minimum and at the sixth qualifying attempt. The sixth-attempt case expected expiry at `2026-12-08T22:10:00Z` for an attempt at `22:00:00Z`.
+- GREEN ran the same command at 18:04:43 Cairo time. Exit 0 with all 25 cases passing. After refactoring, the collection holds only `Rejected` values during evaluation and a helper supplies the no-expiry rejection. The unchanged 25 tests passed again at 18:05:45 Cairo time with exit 0.
+- Final `.\mvnw.cmd clean verify` finished at 18:06:55 Cairo time with exit 0. All 167 Surefire tests and 39 PostgreSQL integration tests passed with zero failures, errors, skips or Checkstyle violations. JaCoCo covered 31 of 31 lines and 18 of 18 branches in the Fraud domain, and 466 of 505 lines and 125 of 134 branches project-wide. The evidence was captured from the actual runs without local TDD commits.
+
+## Fraud policy decision resolution · 8 December 2026
+
+| Date | Author | Stage | Tool and model | Prompt | Summary of answer | Verdict and why |
+| --- | --- | --- | --- | --- | --- | --- |
+| 2026-12-08 | Ahmed | AH-009 decision update before AH-010 | OpenAI Codex | Record eight approved internal Fraud decisions, review consistency and preserve the reviewed source. | Updated D22–D23, D25–D26 and E09–E10, added D48 for fixed velocity blocks and D49 for outward reason precedence, and aligned the Phase 2 contracts, roadmap and traceability. | Ahmed approved implementation on 8 December. TA grading interpretation remains open and approval by Sama or Basmala is unrecorded. |
+
+- The earlier AH-009 entry records the policy status at its original run. The approved bases, exposure rules, attempt window and precedence now govern future coordination. The reviewed standalone domain and its 25 tests retain the same source.
+- At the decision update, the policy could return a velocity request for a blocked snapshot with a count above five. F-22-01 corrects that behavior. The sequential Payment slice still records an attempt before checking an existing block and ignores the requested expiry. See the [Fraud coordination contract](phase2/module-contracts.md#fraud-coordination--ah-009-and-ah-010).
+
+## PR #22 review finding F-22-01
+
+| Date | Author | Stage | Tool and model | Prompt | Summary of answer | Verdict and why |
+| --- | --- | --- | --- | --- | --- | --- |
+| 2026-12-08 | Ahmed | F-22-01 | OpenAI Codex (`gpt-6.2-sol`) | Reproduce a velocity expiry on an already-blocked snapshot with a regression test, preserve RED and GREEN in separate local commits, then fix the guard and verify. | Added two blocked-account cases at a supplied count of six, including a case with monetary violations, then gated the velocity rule on a clear account. | Ready for source review. The policy suppresses a new velocity expiry for blocked snapshots and preserves applicable monetary reasons. |
+
+- RED at 21:51:32 Cairo time used `.\mvnw.cmd '-Dtest=FraudPolicyTests' test` with production code unchanged. Exit 1. Of 27 tests, 25 passed and the two new cases failed with an unexpected `VELOCITY_LIMIT_EXCEEDED` and `requestedBlockUntil=Optional[2026-12-08T22:10:00Z]`. Zero errors or skips. The test-only RED commit is `3cb99160c4781369dd23abb3725d304808fea3de`.
+- GREEN at 21:52:27 Cairo time ran the same command after the guard change. Exit 0 with all 27 tests passing and zero failures, errors, or skips. The guard needed no refactor.
+- Full `.\mvnw.cmd clean verify` finished at 21:53:44 Cairo time with exit 0. All 208 tests passed (169 Surefire and 39 Failsafe on PostgreSQL 17.12), with zero failures, errors, skips, or Checkstyle violations. JaCoCo covered 31/31 lines and 20/20 branches in the Fraud domain and 466/505 lines and 127/136 branches project-wide.
+- The future Payment coordinator must skip attempt recording during active blocks. Accounts must enforce the fixed expiry and prevent renewal. Persistent fraud enforcement remains future work.
