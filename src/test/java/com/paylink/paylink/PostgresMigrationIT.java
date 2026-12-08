@@ -54,6 +54,7 @@ class PostgresMigrationIT {
                         "--spring.datasource.url=" + POSTGRES.getJdbcUrl(),
                         "--spring.datasource.username=" + POSTGRES.getUsername(),
                         "--spring.datasource.password=" + POSTGRES.getPassword(),
+                        "--spring.jpa.hibernate.ddl-auto=none",
                         flywayOption);
     }
 
