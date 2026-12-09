@@ -2005,3 +2005,20 @@ Remaining integration work:
 - GREEN at 21:52:27 Cairo time ran the same command after the guard change. Exit 0 with all 27 tests passing and zero failures, errors, or skips. The guard needed no refactor.
 - Full `.\mvnw.cmd clean verify` finished at 21:53:44 Cairo time with exit 0. All 208 tests passed (169 Surefire and 39 Failsafe on PostgreSQL 17.12), with zero failures, errors, skips, or Checkstyle violations. JaCoCo covered 31/31 lines and 20/20 branches in the Fraud domain and 466/505 lines and 127/136 branches project-wide.
 - The future Payment coordinator must skip attempt recording during active blocks. Accounts must enforce the fixed expiry and prevent renewal. Persistent fraud enforcement remains future work.
+
+## AH-010C Payment daily exposure
+
+| Date | Author | Stage | Tool and model | Prompt | Summary of answer | Verdict and why |
+| --- | --- | --- | --- | --- | --- | --- |
+| 2026-12-09 | Ahmed | AH-010C, FR-18 | OpenAI Codex | Implement the Payment-owned daily exposure read, verify the admission timestamp and financial consistency assumptions, and provide PostgreSQL evidence for source review. | Added a JPQL sum of immutable accepted quote totals by payer, original Cairo admission date, and qualifying status. Extended `PaymentPersistenceIT` to test exact arithmetic, status selection, calendar boundaries, and transaction visibility. | Ready for source review after local verification. Admission and Wallet integration still need to prove the status and movement invariant. TA grading clarification is pending. |
+
+- Started `feature/payment-daily-exposure` at fetched `origin/develop` `12e7806e4362c3d8a707a69c099f1c06704655de`, which includes merged PRs #19 and #22 and F-22-01. PR #25 was open and its commit was outside the baseline.
+- The Student Brief's FR-18 and US-020 AC 1–5 distinguish daily and single limits. D22 uses accepted principal plus fee for daily exposure, D25 keeps the single-payment comparison principal-only, and D23–D24/E09 establish state and original Cairo date attribution.
+- V5 fixes `created_at` after insertion. Future admission must supply the original instant. The query derives both local day boundaries independently and uses the documented atomic status and posting invariant. The PostgreSQL fixtures prove aggregation and date attribution. Actual holds, effective releases, replay ordering and the real payer lock remain integration requirements.
+- Focused `.\mvnw.cmd '-Dit.test=PaymentPersistenceIT' verify` passed 185 Surefire tests and 31 PostgreSQL 17.12 Payment persistence cases, including 17 new exposure cases. Full `.\mvnw.cmd clean verify` passed 185 Surefire and 71 Failsafe tests, including all 27 `FraudPolicyTests`. Both runs had zero failures, errors, skips, or Checkstyle violations. JaCoCo covered all 7 executable lines in the repository query entry point, with 644/705 lines and 166/188 branches project-wide. `git diff --check` passed.
+
+### AH-010C responsibility split after functional source review
+
+OpenAI Codex moved the Cairo day bounds, qualifying status selection, empty aggregate handling and EGP conversion into package-private `DailyExposureService`, with constructor injection of `PaymentRepository`. The repository retains the reviewed JPQL aggregate. The 17 exposure integration cases now call the service with the real PostgreSQL repository, and two focused unit tests cover the inputs to the aggregate and exact EGP conversion. The financial consistency and caller transaction assumptions from the functional review still apply.
+
+The first clean build exposed eager service creation in the persistence-free application smoke context, which disables JPA repositories. Explicit Payment composition and a scoped service import in `PaymentPersistenceIT` resolved the wiring issue. The corrected focused build passed four Surefire tests and 31 PostgreSQL cases. The final clean build passed 187 Surefire and 71 Failsafe tests with zero failures, errors, skips, or Checkstyle violations. JaCoCo covered 12/12 service lines, 649/710 project lines and 166/188 project branches. `git diff --check` passed.
