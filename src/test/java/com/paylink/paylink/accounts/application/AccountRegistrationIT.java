@@ -12,6 +12,8 @@ import com.paylink.paylink.accounts.infrastructure.AccountCredentialRepository;
 import com.paylink.paylink.accounts.infrastructure.AccountRepository;
 import com.paylink.paylink.accounts.infrastructure.CredentialService;
 import com.paylink.paylink.wallet.api.WalletPort;
+import com.paylink.paylink.wallet.infrastructure.LedgerAccountEntity;
+import com.paylink.paylink.wallet.infrastructure.LedgerAccountRepository;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -41,6 +43,9 @@ class AccountRegistrationIT {
 
     @Autowired
     private CredentialService credentialService;
+
+    @Autowired
+    private LedgerAccountRepository ledgerAccounts;
 
     @Autowired
     private JdbcTemplate jdbc;
@@ -106,5 +111,49 @@ class AccountRegistrationIT {
                 + "WHERE a.normalized_phone = ?", Integer.class, phone));
         jdbc.execute("DROP TRIGGER reject_test_credential ON account_credentials");
         jdbc.execute("DROP FUNCTION reject_test_credential()");
+    }
+
+    @Test
+    void failureAfterWalletAndLedgerWritesRollsBackAllRegistrationRows() {
+        var phone = "+201001" + PHONE_SUFFIX.incrementAndGet();
+        jdbc.execute("CREATE FUNCTION reject_test_ledger() RETURNS trigger LANGUAGE plpgsql AS "
+                + "'BEGIN RAISE EXCEPTION ''ledger persistence failed''; END'");
+        jdbc.execute("CREATE TRIGGER reject_test_ledger BEFORE INSERT ON ledger_accounts "
+                + "FOR EACH ROW EXECUTE FUNCTION reject_test_ledger()");
+        try {
+            var failure = assertThrows(com.paylink.paylink.accounts.application.AccountRegistrationException.class,
+                    () -> registration.register(new RegistrationCommand("Late Rollback", phone, "valid password")));
+            assertEquals(com.paylink.paylink.accounts.application.AccountRegistrationException.Reason.PERSISTENCE_FAILURE,
+                    failure.reason());
+            assertEquals(0, jdbc.queryForObject("SELECT count(*) FROM accounts WHERE normalized_phone = ?",
+                    Integer.class, phone));
+            assertEquals(0, jdbc.queryForObject("SELECT count(*) FROM account_credentials c JOIN accounts a "
+                    + "ON a.account_id = c.account_id WHERE a.normalized_phone = ?", Integer.class, phone));
+            assertEquals(0, jdbc.queryForObject("SELECT count(*) FROM wallets w JOIN accounts a "
+                    + "ON a.account_id = w.account_id WHERE a.normalized_phone = ?", Integer.class, phone));
+            assertEquals(0, jdbc.queryForObject("SELECT count(*) FROM ledger_accounts la JOIN wallets w "
+                    + "ON w.wallet_id = la.wallet_id JOIN accounts a ON a.account_id = w.account_id "
+                    + "WHERE a.normalized_phone = ?", Integer.class, phone));
+        } finally {
+            jdbc.execute("DROP TRIGGER IF EXISTS reject_test_ledger ON ledger_accounts");
+            jdbc.execute("DROP FUNCTION IF EXISTS reject_test_ledger()");
+        }
+    }
+
+    @Test
+    void postgresPersistsAndLoadsEverySchemaSupportedLedgerKind() {
+        registration.register(new RegistrationCommand("Ledger Kind Customer",
+                "+201001" + PHONE_SUFFIX.incrementAndGet(), "valid password"));
+        var kinds = java.util.EnumSet.of(LedgerAccountEntity.Kind.AVAILABLE, LedgerAccountEntity.Kind.HELD,
+                LedgerAccountEntity.Kind.CARD_CLEARING, LedgerAccountEntity.Kind.BILLER_PAYABLE,
+                LedgerAccountEntity.Kind.FEE_INCOME);
+        for (var kind : java.util.List.of(LedgerAccountEntity.Kind.CARD_CLEARING,
+                LedgerAccountEntity.Kind.BILLER_PAYABLE, LedgerAccountEntity.Kind.FEE_INCOME)) {
+            ledgerAccounts.saveAndFlush(new LedgerAccountEntity(UUID.randomUUID(), null, kind,
+                    "system-" + kind.name().toLowerCase(java.util.Locale.ROOT)));
+        }
+        var loadedKinds = ledgerAccounts.findAll().stream().map(LedgerAccountEntity::kind)
+                .collect(java.util.stream.Collectors.toSet());
+        assertTrue(loadedKinds.containsAll(kinds));
     }
 }

@@ -9,7 +9,7 @@ import com.paylink.paylink.accounts.api.AccountPort.AccountSnapshot;
 import com.paylink.paylink.accounts.api.AccountPort.AccountView;
 import com.paylink.paylink.accounts.api.AccountPort.AdmissionBlockStatus;
 import com.paylink.paylink.shared.ContractIds.WalletId;
-import com.paylink.paylink.wallet.application.PersonalWalletLookup;
+import com.paylink.paylink.wallet.api.PersonalWalletLookup;
 import org.springframework.context.annotation.Lazy;
 import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Propagation;
@@ -47,7 +47,7 @@ public class AccountPersistenceAdapter implements AccountPort {
     }
 
     private AccountView accountView(AccountEntity account) {
-        Optional<WalletId> personalWalletId = personalWallets.findPersonalWalletId(account.accountId());
+        Optional<WalletId> personalWalletId = personalWallets.findPersonalWalletId(account.accountId().value());
         return new AccountView(account.accountId(), account.role(), account.verificationLevel(), personalWalletId);
     }
 }

@@ -3,9 +3,8 @@ package com.paylink.paylink.wallet.infrastructure;
 import java.util.List;
 import java.util.UUID;
 
-import com.paylink.paylink.accounts.api.AccountPort.AccountId;
 import com.paylink.paylink.shared.ContractIds.WalletId;
-import com.paylink.paylink.wallet.application.PersonalWalletProvisioner;
+import com.paylink.paylink.wallet.api.PersonalWalletProvisioner;
 import org.springframework.context.annotation.Lazy;
 import org.springframework.stereotype.Repository;
 
@@ -22,9 +21,9 @@ public class JpaPersonalWalletProvisioner implements PersonalWalletProvisioner {
     }
 
     @Override
-    public WalletId provisionPersonalWallet(AccountId accountId) {
+    public WalletId provisionPersonalWallet(UUID accountId) {
         var walletId = UUID.randomUUID();
-        wallets.saveAndFlush(new WalletEntity(walletId, accountId.value()));
+        wallets.saveAndFlush(new WalletEntity(walletId, accountId));
         ledgerAccounts.saveAllAndFlush(List.of(
                 new LedgerAccountEntity(UUID.randomUUID(), walletId, LedgerAccountEntity.Kind.AVAILABLE),
                 new LedgerAccountEntity(UUID.randomUUID(), walletId, LedgerAccountEntity.Kind.HELD)));

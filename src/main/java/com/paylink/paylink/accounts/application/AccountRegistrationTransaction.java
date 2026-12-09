@@ -12,7 +12,7 @@ import com.paylink.paylink.accounts.infrastructure.AccountCredentialRepository;
 import com.paylink.paylink.accounts.infrastructure.AccountEntity;
 import com.paylink.paylink.accounts.infrastructure.AccountRepository;
 import com.paylink.paylink.shared.ContractIds.WalletId;
-import com.paylink.paylink.wallet.application.PersonalWalletProvisioner;
+import com.paylink.paylink.wallet.api.PersonalWalletProvisioner;
 import org.springframework.context.annotation.Lazy;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -38,7 +38,7 @@ public class AccountRegistrationTransaction {
         accounts.saveAndFlush(new AccountEntity(accountId, normalizedPhone, fullName,
                 AccountRole.CUSTOMER, VerificationLevel.BASIC));
         credentials.saveAndFlush(new AccountCredentialEntity(accountId, passwordHash));
-        WalletId walletId = wallets.provisionPersonalWallet(accountId);
+        WalletId walletId = wallets.provisionPersonalWallet(accountId.value());
         return new AccountView(accountId, AccountRole.CUSTOMER, VerificationLevel.BASIC,
                 Optional.of(walletId));
     }

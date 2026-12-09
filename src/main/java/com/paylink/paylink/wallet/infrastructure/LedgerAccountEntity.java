@@ -37,10 +37,17 @@ public class LedgerAccountEntity {
     }
 
     public LedgerAccountEntity(UUID id, UUID walletId, Kind kind) {
+        this(id, walletId, kind, null);
+    }
+
+    public LedgerAccountEntity(UUID id, UUID walletId, Kind kind, String systemCode) {
         this.id = id;
         this.walletId = walletId;
         this.kind = kind;
+        this.systemCode = systemCode;
     }
 
-    public enum Kind { AVAILABLE, HELD }
+    public Kind kind() { return kind; }
+
+    public enum Kind { AVAILABLE, HELD, CARD_CLEARING, BILLER_PAYABLE, FEE_INCOME }
 }

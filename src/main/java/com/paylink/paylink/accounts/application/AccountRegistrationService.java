@@ -28,13 +28,19 @@ public class AccountRegistrationService {
     public AccountView register(RegistrationCommand command) {
         Objects.requireNonNull(command);
         if (command.fullName() == null || command.fullName().isBlank()
-                || command.password() == null || command.password().isEmpty()) {
+                || command.password() == null || command.password().isBlank()) {
             throw invalidInput();
         }
 
         var normalizedPhone = phoneNumbers.normalize(command.phoneNumber());
-        if (accounts.existsByNormalizedPhone(normalizedPhone)) {
-            throw duplicatePhone();
+        try {
+            if (accounts.existsByNormalizedPhone(normalizedPhone)) {
+                throw duplicatePhone();
+            }
+        } catch (AccountRegistrationException duplicate) {
+            throw duplicate;
+        } catch (RuntimeException lookupFailure) {
+            throw persistenceFailure();
         }
 
         var passwordHash = credentials.hash(command.password());

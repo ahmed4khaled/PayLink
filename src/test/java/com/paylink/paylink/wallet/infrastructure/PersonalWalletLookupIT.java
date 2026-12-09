@@ -12,7 +12,7 @@ import com.paylink.paylink.accounts.api.AccountPort.VerificationLevel;
 import com.paylink.paylink.accounts.infrastructure.AccountEntity;
 import com.paylink.paylink.accounts.infrastructure.AccountRepository;
 import com.paylink.paylink.shared.ContractIds.WalletId;
-import com.paylink.paylink.wallet.application.PersonalWalletLookup;
+import com.paylink.paylink.wallet.api.PersonalWalletLookup;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -53,14 +53,14 @@ class PersonalWalletLookupIT {
         wallets.saveAndFlush(new WalletEntity(walletId, accountId.value()));
 
         assertEquals(java.util.Optional.of(new WalletId(walletId)),
-                personalWallets.findPersonalWalletId(accountId));
+                personalWallets.findPersonalWalletId(accountId.value()));
     }
 
     @Test
     void returnsEmptyWhenTheAccountHasNoWallet() {
         var accountId = saveAccount();
 
-        assertTrue(personalWallets.findPersonalWalletId(accountId).isEmpty());
+        assertTrue(personalWallets.findPersonalWalletId(accountId.value()).isEmpty());
     }
 
     private AccountId saveAccount() {

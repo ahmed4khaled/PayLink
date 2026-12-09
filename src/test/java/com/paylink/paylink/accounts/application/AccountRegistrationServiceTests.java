@@ -66,6 +66,29 @@ class AccountRegistrationServiceTests {
         verify(registrationTransaction, never()).register(any(), any(), any());
     }
 
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.NullSource
+    @org.junit.jupiter.params.provider.ValueSource(strings = {"", "   ", "\t", "\n"})
+    void rejectsNullEmptyAndWhitespaceOnlyPasswords(String password) {
+        var failure = assertThrows(AccountRegistrationException.class,
+                () -> service.register(new RegistrationCommand("Sama", "01001234567", password)));
+        assertEquals(AccountRegistrationException.Reason.INVALID_INPUT, failure.reason());
+        verify(accounts, never()).existsByNormalizedPhone(any());
+        verify(credentials, never()).hash(any());
+        verify(registrationTransaction, never()).register(any(), any(), any());
+    }
+
+    @Test
+    void translatesInitialLookupFailureWithoutExposingDatabaseDetails() {
+        when(accounts.existsByNormalizedPhone("+201001234567"))
+                .thenThrow(new org.springframework.dao.DataAccessResourceFailureException("secret database detail"));
+        var failure = assertThrows(AccountRegistrationException.class,
+                () -> service.register(new RegistrationCommand("Sama", "01001234567", "password")));
+        assertEquals(AccountRegistrationException.Reason.PERSISTENCE_FAILURE, failure.reason());
+        assertNull(failure.getCause());
+        verify(credentials, never()).hash(any());
+    }
+
     @Test
     void rejectsDuplicateCanonicalPhoneWithoutHashingPassword() {
         when(accounts.existsByNormalizedPhone("+201001234567")).thenReturn(true);
