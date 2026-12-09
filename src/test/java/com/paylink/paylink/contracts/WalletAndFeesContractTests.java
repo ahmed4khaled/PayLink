@@ -39,8 +39,15 @@ class WalletAndFeesContractTests {
     private static final Authenticated ACTOR = new Authenticated(PAYER, AccountRole.CUSTOMER, TRACE);
 
     @Test
+    void walletOwnedCommandsUseScalarUuidAccountIdentifiers() {
+        assertEquals(UUID.class, HoldCommand.class.getRecordComponents()[0].getType());
+        assertEquals(UUID.class, CommissionPosting.class.getRecordComponents()[1].getType());
+    }
+
+    @Test
     void postingDtosCarryTheTrustedActorAndCorrelation() {
-        var hold = new HoldCommand(PAYER, WALLET, PAYMENT, "ElectroCo", egp("350"), egp("2.50"), KEY, ACTOR);
+        var hold = new HoldCommand(PAYER.value(), WALLET, PAYMENT, "ElectroCo", egp("350"), egp("2.50"), KEY,
+                ACTOR);
         var system = new SystemActor("payment-outcomes", TRACE);
         var holdId = new HoldId(new UUID(0, 5));
         var capture = new CaptureCommand(PAYMENT, holdId, new OperationKey("payment-3:CAPTURE"), system);
@@ -50,9 +57,13 @@ class WalletAndFeesContractTests {
         assertEquals(system, capture.actor());
         assertEquals(system, release.actor());
         assertThrows(NullPointerException.class,
-                () -> new HoldCommand(PAYER, WALLET, PAYMENT, "ElectroCo", egp("350"), egp("2.50"), KEY, null));
-        assertThrows(IllegalArgumentException.class, () -> new HoldCommand(new AccountId(new UUID(0, 7)),
+                () -> new HoldCommand(PAYER.value(), WALLET, PAYMENT, "ElectroCo", egp("350"), egp("2.50"), KEY,
+                        null));
+        assertThrows(IllegalArgumentException.class, () -> new HoldCommand(new UUID(0, 7),
                 WALLET, PAYMENT, "ElectroCo", egp("350"), egp("2.50"), KEY, ACTOR));
+        assertThrows(IllegalArgumentException.class,
+                () -> new HoldCommand(new UUID(0, 0), WALLET, PAYMENT, "ElectroCo", egp("350"), egp("2.50"),
+                        KEY, ACTOR));
     }
 
     @Test
@@ -67,9 +78,13 @@ class WalletAndFeesContractTests {
         var key = new OperationKey("payment-3:COMMISSION");
         var actor = new SystemActor("payment-outcomes", TRACE);
         assertDoesNotThrow(() -> new CommissionPlan(egp("0"), "fee-rule-a"));
-        assertDoesNotThrow(() -> new CommissionPosting(PAYMENT, PAYER, WALLET, egp("1"), key, actor));
+        assertDoesNotThrow(() -> new CommissionPosting(PAYMENT, PAYER.value(), WALLET, egp("1"), key, actor));
         assertThrows(IllegalArgumentException.class,
-                () -> new CommissionPosting(PAYMENT, PAYER, WALLET, egp("0"), key, actor));
+                () -> new CommissionPosting(PAYMENT, PAYER.value(), WALLET, egp("0"), key, actor));
+        assertThrows(NullPointerException.class,
+                () -> new CommissionPosting(PAYMENT, null, WALLET, egp("1"), key, actor));
+        assertThrows(IllegalArgumentException.class,
+                () -> new CommissionPosting(PAYMENT, new UUID(0, 0), WALLET, egp("1"), key, actor));
     }
 
     @Test

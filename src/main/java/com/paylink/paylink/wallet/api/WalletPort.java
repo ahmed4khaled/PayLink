@@ -3,7 +3,6 @@ package com.paylink.paylink.wallet.api;
 import java.util.Objects;
 import java.util.UUID;
 
-import com.paylink.paylink.accounts.api.AccountPort.AccountId;
 import com.paylink.paylink.auth.api.ActorContext;
 import com.paylink.paylink.shared.ContractIds.PaymentId;
 import com.paylink.paylink.shared.ContractIds.WalletId;
@@ -71,17 +70,18 @@ public interface WalletPort {
         }
     }
 
-    record HoldCommand(AccountId payerId, WalletId walletId, PaymentId paymentId,
+    /** Uses a scalar account UUID so the Wallet API does not import the Accounts-owned identifier type. */
+    record HoldCommand(UUID payerId, WalletId walletId, PaymentId paymentId,
             String billerCode, Money principal, Money fee, OperationKey key, ActorContext.Authenticated actor) {
         public HoldCommand {
-            Objects.requireNonNull(payerId);
+            ContractValues.id(payerId);
             Objects.requireNonNull(walletId);
             Objects.requireNonNull(paymentId);
             ContractValues.token(billerCode, 64);
             ContractValues.split(principal, fee);
             Objects.requireNonNull(key);
             Objects.requireNonNull(actor);
-            if (!payerId.equals(actor.accountId())) {
+            if (!payerId.equals(actor.accountId().value())) {
                 throw new IllegalArgumentException("Hold payer must match the authenticated actor");
             }
         }
@@ -121,11 +121,12 @@ public interface WalletPort {
         }
     }
 
-    record CommissionPosting(PaymentId paymentId, AccountId agentPayerId,
+    /** Uses a scalar account UUID so the Wallet API does not import the Accounts-owned identifier type. */
+    record CommissionPosting(PaymentId paymentId, UUID agentPayerId,
             WalletId walletId, Money amount, OperationKey key, ActorContext actor) {
         public CommissionPosting {
             Objects.requireNonNull(paymentId);
-            Objects.requireNonNull(agentPayerId);
+            ContractValues.id(agentPayerId);
             Objects.requireNonNull(walletId);
             ContractValues.positiveEgp(amount);
             Objects.requireNonNull(key);

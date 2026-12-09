@@ -1980,6 +1980,7 @@ Remaining integration work:
 | Date | Author | Stage | Tool and model | Prompt | Summary of answer | Verdict and why |
 | --- | --- | --- | --- | --- | --- | --- |
 | 2026-12-09 | Sama Sayed | PR #23 team review corrections | Codex (model not exposed in this session) | [Corrective prompt, verbatim](#pr-23-corrective-prompt) | Inspected repository state; corrected F-23-03 through F-23-06, updated F-23-01 ownership documentation, and partially moved F-23-02 provisioning/lookup APIs to UUID-based Wallet APIs. F-23-02 remains blocked by the existing WalletPort public contract. Maven and Git verification were attempted; results follow below. | Awaiting Ahmed's re-review. No PR approval is claimed. |
+| 2026-12-09 | Sama Sayed | PR #23 F-23-02 contract completion and authorized publication | Codex (model not exposed in this session) | [Completion prompt, verbatim](phase2/prompts/f23-02-wallet-contract-completion.txt) | Removed the remaining Accounts-owned identifier import from the Wallet public contract by using validated UUID scalars, updated Payment's boundary conversion and regression tests, and retained the F-23-01 ADR. F-23-03 through F-23-06 were re-inspected and confirmed. Full Windows verification passed; commit and push were authorized and performed after the final audit. | F-23-01 remains accepted. F-23-02 through F-23-06 are corrected. Original implementation prompt/response remain unavailable as documented below; no historical content was reconstructed. PR #23 remains open for Ahmed's human re-review. |
 
 ### Original PR #23 implementation prompt and response availability
 
@@ -2251,3 +2252,36 @@ The earlier corrective run recorded in this PR #23 entry could not start because
 - `mvnw.cmd -B clean verify` completed with **BUILD SUCCESS** on Java 27. Surefire: 161 tests, zero failures/errors/skips. Failsafe: 56 PostgreSQL integration tests, zero failures/errors/skips, using Testcontainers PostgreSQL 17.12. Checkstyle completed with zero violations.
 - No dedicated architecture regression test exists in `src/test` and none ran. The Accounts/Wallet cycle remains under F-23-02 because the existing `WalletPort` contract imports `AccountPort.AccountId`; that shared public contract was not changed. No claim is made that all six findings are resolved.
 - Final pre-commit `git diff --check` passed. The reviewed changes contain no Fraud or Payments files, no `WalletPort` change, and no temporary Maven cache, report, or local environment file. Commit and publication were pending at the time of this entry; no merge, approval, or GitHub review was performed.
+
+### Authorized completion and final verification update - 2026-12-09
+
+The verbatim completion prompt is preserved at `docs/phase2/prompts/f23-02-wallet-contract-completion.txt`. The response inspected the existing PR correction, removed `AccountPort.AccountId` from the Wallet API, updated the Payment-to-Wallet boundary conversion, strengthened contract regression tests, documented the dependency boundary, and rechecked the prior F-23-03 through F-23-06 corrections. The exact original PR #23 implementation prompt and original AI response are still inaccessible in this session; the limitation and reasons above remain applicable. No prompt, response, or original test result was reconstructed.
+
+Finding dispositions after this completion:
+
+- **F-23-01 — accepted architectural decision:** keep credential persistence and hashing in Accounts for current scope. The rationale remains documented in `docs/adr/ADR-001-architecture-style.md`; no code change reopens this decision.
+- **F-23-02 — corrected:** `WalletPort.HoldCommand.payerId` and `CommissionPosting.agentPayerId` are validated UUID scalars. Wallet API has no Accounts import. Payment unwraps the trusted actor's Accounts-owned ID only at the call boundary. The regression test asserts the record component types and validates null/nil and actor mismatch behavior.
+- **F-23-03 — corrected and reverified:** the Java ledger enum covers all five schema-supported kinds; existing integration coverage persists them all.
+- **F-23-04 — corrected and reverified:** initial lookup failures are translated to the registration persistence error without exposing the cause; the application tests cover the path.
+- **F-23-05 — corrected and reverified:** blank-only passwords are rejected using `isBlank`, with null, empty, and whitespace cases covered.
+- **F-23-06 — corrected and reverified:** PostgreSQL integration coverage triggers a late failure after Wallet and Ledger writes and verifies rollback of registration rows.
+
+Dependency boundary before and after this completion (arrows are compile-time imports):
+
+```text
+Before: Wallet API -> Accounts API (AccountPort.AccountId)
+        Payment -> Accounts API and Wallet API
+After:  Wallet API -> shared scalar UUID contract only
+        Payment -> Accounts API and Wallet API; converts AccountId.value() at the Wallet boundary
+```
+
+The available original review history describes the earlier mistakes and missing coverage, but does not identify their author. Therefore the log records them as observed defects and does not assert that the inaccessible original AI implementation introduced them. The earlier successful test invocation also cannot be reconstructed; the review gaps are consistent with the missing regressions listed above.
+
+Actual verification for this completion in the isolated `feature/accounts-auth` worktree:
+
+- Red/green regression check: `WalletAndFeesContractTests` first failed on the expected `AccountId` versus actual `UUID` contract assertion before implementation; after implementation, 5 tests passed with zero failures/errors/skips.
+- `MAVEN_ARGS=-Dmaven.repo.local=C:\Users\USER\.m2\repository .\mvnw.cmd -B clean verify`: **BUILD SUCCESS** on Windows, Surefire 162 tests and Failsafe 56 integration tests, all with zero failures/errors/skips. Failsafe used Testcontainers PostgreSQL 17.12. Checkstyle reported zero violations. JaCoCo aggregate counters: 3,048/3,316 instructions, 128/144 branches, and 577/632 lines covered. The process-local Maven repository argument was needed because the default resolved to inaccessible `C:\.m2` in this environment.
+- `git diff --check`: passed on the final patch before staging; the staged patch was also checked before commit.
+- Static boundary inspection: no `com.paylink.paylink.accounts` import remains in `wallet/api/WalletPort.java`.
+- No dedicated architecture regression test exists in `src/test`; none is claimed. The source-level dependency check confirms the specific Accounts-to-Wallet cycle from F-23-02 is removed. Latest `origin/develop` was not merged into or rebased onto the PR branch; no mergeability claim is made.
+- The authorized corrective commit was pushed to the existing `origin/feature/accounts-auth` branch. PR #23 was not merged and remains open, pending Ahmed's human re-review.

@@ -1,0 +1,187 @@
+# PayLink — FINAL ACCOUNTS STAGE COMPLETION
+
+You are responsible for bringing the Accounts stage to a properly completed, reviewed, tested, committed, and pushed state.
+
+This is an execution task, NOT another inspection-only task. Do not stop after producing a report or a plan. Resolve the issues, implement the necessary corrections, run verification, commit, and push the approved work to the existing PR #23.
+
+The user explicitly authorizes you to complete the Accounts-stage corrections and update the existing PR. Preserve all unrelated work and never lose existing changes.
+
+## 1. Establish and protect the repository state
+
+The last reported state was:
+
+- Current branch: `feature/account-admission`
+- PR #23 source branch: `feature/accounts-auth`
+- PR #23 head: `c6cd7e7`
+- PR #23 is open but reported as dirty/not mergeable.
+- Seven uncommitted Stage 1 files exist on `feature/account-admission`.
+
+These are previous observations, NOT guaranteed current facts. Verify the actual state.
+
+Before making changes:
+
+1. Inspect all worktrees, branches, HEADs, upstreams, remote refs, and working-tree changes.
+2. Inspect the complete diff, including untracked files.
+3. Identify the exact source branch and current head of PR #23 through GitHub.
+4. Preserve all seven Stage 1 files and their contents.
+5. Do not discard, overwrite, or silently move any existing work.
+
+### Safe branch/worktree handling
+
+Prefer a separate Git worktree for `feature/accounts-auth` so that the existing `feature/account-admission` working tree remains untouched.
+
+If a separate worktree is not feasible, use another demonstrably safe method that preserves every existing change, including untracked files.
+
+Do not use destructive reset, clean, force checkout, force push, or history rewriting.
+
+Do not merge PR #23 or push directly to `develop` or `main`.
+
+## 2. Resolve all PR #23 review findings
+
+Read the actual review findings, source code, architecture documentation, contracts, and tests.
+
+Resolve the findings as follows:
+
+- **F-23-01:** Keep the accepted architectural decision. Ensure its rationale and implications are clearly documented. Do not change it merely to silence the review.
+- **F-23-02:** Resolve the dependency where `WalletPort` references `AccountPort.AccountId`.
+  - Trace all affected contracts, implementations, adapters, consumers, and tests.
+  - Choose the smallest architecturally correct solution.
+  - Ensure Wallet does not depend on the Accounts module's internal application contract.
+  - Keep the public API understandable and consistent with module ownership.
+  - Update all affected consumers and tests.
+  - Update module contracts and architecture documentation.
+  - Do not introduce circular dependencies or duplicate incompatible identifiers.
+  - Verify compatibility with Ahmed's Payment integration.
+- **F-23-03 through F-23-06:** Inspect each original finding and its correction. Verify the actual implementation and tests, and fix anything that remains incomplete.
+
+Do not simply mark findings as resolved in documentation. The code and tests must demonstrate the corrections.
+
+Do not invent missing business rules. For a genuine unresolved business decision, use an existing approved project decision if applicable. If none exists, isolate the ambiguity, avoid implementing an invented financial or security rule, and document the exact minimum decision required. Continue all independent work.
+
+## 3. Complete the review-correction documentation and Prompt Log
+
+Update `docs/prompt-log.md` and relevant architecture documentation.
+
+The Prompt Log must accurately include:
+
+- Original prompts when their actual text is available.
+- Original AI response summaries when available.
+- Identified mistakes and review findings.
+- The corrective prompt.
+- The corrective implementation summary.
+- Actual verification commands and results.
+- Any historical material that is unavailable.
+
+IMPORTANT: Never fabricate historical prompts or AI responses.
+
+If original historical records cannot be recovered, explicitly label them as unavailable and document the evidence and available summaries. Do not pretend the historical record is complete when it is not.
+
+Keep the documentation useful and honest. Do not let missing historical text prevent completion of otherwise correct implementation work.
+
+## 4. Preserve Stage 1 Account Admission work
+
+The existing `feature/account-admission` worktree contains additional Stage 1 tests and documentation.
+
+Do not lose or overwrite these changes.
+
+Determine whether any of those changes belong in the existing PR #23:
+
+- Include a change in PR #23 only if it is directly required for the approved Accounts implementation or review corrections.
+- Keep independent Admission-stage changes on `feature/account-admission`.
+- Do not mix unrelated work into PR #23.
+- Preserve all existing files and their contents.
+
+The objective is to complete PR #23 without sacrificing the subsequent Admission work.
+
+## 5. Testing and quality gates
+
+After implementation, run the actual Windows verification commands in the PR #23 worktree:
+
+`git diff --check`
+
+`.\mvnw.cmd -B clean verify`
+
+Also verify:
+
+- All relevant unit tests.
+- PostgreSQL integration tests.
+- Checkstyle.
+- JaCoCo coverage.
+- Module dependency boundaries.
+- No unused imports or accidental dependencies.
+- No unrelated modifications.
+
+Inspect the complete final diff before staging.
+
+If a test fails:
+1. Identify whether the failure is caused by your changes or an environmental issue.
+2. Fix implementation-related failures.
+3. Rerun the necessary tests and full verification.
+4. Do not claim success without actual successful results.
+
+If verification cannot complete because of an external infrastructure issue, report the exact failure and do not push unverified code.
+
+## 6. Commit and push
+
+Once all applicable corrections are implemented and all required verification passes:
+
+1. Confirm that the current worktree is on `feature/accounts-auth`.
+2. Confirm that this is the source branch of the existing PR #23.
+3. Stage ONLY the relevant implementation, tests, architecture documentation, and Prompt Log changes.
+4. Inspect the staged diff.
+5. Create exactly one focused commit with this message:
+
+`fix(accounts): address PR #23 review findings`
+
+6. Push normally to:
+
+`origin/feature/accounts-auth`
+
+7. Never force-push.
+8. Confirm the remote branch contains the new commit.
+9. Confirm the existing PR #23 has updated to the new head.
+10. Inspect the GitHub CI checks and report their real status.
+
+If a normal push is rejected because the remote branch advanced, inspect the new commits and determine a safe integration method. Never overwrite remote work or rewrite shared history.
+
+## 7. Final PR readiness
+
+Leave PR #23 OPEN.
+
+Do not merge it.
+
+Ensure the PR description or review documentation accurately states:
+
+- Which findings were fixed.
+- Which architectural decision remains accepted.
+- What tests were executed.
+- What verification passed.
+- Any genuinely unresolved blocker.
+- That Ahmed's final human re-review is required before merge.
+
+Do not claim that the PR is mergeable unless GitHub confirms it.
+
+## 8. Final completion report
+
+Return a concise report containing:
+
+1. Final branch and commit hash/message.
+2. Changed files.
+3. F-23-01 through F-23-06 status, individually.
+4. Actual verification results and test counts.
+5. Prompt Log status and any unavailable historical records.
+6. Push confirmation.
+7. Existing PR #23 URL and updated head.
+8. GitHub CI status.
+9. Remaining blockers, if any.
+10. Final Git status of BOTH worktrees:
+    - `feature/accounts-auth`
+    - `feature/account-admission`
+
+## Final instruction
+
+Do not turn this into another planning or investigation-only task.
+
+Execute all safe, authorized corrections now. Make the commit and push when verification passes. Preserve the existing Admission work. Do not create a new PR, do not merge PR #23, and do not ask for repeated approvals for routine implementation decisions.
+
+The expected outcome is one properly updated existing PR #23, with its corrections implemented, tested, committed, and pushed, ready for Ahmed's final human review.

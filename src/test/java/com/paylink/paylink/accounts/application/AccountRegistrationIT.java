@@ -11,7 +11,6 @@ import java.util.concurrent.atomic.AtomicInteger;
 import com.paylink.paylink.accounts.infrastructure.AccountCredentialRepository;
 import com.paylink.paylink.accounts.infrastructure.AccountRepository;
 import com.paylink.paylink.accounts.infrastructure.CredentialService;
-import com.paylink.paylink.wallet.api.WalletPort;
 import com.paylink.paylink.wallet.infrastructure.LedgerAccountEntity;
 import com.paylink.paylink.wallet.infrastructure.LedgerAccountRepository;
 import org.junit.jupiter.api.Test;
