@@ -20,7 +20,7 @@ class PostgresMigrationIT {
 
     @Test
     void migratesOnceAcrossApplicationRestarts() {
-        try (ConfigurableApplicationContext first = start("--spring.flyway.locations=classpath:db/foundation-test")) {
+        try (ConfigurableApplicationContext first = startFlywayProbe()) {
             JdbcTemplate jdbc = first.getBean(JdbcTemplate.class);
             int version = jdbc.queryForObject("SELECT current_setting('server_version_num')::int", Integer.class);
             assertEquals(17, version / 10000);
@@ -30,7 +30,7 @@ class PostgresMigrationIT {
             jdbc.update("UPDATE foundation_migration_probe SET marker = 'after-startup' WHERE id = 1");
         }
 
-        try (ConfigurableApplicationContext second = start("--spring.flyway.locations=classpath:db/foundation-test")) {
+        try (ConfigurableApplicationContext second = startFlywayProbe()) {
             JdbcTemplate jdbc = second.getBean(JdbcTemplate.class);
             assertMigrationAppliedOnce(jdbc);
             assertEquals("after-startup", jdbc.queryForObject(
@@ -40,22 +40,28 @@ class PostgresMigrationIT {
 
     @Test
     void defaultMigrationLocationExcludesTestFixture() {
-        try (ConfigurableApplicationContext app = start("--spring.flyway.schemas=runtime_probe")) {
+        try (ConfigurableApplicationContext app = start("--spring.flyway.schemas=runtime_probe",
+                "--spring.jpa.properties.hibernate.default_schema=runtime_probe")) {
             JdbcTemplate jdbc = app.getBean(JdbcTemplate.class);
             assertNull(jdbc.queryForObject(
                     "SELECT to_regclass('runtime_probe.foundation_migration_probe')::text", String.class));
         }
     }
 
-    private ConfigurableApplicationContext start(String flywayOption) {
+    private ConfigurableApplicationContext startFlywayProbe() {
+        // This isolated fixture contains only the Flyway probe table.
+        return start("--spring.flyway.locations=classpath:db/foundation-test", "--spring.jpa.hibernate.ddl-auto=none");
+    }
+
+    private ConfigurableApplicationContext start(String flywayOption, String hibernateOption) {
         return new SpringApplicationBuilder(PaylinkApplication.class)
                 .web(WebApplicationType.NONE)
                 .run(
                         "--spring.datasource.url=" + POSTGRES.getJdbcUrl(),
                         "--spring.datasource.username=" + POSTGRES.getUsername(),
                         "--spring.datasource.password=" + POSTGRES.getPassword(),
-                        "--spring.jpa.hibernate.ddl-auto=none",
-                        flywayOption);
+                        flywayOption,
+                        "--spring.jpa.hibernate.ddl-auto=none");
     }
 
     private void assertMigrationAppliedOnce(JdbcTemplate jdbc) {
