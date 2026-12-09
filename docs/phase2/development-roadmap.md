@@ -44,6 +44,14 @@ Ahmed approved D22–D23, D25–D26, E09–E10 and D48–D49 on 8 December. For 
 
 Coordinate with Sama on the admission lock and its block snapshot, the Accounts-owned fixed expiry command, and authoritative Wallet release evidence. Requests rejected by an active block skip attempt recording and leave existing blocks untouched. Exposure stays occupied until release actually takes effect. AH-009 provides standalone unit-test evidence. Persistent enforcement, end-to-end admission, and TA grading interpretation remain open.
 
+## AH-010A/B Fraud attempt persistence and window query
+
+AH-010A/B maps Fraud-owned `payment_attempts` as immutable scalar facts and inserts assigned UUIDs through `EntityManager.persist`. The insert fragment uses `MANDATORY` propagation, so it joins and depends on the caller's admission transaction. The V5 unique `payment_id` and composite `(payment_id, payer_account_id)` foreign key remain authoritative; duplicate and ownership failures propagate without recovery semantics. No migration or cross-module entity association is added.
+
+The repository counts one payer's attempts using E10 exactly: `attemptedAt > currentAttemptTime.minusSeconds(60)` and `attemptedAt <= currentAttemptTime`. Stored facts and supplied boundaries are normalized to PostgreSQL microseconds, and the query uses the supplied attempt instant rather than database time. A JPQL count in the caller transaction auto-flushes the newly persisted attempt, so the current qualifying attempt is included exactly once.
+
+PostgreSQL integration tests cover insertion, rollback, required transactions, uniqueness and ownership constraints, five/six counts, both endpoints, future/old/other-payer exclusions, current-attempt visibility, precision, and Hibernate validation against V1–V6. The future coordinator still owns D26 eligibility, replay/conflict resolution, the real Accounts admission lock and active-block gate, payment flush ordering, business-rejection persistence, daily exposure, policy composition, and Accounts block creation.
+
 ## Planned Idempotency TDD and HC-01
 
 Ahmed owns Payment Idempotency Red–Green–Refactor. Start with the failing FR-10/HC-01 test of two identical submissions producing one payment and one charge and satisfying US-012 criteria 2–3. Add these cases to the API/real PostgreSQL integration proof and assert biller call counts against mocks or recorded test doubles.
