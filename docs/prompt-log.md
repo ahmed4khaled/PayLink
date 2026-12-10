@@ -2005,3 +2005,14 @@ Remaining integration work:
 - GREEN at 21:52:27 Cairo time ran the same command after the guard change. Exit 0 with all 27 tests passing and zero failures, errors, or skips. The guard needed no refactor.
 - Full `.\mvnw.cmd clean verify` finished at 21:53:44 Cairo time with exit 0. All 208 tests passed (169 Surefire and 39 Failsafe on PostgreSQL 17.12), with zero failures, errors, skips, or Checkstyle violations. JaCoCo covered 31/31 lines and 20/20 branches in the Fraud domain and 466/505 lines and 127/136 branches project-wide.
 - The future Payment coordinator must skip attempt recording during active blocks. Accounts must enforce the fixed expiry and prevent renewal. Persistent fraud enforcement remains future work.
+
+## AH-010D Fraud configuration
+
+| Date | Author | Stage | Tool and model | Prompt | Summary of answer | Verdict and why |
+| --- | --- | --- | --- | --- | --- | --- |
+| 2026-12-09 | Ahmed | AH-010D | OpenAI Codex | Centralize and validate Fraud settings, preserve the brief's assessed values, and verify binding and policy behavior before source review. | Added immutable startup properties, verification-level limit selection, and explicit threshold and duration inputs to the policy. | Ready for source review after local verification. Persistent admission and block lifecycle remain integration work. |
+
+- Started `feature/fraud-configuration` at fetched `origin/develop` `12e7806e4362c3d8a707a69c099f1c06704655de`, including F-22-01. PRs #25 and #26 were open and outside the branch ancestry. The attempt repository is not part of this baseline.
+- The Student Brief §2.6 fixes the assessed values and directs teams to store them in configuration. AH-010D retains those values in the checked-in properties. Test overrides demonstrate startup binding. D22–D27, D48–D49, and E09/E10 still govern amount bases, qualifying facts, bounds, block lifecycle, and precedence.
+- Spring binds and validates the configuration at startup and constructs the policy with the threshold and block duration. Future admission must select limits and apply the same configured rolling window to the attempt count after PR #25 lands. The policy has no dependency on Spring and still evaluates supplied facts. The brief's FR-24 administration capability remains separate.
+- The focused run passed 49 tests, including 20 configuration cases, all 27 existing policy cases and both application smoke tests. Clean verification passed 205 Surefire and 54 Failsafe tests on PostgreSQL 17.12, with zero failures, errors, skips, or Checkstyle violations. JaCoCo covered 31/31 lines and 8/8 branches in `FraudProperties`, 2/2 wiring lines, and 672/733 lines and 174/196 branches project-wide. `git diff --check` passed.
