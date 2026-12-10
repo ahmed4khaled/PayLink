@@ -8,8 +8,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
 
-import com.paylink.paylink.accounts.api.AccountPort.AccountId;
-import com.paylink.paylink.accounts.api.AccountPort.AccountRole;
+import com.paylink.paylink.shared.AccountIdentity.AccountId;
+import com.paylink.paylink.shared.AccountIdentity.AccountRole;
 import com.paylink.paylink.accounts.api.AccountPort.VerificationLevel;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;

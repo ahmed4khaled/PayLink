@@ -9,8 +9,8 @@ import java.util.NoSuchElementException;
 import java.util.Optional;
 import java.util.UUID;
 
-import com.paylink.paylink.accounts.api.AccountPort.AccountId;
-import com.paylink.paylink.accounts.api.AccountPort.AccountRole;
+import com.paylink.paylink.shared.AccountIdentity.AccountId;
+import com.paylink.paylink.shared.AccountIdentity.AccountRole;
 import com.paylink.paylink.accounts.api.AccountPort.AdmissionBlockStatus;
 import com.paylink.paylink.accounts.api.AccountPort.VerificationLevel;
 import com.paylink.paylink.shared.ContractIds.WalletId;
@@ -29,7 +29,7 @@ class AccountPersistenceAdapterTests {
     void getMapsAccountFactsAndOptionalPersonalWallet() {
         var entity = account();
         when(repository.findById(ACCOUNT_ID.value())).thenReturn(Optional.of(entity));
-        when(personalWallets.findPersonalWalletId(ACCOUNT_ID.value())).thenReturn(Optional.of(new WalletId(WALLET_UUID)));
+        when(personalWallets.findPersonalWalletId(ACCOUNT_ID)).thenReturn(Optional.of(new WalletId(WALLET_UUID)));
 
         var view = adapter.get(ACCOUNT_ID);
 
@@ -49,7 +49,7 @@ class AccountPersistenceAdapterTests {
     @Test
     void getPreservesAnAbsentPersonalWallet() {
         when(repository.findById(ACCOUNT_ID.value())).thenReturn(Optional.of(account()));
-        when(personalWallets.findPersonalWalletId(ACCOUNT_ID.value())).thenReturn(Optional.empty());
+        when(personalWallets.findPersonalWalletId(ACCOUNT_ID)).thenReturn(Optional.empty());
 
         var view = adapter.get(ACCOUNT_ID);
 
@@ -60,7 +60,7 @@ class AccountPersistenceAdapterTests {
     void lockForAdmissionMapsTheAccountAndBlockedStatus() {
         var entity = account();
         when(repository.lockById(ACCOUNT_ID.value())).thenReturn(Optional.of(entity));
-        when(personalWallets.findPersonalWalletId(ACCOUNT_ID.value())).thenReturn(Optional.of(new WalletId(WALLET_UUID)));
+        when(personalWallets.findPersonalWalletId(ACCOUNT_ID)).thenReturn(Optional.of(new WalletId(WALLET_UUID)));
         when(repository.hasActiveBlock(ACCOUNT_ID.value())).thenReturn(true);
 
         var snapshot = adapter.lockForAdmission(ACCOUNT_ID);

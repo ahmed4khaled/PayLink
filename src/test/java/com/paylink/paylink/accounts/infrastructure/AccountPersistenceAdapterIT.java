@@ -13,8 +13,8 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import com.paylink.paylink.accounts.api.AccountPort;
-import com.paylink.paylink.accounts.api.AccountPort.AccountId;
-import com.paylink.paylink.accounts.api.AccountPort.AccountRole;
+import com.paylink.paylink.shared.AccountIdentity.AccountId;
+import com.paylink.paylink.shared.AccountIdentity.AccountRole;
 import com.paylink.paylink.accounts.api.AccountPort.AdmissionBlockStatus;
 import com.paylink.paylink.accounts.api.AccountPort.VerificationLevel;
 import com.paylink.paylink.shared.ContractIds.WalletId;

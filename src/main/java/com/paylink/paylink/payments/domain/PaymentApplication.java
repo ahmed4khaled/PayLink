@@ -9,8 +9,8 @@ import java.util.Optional;
 import java.util.UUID;
 
 import com.paylink.paylink.accounts.api.AccountPort;
-import com.paylink.paylink.accounts.api.AccountPort.AccountId;
-import com.paylink.paylink.accounts.api.AccountPort.AccountRole;
+import com.paylink.paylink.shared.AccountIdentity.AccountId;
+import com.paylink.paylink.shared.AccountIdentity.AccountRole;
 import com.paylink.paylink.audit.api.AuditPort;
 import com.paylink.paylink.audit.api.AuditPort.AuditFact;
 import com.paylink.paylink.auth.api.ActorContext;
@@ -102,7 +102,7 @@ final class PaymentApplication implements PaymentUseCases {
         if (decision instanceof FraudPort.Rejected rejected) {
             return reject(identity, status, rejected.reasonCode());
         }
-        var hold = wallet.hold(new HoldCommand(payer.accountId().value(), walletId, paymentId, quote.billerCode(),
+        var hold = wallet.hold(new HoldCommand(payer.accountId(), walletId, paymentId, quote.billerCode(),
                 offer.principal(), offer.fee(), operationKey(paymentId, "hold"), payer));
         if (!(hold instanceof Held held)) {
             return reject(identity, status, "INSUFFICIENT_FUNDS");

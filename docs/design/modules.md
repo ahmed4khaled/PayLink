@@ -37,7 +37,7 @@ Manages customer accounts, verification levels, wallet balances, and wallet-rela
 - Reserve funds atomically against the ledger-derived available balance so concurrent payments cannot spend the same funds; insufficient funds reject the payment.
 - Prevent duplicate financial movements.
 
-**Cross-module identity boundary:** Accounts owns `AccountPort.AccountId` for its account-facing contracts. Wallet-owned payment commands carry payer and agent account references as scalar `UUID` values, and the Payment coordinator converts the authenticated Accounts ID at the Wallet port boundary. Wallet therefore does not import `AccountPort.AccountId` or define a duplicate account-ID wrapper. The trusted actor context remains supplied through the Authentication API.
+**Cross-module identity boundary:** `shared.AccountIdentity` owns the strong `AccountId` and `AccountRole` types used across Accounts, Auth, Wallet, Payment and Fraud. Wallet commands and provisioning/lookup ports retain typed `AccountId`; the Wallet persistence adapter unwraps its UUID only for database access. `ActorContext` carries shared account identity, so Auth no longer imports the Accounts API. Wallet still consumes the trusted actor context supplied by Auth.
 
 ### 2.2 Authentication Module
 

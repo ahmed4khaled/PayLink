@@ -4,7 +4,7 @@ import java.util.NoSuchElementException;
 import java.util.Optional;
 
 import com.paylink.paylink.accounts.api.AccountPort;
-import com.paylink.paylink.accounts.api.AccountPort.AccountId;
+import com.paylink.paylink.shared.AccountIdentity.AccountId;
 import com.paylink.paylink.accounts.api.AccountPort.AccountSnapshot;
 import com.paylink.paylink.accounts.api.AccountPort.AccountView;
 import com.paylink.paylink.accounts.api.AccountPort.AdmissionBlockStatus;
@@ -47,7 +47,7 @@ public class AccountPersistenceAdapter implements AccountPort {
     }
 
     private AccountView accountView(AccountEntity account) {
-        Optional<WalletId> personalWalletId = personalWallets.findPersonalWalletId(account.accountId().value());
+        Optional<WalletId> personalWalletId = personalWallets.findPersonalWalletId(account.accountId());
         return new AccountView(account.accountId(), account.role(), account.verificationLevel(), personalWalletId);
     }
 }

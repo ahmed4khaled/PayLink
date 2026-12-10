@@ -3,8 +3,8 @@ package com.paylink.paylink.accounts.application;
 import java.util.Optional;
 import java.util.UUID;
 
-import com.paylink.paylink.accounts.api.AccountPort.AccountId;
-import com.paylink.paylink.accounts.api.AccountPort.AccountRole;
+import com.paylink.paylink.shared.AccountIdentity.AccountId;
+import com.paylink.paylink.shared.AccountIdentity.AccountRole;
 import com.paylink.paylink.accounts.api.AccountPort.AccountView;
 import com.paylink.paylink.accounts.api.AccountPort.VerificationLevel;
 import com.paylink.paylink.accounts.infrastructure.AccountCredentialEntity;
@@ -38,7 +38,7 @@ public class AccountRegistrationTransaction {
         accounts.saveAndFlush(new AccountEntity(accountId, normalizedPhone, fullName,
                 AccountRole.CUSTOMER, VerificationLevel.BASIC));
         credentials.saveAndFlush(new AccountCredentialEntity(accountId, passwordHash));
-        WalletId walletId = wallets.provisionPersonalWallet(accountId.value());
+        WalletId walletId = wallets.provisionPersonalWallet(accountId);
         return new AccountView(accountId, AccountRole.CUSTOMER, VerificationLevel.BASIC,
                 Optional.of(walletId));
     }

@@ -2285,3 +2285,11 @@ Actual verification for this completion in the isolated `feature/accounts-auth` 
 - Static boundary inspection: no `com.paylink.paylink.accounts` import remains in `wallet/api/WalletPort.java`.
 - No dedicated architecture regression test exists in `src/test`; none is claimed. The source-level dependency check confirms the specific Accounts-to-Wallet cycle from F-23-02 is removed. Latest `origin/develop` was not merged into or rebased onto the PR branch; no mergeability claim is made.
 - The authorized corrective commit was pushed to the existing `origin/feature/accounts-auth` branch. PR #23 was not merged and remains open, pending Ahmed's human re-review.
+
+## F-23-01 — eliminate circular module dependency
+
+Before: `Accounts → Wallet` through personal wallet provisioning/lookup, `Wallet → Auth` through trusted actor command DTOs, and `Auth → Accounts` because `ActorContext` imported `AccountPort.AccountId` and `AccountRole`. These edges formed `Accounts → Wallet → Auth → Accounts`.
+
+Correction: move the strong account ID and role types to `shared.AccountIdentity`; keep AccountId typed in `AccountPort`, `ActorContext`, Wallet commands, provisioning/lookup, Payment and Fraud contracts. UUID conversion remains at Wallet persistence. This removes `Auth → Accounts` while retaining the necessary `Accounts → Wallet` and `Wallet → Auth` contracts.
+
+Added an import-scanning production module-cycle regression test and updated affected contract consumers, including Payment and Audit. No registration transaction, credential handling, wallet creation, payer lock or mandatory transaction behavior was changed. `mvnw -B clean verify` passed in the PR worktree: Surefire 163 tests and Failsafe 56 PostgreSQL 17.12 tests, all with zero failures, errors or skips; Checkstyle reported zero violations. JaCoCo: 3,048/3,316 instructions, 128/144 branches, 577/632 lines. `git diff --check` passed.

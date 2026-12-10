@@ -1,8 +1,8 @@
 package com.paylink.paylink.wallet.infrastructure;
 
 import java.util.Optional;
-import java.util.UUID;
 
+import com.paylink.paylink.shared.AccountIdentity.AccountId;
 import com.paylink.paylink.shared.ContractIds.WalletId;
 import com.paylink.paylink.wallet.api.PersonalWalletLookup;
 import org.springframework.context.annotation.Lazy;
@@ -21,7 +21,7 @@ public class JpaPersonalWalletLookup implements PersonalWalletLookup {
     }
 
     @Override
-    public Optional<WalletId> findPersonalWalletId(UUID accountId) {
-        return wallets.findByAccountId(accountId).map(wallet -> new WalletId(wallet.id()));
+    public Optional<WalletId> findPersonalWalletId(AccountId accountId) {
+        return wallets.findByAccountId(accountId.value()).map(wallet -> new WalletId(wallet.id()));
     }
 }
