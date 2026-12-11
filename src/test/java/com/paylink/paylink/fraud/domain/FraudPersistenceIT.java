@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.fail;
 
 import java.sql.SQLException;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
@@ -36,6 +37,7 @@ import org.testcontainers.postgresql.PostgreSQLContainer;
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.NONE)
 class FraudPersistenceIT {
     private static final Instant CURRENT = Instant.parse("2026-12-09T10:15:30.123456Z");
+    private static final Instant SIXTY_SECOND_START = CURRENT.minusSeconds(60);
     private static final AtomicInteger PHONE_SUFFIX = new AtomicInteger(5000);
 
     @Container
@@ -96,7 +98,7 @@ class FraudPersistenceIT {
         insertAttempt(payer, CURRENT.minusSeconds(20));
         insertAttempt(payer, CURRENT);
 
-        assertEquals(2L, attempts.countQualifyingAttempts(payer.accountId(), CURRENT));
+        assertEquals(2L, attempts.countInWindow(payer.accountId(), SIXTY_SECOND_START, CURRENT));
     }
 
     @Test
@@ -104,7 +106,7 @@ class FraudPersistenceIT {
         var payer = payer();
         insertOffsets(payer, -59, -45, -30, -15, 0);
 
-        assertEquals(5L, attempts.countQualifyingAttempts(payer.accountId(), CURRENT));
+        assertEquals(5L, attempts.countInWindow(payer.accountId(), SIXTY_SECOND_START, CURRENT));
     }
 
     @Test
@@ -112,7 +114,35 @@ class FraudPersistenceIT {
         var payer = payer();
         insertOffsets(payer, -59, -48, -36, -24, -12, 0);
 
-        assertEquals(6L, attempts.countQualifyingAttempts(payer.accountId(), CURRENT));
+        assertEquals(6L, attempts.countInWindow(payer.accountId(), SIXTY_SECOND_START, CURRENT));
+    }
+
+    @Test
+    void countsTheSameStoredAttemptsAgainstDifferentSuppliedWindows() {
+        var payer = payer();
+        insertOffsets(payer, -91, -90, -75, -60, -45, -30, -20, 0);
+        insertAttempt(payer, CURRENT.plusNanos(1_000));
+        insertAttempt(payer(), CURRENT);
+
+        assertEquals(2L, attempts.countInWindow(payer.accountId(), CURRENT.minusSeconds(30), CURRENT));
+        assertEquals(4L, attempts.countInWindow(payer.accountId(), SIXTY_SECOND_START, CURRENT));
+        assertEquals(6L, attempts.countInWindow(payer.accountId(), CURRENT.minusSeconds(90), CURRENT));
+        var fractionalStart = CURRENT.minus(Duration.ofMillis(30_250));
+        assertEquals(3L, attempts.countInWindow(payer.accountId(), fractionalStart, CURRENT));
+    }
+
+    @Test
+    void truncatingASubMicrosecondLowerBoundaryPreservesStoredMembership() {
+        var payer = payer();
+        var exactStart = CURRENT.minus(Duration.ofSeconds(30, 250_000_250));
+        var databaseStart = PaymentAttemptEntity.databaseTime(exactStart);
+        var firstIncluded = databaseStart.plusNanos(1_000);
+        insertAttempt(payer, databaseStart);
+        insertAttempt(payer, firstIncluded);
+
+        assertTrue(databaseStart.isBefore(exactStart));
+        assertTrue(firstIncluded.isAfter(exactStart));
+        assertEquals(1L, attempts.countInWindow(payer.accountId(), databaseStart, CURRENT));
     }
 
     @Test
@@ -120,7 +150,7 @@ class FraudPersistenceIT {
         var payer = payer();
         insertAttempt(payer, CURRENT.minusSeconds(60));
 
-        assertEquals(0L, attempts.countQualifyingAttempts(payer.accountId(), CURRENT));
+        assertEquals(0L, attempts.countInWindow(payer.accountId(), SIXTY_SECOND_START, CURRENT));
     }
 
     @Test
@@ -128,7 +158,7 @@ class FraudPersistenceIT {
         var payer = payer();
         insertAttempt(payer, CURRENT.minusSeconds(60).plusNanos(1_000));
 
-        assertEquals(1L, attempts.countQualifyingAttempts(payer.accountId(), CURRENT));
+        assertEquals(1L, attempts.countInWindow(payer.accountId(), SIXTY_SECOND_START, CURRENT));
     }
 
     @Test
@@ -136,7 +166,7 @@ class FraudPersistenceIT {
         var payer = payer();
         insertAttempt(payer, CURRENT);
 
-        assertEquals(1L, attempts.countQualifyingAttempts(payer.accountId(), CURRENT));
+        assertEquals(1L, attempts.countInWindow(payer.accountId(), SIXTY_SECOND_START, CURRENT));
     }
 
     @Test
@@ -144,7 +174,7 @@ class FraudPersistenceIT {
         var payer = payer();
         insertAttempt(payer, CURRENT.plusNanos(1_000));
 
-        assertEquals(0L, attempts.countQualifyingAttempts(payer.accountId(), CURRENT));
+        assertEquals(0L, attempts.countInWindow(payer.accountId(), SIXTY_SECOND_START, CURRENT));
     }
 
     @Test
@@ -152,7 +182,7 @@ class FraudPersistenceIT {
         var payer = payer();
         insertAttempt(payer, CURRENT.minusSeconds(61));
 
-        assertEquals(0L, attempts.countQualifyingAttempts(payer.accountId(), CURRENT));
+        assertEquals(0L, attempts.countInWindow(payer.accountId(), SIXTY_SECOND_START, CURRENT));
     }
 
     @Test
@@ -162,7 +192,7 @@ class FraudPersistenceIT {
         insertAttempt(requested, CURRENT);
         insertAttempt(other, CURRENT);
 
-        assertEquals(1L, attempts.countQualifyingAttempts(requested.accountId(), CURRENT));
+        assertEquals(1L, attempts.countInWindow(requested.accountId(), SIXTY_SECOND_START, CURRENT));
     }
 
     @Test
@@ -172,8 +202,29 @@ class FraudPersistenceIT {
 
         transactions.executeWithoutResult(status -> {
             attempts.insert(attempt);
-            assertEquals(1L, attempts.countQualifyingAttempts(payer.accountId(), CURRENT));
+            assertEquals(1L, attempts.countInWindow(payer.accountId(), SIXTY_SECOND_START, CURRENT));
         });
+    }
+
+    @Test
+    void fractionalWindowCountSeesTheCurrentAttemptOnceUntilCallerRollback() {
+        var payer = payer();
+        var supplied = CURRENT.plusNanos(789);
+        var current = PaymentAttemptEntity.databaseTime(supplied);
+        var start = current.minus(Duration.ofMillis(30_250));
+        insertAttempt(payer, start);
+        insertAttempt(payer, start.plusNanos(1_000));
+        var attempt = attempt(payer, current);
+
+        assertEquals(1L, attempts.countInWindow(payer.accountId(), start, current));
+        transactions.executeWithoutResult(status -> {
+            attempts.insert(attempt);
+            assertEquals(2L, attempts.countInWindow(payer.accountId(), start, current));
+            assertEquals(2L, attempts.countInWindow(payer.accountId(), start, current));
+            status.setRollbackOnly();
+        });
+        assertEquals(1L, attempts.countInWindow(payer.accountId(), start, current));
+        assertTrue(attempts.findById(attempt.id()).isEmpty());
     }
 
     @Test
@@ -239,7 +290,9 @@ class FraudPersistenceIT {
         insert(attempt);
 
         assertEquals(stored, attempts.findById(attempt.id()).orElseThrow().attemptedAt());
-        assertEquals(1L, attempts.countQualifyingAttempts(payer.accountId(), supplied));
+        var current = PaymentAttemptEntity.databaseTime(supplied);
+        assertEquals(stored, current);
+        assertEquals(1L, attempts.countInWindow(payer.accountId(), current.minusSeconds(60), current));
     }
 
     @Test

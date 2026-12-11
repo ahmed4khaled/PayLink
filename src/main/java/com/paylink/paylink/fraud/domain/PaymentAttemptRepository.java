@@ -1,7 +1,6 @@
 package com.paylink.paylink.fraud.domain;
 
 import java.time.Instant;
-import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -13,12 +12,7 @@ interface PaymentAttemptRepository extends Repository<PaymentAttemptEntity, UUID
         PaymentAttemptInserts<PaymentAttemptEntity> {
     Optional<PaymentAttemptEntity> findById(UUID id);
 
-    default long countQualifyingAttempts(UUID payerAccountId, Instant currentAttemptTime) {
-        Objects.requireNonNull(payerAccountId);
-        var upperBoundary = PaymentAttemptEntity.databaseTime(Objects.requireNonNull(currentAttemptTime));
-        return countInWindow(payerAccountId, upperBoundary.minusSeconds(60), upperBoundary);
-    }
-
+    /** Counts one payer's attempts in (windowStart, currentAttemptTime] using caller-supplied microsecond bounds. */
     @Query("""
             select count(attempt) from PaymentAttemptEntity attempt
             where attempt.payerAccountId = :payerAccountId
