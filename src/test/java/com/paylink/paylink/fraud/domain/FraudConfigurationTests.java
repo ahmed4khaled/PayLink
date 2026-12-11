@@ -16,8 +16,6 @@ import java.util.Currency;
 import java.util.Optional;
 import java.util.UUID;
 
-import com.paylink.paylink.accounts.api.AccountPort.AccountId;
-import com.paylink.paylink.accounts.api.AccountPort.AccountRole;
 import com.paylink.paylink.accounts.api.AccountPort.AccountSnapshot;
 import com.paylink.paylink.accounts.api.AccountPort.AccountView;
 import com.paylink.paylink.fraud.api.FraudPort.Approved;
@@ -26,6 +24,8 @@ import com.paylink.paylink.fraud.api.FraudPort.FraudContext;
 import com.paylink.paylink.fraud.api.FraudPort.LimitSnapshot;
 import com.paylink.paylink.fraud.api.FraudPort.Rejected;
 import com.paylink.paylink.fraud.configuration.FraudProperties;
+import com.paylink.paylink.shared.AccountIdentity.AccountId;
+import com.paylink.paylink.shared.AccountIdentity.AccountRole;
 import com.paylink.paylink.shared.Money;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
