@@ -44,6 +44,12 @@ Ahmed approved D22–D23, D25–D26, E09–E10 and D48–D49 on 8 December. For 
 
 Coordinate with Sama on the admission lock and its block snapshot, the Accounts-owned fixed expiry command, and authoritative Wallet release evidence. Requests rejected by an active block skip attempt recording and leave existing blocks untouched. Exposure stays occupied until release actually takes effect. AH-009 provides standalone unit-test evidence. Persistent enforcement, end-to-end admission, and TA grading interpretation remain open.
 
+## AH-010D Fraud configuration
+
+Fraud now binds the seven startup settings in `application.properties` and validates them before startup completes. The checked-in values match Student Brief §2.6 and the approved implementation baseline. Fraud selects the monetary snapshot for the trusted verification level and constructs the standalone policy with the configured velocity threshold and block duration. Overrides exercise configuration binding in tests. The brief's assessed values remain fixed for graded runs.
+
+Future admission coordination must supply the selected limits and a qualifying count measured using the same configuration's rolling window. PR #25's attempt repository was outside the AH-010D baseline. After it lands, pass the configured `Duration` to the count path and retain both E10 endpoints, the normalized attempt instant, and current-attempt inclusion. Production Fraud admission, Accounts block enforcement, payment exposure composition, and D49 outward reason mapping remain integration work.
+
 ## Planned Idempotency TDD and HC-01
 
 Ahmed owns Payment Idempotency Red–Green–Refactor. Start with the failing FR-10/HC-01 test of two identical submissions producing one payment and one charge and satisfying US-012 criteria 2–3. Add these cases to the API/real PostgreSQL integration proof and assert biller call counts against mocks or recorded test doubles.

@@ -17,8 +17,14 @@ import com.paylink.paylink.shared.Money;
 /** Evaluates the admission facts and policies supplied by Fraud's future coordinator. */
 final class FraudPolicy {
     private static final ZoneId BUSINESS_ZONE = ZoneId.of("Africa/Cairo");
-    private static final int MAX_QUALIFYING_ATTEMPTS = 5;
-    private static final Duration VELOCITY_BLOCK_DURATION = Duration.ofMinutes(10);
+
+    private final int maximumQualifyingAttempts;
+    private final Duration velocityBlockDuration;
+
+    FraudPolicy(int maximumQualifyingAttempts, Duration velocityBlockDuration) {
+        this.maximumQualifyingAttempts = maximumQualifyingAttempts;
+        this.velocityBlockDuration = velocityBlockDuration;
+    }
 
     /**
      * Returns one approval or all independently applicable rejections with no precedence.
@@ -50,9 +56,9 @@ final class FraudPolicy {
             rejections.add(rejection("DAILY_LIMIT_EXCEEDED"));
         }
         if (context.account().blockStatus() == AdmissionBlockStatus.CLEAR
-                && qualifyingAttempts > MAX_QUALIFYING_ATTEMPTS) {
+                && qualifyingAttempts > maximumQualifyingAttempts) {
             rejections.add(new Rejected("VELOCITY_LIMIT_EXCEEDED",
-                    Optional.of(attemptedAt.plus(VELOCITY_BLOCK_DURATION))));
+                    Optional.of(attemptedAt.plus(velocityBlockDuration))));
         }
         return rejections.isEmpty() ? Set.of(new Approved()) : Set.copyOf(rejections);
     }
