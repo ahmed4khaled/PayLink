@@ -44,6 +44,12 @@ Ahmed approved D22–D23, D25–D26, E09–E10 and D48–D49 on 8 December. For 
 
 Coordinate with Sama on the admission lock and its block snapshot, the Accounts-owned fixed expiry command, and authoritative Wallet release evidence. Requests rejected by an active block skip attempt recording and leave existing blocks untouched. Exposure stays occupied until release actually takes effect. AH-009 provides standalone unit-test evidence. Persistent enforcement, end-to-end admission, and TA grading interpretation remain open.
 
+## AH-010C Payment daily exposure
+
+`DailyExposureService` applies the original Cairo admission day and D23 statuses to the Payment repository's exact sum of accepted quote totals. PostgreSQL tests exercise the service with the real repository and cover all eight statuses, payer isolation, shared quotes, exact amounts, Cairo date boundaries and a 23-hour day, later outcomes, and caller transaction visibility. Focused unit tests verify the query inputs and EGP result handling.
+
+Admission integration must record the trusted admission instant, resolve replay and conflict, take the real payer lock, read the existing total and add the proposed total once before holding funds. It must also prove that hold and release postings commit with their respective Payment state transitions. The aggregate tests cover the status interpretation. Wallet posting, release evidence, concurrency, and TA grading clarification remain integration and review work.
+
 ## Planned Idempotency TDD and HC-01
 
 Ahmed owns Payment Idempotency Red–Green–Refactor. Start with the failing FR-10/HC-01 test of two identical submissions producing one payment and one charge and satisfying US-012 criteria 2–3. Add these cases to the API/real PostgreSQL integration proof and assert biller call counts against mocks or recorded test doubles.

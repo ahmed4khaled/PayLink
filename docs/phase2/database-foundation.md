@@ -43,6 +43,14 @@ For a future outcome, the caller opens the transaction and uses `PaymentReposito
 
 In Laravel terms, the three entities correspond to Eloquent models with casts, such as a JSON array cast. The history model uses JPA's embedded ID for the two-column key. The repositories and insert fragment correspond to focused queries and insert methods called within `DB::transaction`. `findForUpdate` corresponds to `lockForUpdate()`, and Hibernate flushes managed changes at the caller's transaction boundary.
 
+### Payment daily exposure · AH-010C
+
+`DailyExposureService` is package-private within Payment. It selects the qualifying statuses, derives the Cairo date bounds, and converts the aggregate to `Money` in EGP, using zero for an empty result. `PaymentRepository.sumAcceptedTotals` executes the JPQL aggregate for the supplied payer, bounds, and statuses. V5 enforces the Payment-to-quote ownership FK, a unique quote identity, and `total = principal + fee`. Distinct payments that reuse the same quote each contribute their full total. The payer and `created_at` range match the columns in `payments_payer_time_idx`.
+
+V5 protects `payments.created_at` from updates. Its `CURRENT_TIMESTAMP` default and the Java entity's supplied `Instant` do not validate the original admission time. The admission writer must supply that trusted instant on creation. AH-010C filters it between the inclusive start and exclusive next-day start for the caller's `Africa/Cairo` business date. The quote pricing date and outcome history have separate meanings.
+
+The query uses the lifecycle's committed status as a proxy for financial state. The hold and transition to `FUNDS_HELD` must commit together, so committed `INITIATED` has no effective hold. `SENT_TO_BILLER` and `UNKNOWN` retain the hold, and `COMPLETED` still consumes capacity. `FAILED` retains exposure until effective release and `REFUNDED` commit together. A failure response or timeout does not prove a release. V2 and V6 constrain posted movements and their references but do not enforce these links between a Payment status and its postings. `PaymentPersistenceIT` verifies status aggregation on PostgreSQL, including Cairo daylight-saving boundaries and transaction visibility. The fixtures do not verify Wallet postings or reconciliation.
+
 ## Ledger invariants and write protocol
 
 Payment stores the payer account, its wallet and the accepted quote as separate references. Ensure the wallet and quote both belong to the payer through owner validation and consistent relational constraints. The quote retains biller input separately. Use the payer account for fraud attempts and exposure lookups.
