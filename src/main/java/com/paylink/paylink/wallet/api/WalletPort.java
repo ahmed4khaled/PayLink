@@ -3,8 +3,8 @@ package com.paylink.paylink.wallet.api;
 import java.util.Objects;
 import java.util.UUID;
 
-import com.paylink.paylink.accounts.api.AccountPort.AccountId;
 import com.paylink.paylink.auth.api.ActorContext;
+import com.paylink.paylink.shared.AccountIdentity.AccountId;
 import com.paylink.paylink.shared.ContractIds.PaymentId;
 import com.paylink.paylink.shared.ContractIds.WalletId;
 import com.paylink.paylink.shared.ContractValues;
@@ -71,6 +71,7 @@ public interface WalletPort {
         }
     }
 
+    /** Uses the shared strong account identifier without depending on the Accounts module. */
     record HoldCommand(AccountId payerId, WalletId walletId, PaymentId paymentId,
             String billerCode, Money principal, Money fee, OperationKey key, ActorContext.Authenticated actor) {
         public HoldCommand {
@@ -121,6 +122,7 @@ public interface WalletPort {
         }
     }
 
+    /** Uses the shared strong account identifier without depending on the Accounts module. */
     record CommissionPosting(PaymentId paymentId, AccountId agentPayerId,
             WalletId walletId, Money amount, OperationKey key, ActorContext actor) {
         public CommissionPosting {

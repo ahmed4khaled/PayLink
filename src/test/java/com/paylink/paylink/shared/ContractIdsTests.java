@@ -8,7 +8,7 @@ import java.util.UUID;
 import java.util.function.Function;
 import java.util.stream.Stream;
 
-import com.paylink.paylink.accounts.api.AccountPort.AccountId;
+import com.paylink.paylink.shared.AccountIdentity.AccountId;
 import com.paylink.paylink.audit.api.AuditPort.AuditId;
 import com.paylink.paylink.catalog.api.CatalogPort.ServiceId;
 import com.paylink.paylink.payments.api.PaymentUseCases.QuoteId;

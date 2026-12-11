@@ -21,7 +21,7 @@ Manages customer accounts, verification levels, wallet balances, and wallet-rela
 - Own account business information, account status, role, and verification level.
 - Create and manage customer accounts.
 - Manage customer verification levels.
-- Provide account identity and status information to Authentication through its defined interface; credential and session records remain outside this module.
+- Provide account identity and status information to Authentication through its defined interface. For the current implementation, Accounts also owns credential persistence and Argon2id hashing, as recorded in [ADR-001](../adr/ADR-001-architecture-style.md).
 - Maintain available and held wallet balances.
 - Handle simulated card wallet top-ups.
 - Handle agent cash wallet top-ups.
@@ -37,16 +37,18 @@ Manages customer accounts, verification levels, wallet balances, and wallet-rela
 - Reserve funds atomically against the ledger-derived available balance so concurrent payments cannot spend the same funds; insufficient funds reject the payment.
 - Prevent duplicate financial movements.
 
+**Cross-module identity boundary:** `shared.AccountIdentity` owns the strong `AccountId` and `AccountRole` types used across Accounts, Auth, Wallet, Payment and Fraud. Wallet commands and provisioning/lookup ports retain typed `AccountId`; the Wallet persistence adapter unwraps its UUID only for database access. `ActorContext` carries shared account identity, so Auth no longer imports the Accounts API. Wallet still consumes the trusted actor context supplied by Auth.
+
 ### 2.2 Authentication Module
 
 **Responsibility:**
 
-Implements internal authentication and the lifecycle of database-backed login sessions. It owns credential verification and session revocation, while Accounts and Wallet remains the source of account identity, status, role, and verification information.
+Describes the internal authentication capability and database-backed login-session lifecycle. Accounts currently owns credential persistence and password hashing; the credential verification ownership described here is a planned capability and does not move the existing credential implementation out of Accounts.
 
 **Main Functions:**
 
 - Authenticate account credentials through Spring Security's injected `PasswordEncoder` interface, configured with `Argon2PasswordEncoder` (Argon2id).
-- Own `account_credentials` and `login_sessions`; store password hashes and session-token hashes only.
+- Own `login_sessions` when implemented; session-token hashes only are stored. The existing `account_credentials` table and password hashing remain Accounts-owned under ADR-001.
 - Track failed logins and apply the configured rate-limit and lockout policy; policy values remain open for team/TA approval.
 - Create sessions using cryptographically secure random tokens and persist only their secure hashes.
 - Validate cookie tokens against persisted sessions and reject expired or revoked sessions.
@@ -56,7 +58,7 @@ Implements internal authentication and the lifecycle of database-backed login se
 
 **Ownership Boundary:**
 
-Authentication may depend on Accounts for account identity and status, but it does not own wallet, ledger, payment, or biller operations. Accounts does not store credentials or session records. No roles table is added; the account's role remains part of the account record.
+Authentication may depend on Accounts for account identity and status, but it does not own wallet, ledger, payment, or biller operations. Accounts owns current credential persistence and hashing; session records belong to Authentication when implemented. No roles table is added; the account's role remains part of the account record.
 
 The exact login identifier remains unspecified. The user approved deferring its selection on 2026-11-25 until account provisioning is defined for Customer, Agent, Admin, and Support. Rationale: the brief selects no credential key, and choosing one would invent a requirement. This records user approval, not team/TA approval; the design does not assume phone, email, username, or another key.
 
@@ -275,14 +277,14 @@ The modules cooperate to complete the main PayLink payment workflow.
 - A login request is verified by Authentication against account and credential data; successful authentication creates a persisted login session.
 - For protected requests, the Authentication Filter passes the configured cookie token to SessionManager, which validates it through LoginSessionRepository before populating SecurityContext.
 - Authentication obtains account identity, status, and role from Accounts; it does not accept client-supplied authorities.
-- Credential and session persistence belongs to Authentication. Wallet, payment, biller, and ledger responsibilities remain in their existing modules.
+- Credential persistence and hashing currently belong to Accounts under ADR-001. Session persistence belongs to Authentication when implemented. Wallet, payment, biller, and ledger responsibilities remain in their existing modules.
 
 ## 5. Module Dependency Rules
 
 To maintain separation between modules, the following rules apply:
 
 - Each module owns its business responsibilities.
-- Authentication owns credentials and login sessions; Accounts owns account business data, status, role, and verification.
+- Accounts owns the existing credential entity, repository, and hashing implementation; Authentication owns login sessions when implemented. Accounts also owns account business data, status, role, and verification.
 - Modules communicate through defined interfaces and application services.
 - A module should not directly modify another module's internal data.
 - Payment Processing coordinates the payment workflow but does not implement external biller protocols.

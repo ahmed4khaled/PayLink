@@ -9,8 +9,8 @@ import java.time.LocalDate;
 import java.util.Currency;
 import java.util.UUID;
 
-import com.paylink.paylink.accounts.api.AccountPort.AccountId;
-import com.paylink.paylink.accounts.api.AccountPort.AccountRole;
+import com.paylink.paylink.shared.AccountIdentity.AccountId;
+import com.paylink.paylink.shared.AccountIdentity.AccountRole;
 import com.paylink.paylink.auth.api.ActorContext.Authenticated;
 import com.paylink.paylink.auth.api.ActorContext.SystemActor;
 import com.paylink.paylink.catalog.api.CatalogPort.ServiceId;
@@ -39,8 +39,15 @@ class WalletAndFeesContractTests {
     private static final Authenticated ACTOR = new Authenticated(PAYER, AccountRole.CUSTOMER, TRACE);
 
     @Test
+    void walletOwnedCommandsUseSharedStrongAccountIdentifiers() {
+        assertEquals(AccountId.class, HoldCommand.class.getRecordComponents()[0].getType());
+        assertEquals(AccountId.class, CommissionPosting.class.getRecordComponents()[1].getType());
+    }
+
+    @Test
     void postingDtosCarryTheTrustedActorAndCorrelation() {
-        var hold = new HoldCommand(PAYER, WALLET, PAYMENT, "ElectroCo", egp("350"), egp("2.50"), KEY, ACTOR);
+        var hold = new HoldCommand(PAYER, WALLET, PAYMENT, "ElectroCo", egp("350"), egp("2.50"), KEY,
+                ACTOR);
         var system = new SystemActor("payment-outcomes", TRACE);
         var holdId = new HoldId(new UUID(0, 5));
         var capture = new CaptureCommand(PAYMENT, holdId, new OperationKey("payment-3:CAPTURE"), system);
@@ -50,9 +57,12 @@ class WalletAndFeesContractTests {
         assertEquals(system, capture.actor());
         assertEquals(system, release.actor());
         assertThrows(NullPointerException.class,
-                () -> new HoldCommand(PAYER, WALLET, PAYMENT, "ElectroCo", egp("350"), egp("2.50"), KEY, null));
+                () -> new HoldCommand(PAYER, WALLET, PAYMENT, "ElectroCo", egp("350"), egp("2.50"), KEY,
+                        null));
         assertThrows(IllegalArgumentException.class, () -> new HoldCommand(new AccountId(new UUID(0, 7)),
                 WALLET, PAYMENT, "ElectroCo", egp("350"), egp("2.50"), KEY, ACTOR));
+        assertThrows(NullPointerException.class,
+                () -> new HoldCommand(null, WALLET, PAYMENT, "ElectroCo", egp("350"), egp("2.50"), KEY, ACTOR));
     }
 
     @Test
@@ -70,6 +80,8 @@ class WalletAndFeesContractTests {
         assertDoesNotThrow(() -> new CommissionPosting(PAYMENT, PAYER, WALLET, egp("1"), key, actor));
         assertThrows(IllegalArgumentException.class,
                 () -> new CommissionPosting(PAYMENT, PAYER, WALLET, egp("0"), key, actor));
+        assertThrows(NullPointerException.class,
+                () -> new CommissionPosting(PAYMENT, null, WALLET, egp("1"), key, actor));
     }
 
     @Test
