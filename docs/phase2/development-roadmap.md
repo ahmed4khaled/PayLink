@@ -44,11 +44,11 @@ Ahmed approved D22–D23, D25–D26, E09–E10 and D48–D49 on 8 December. For 
 
 Coordinate with Sama on the admission lock and its block snapshot, the Accounts-owned fixed expiry command, and authoritative Wallet release evidence. Requests rejected by an active block skip attempt recording and leave existing blocks untouched. Exposure stays occupied until release actually takes effect. AH-009 provides standalone unit-test evidence. Persistent enforcement, end-to-end admission, and TA grading interpretation remain open.
 
-## AH-010D Fraud configuration
+## AH-010C Payment daily exposure
 
-Fraud now binds the seven startup settings in `application.properties` and validates them before startup completes. The checked-in values match Student Brief §2.6 and the approved implementation baseline. Fraud selects the monetary snapshot for the trusted verification level and constructs the standalone policy with the configured velocity threshold and block duration. Overrides exercise configuration binding in tests. The brief's assessed values remain fixed for graded runs.
+`DailyExposureService` applies the original Cairo admission day and D23 statuses to the Payment repository's exact sum of accepted quote totals. PostgreSQL tests exercise the service with the real repository and cover all eight statuses, payer isolation, shared quotes, exact amounts, Cairo date boundaries and a 23-hour day, later outcomes, and caller transaction visibility. Focused unit tests verify the query inputs and EGP result handling.
 
-Future admission coordination must supply the selected limits and a qualifying count measured using the same configuration's rolling window. PR #25's attempt repository was outside the AH-010D baseline. After it lands, pass the configured `Duration` to the count path and retain both E10 endpoints, the normalized attempt instant, and current-attempt inclusion. Production Fraud admission, Accounts block enforcement, payment exposure composition, and D49 outward reason mapping remain integration work.
+Admission integration must record the trusted admission instant, resolve replay and conflict, take the real payer lock, read the existing total and add the proposed total once before holding funds. It must also prove that hold and release postings commit with their respective Payment state transitions. The aggregate tests cover the status interpretation. Wallet posting, release evidence, concurrency, and TA grading clarification remain integration and review work.
 
 ## Planned Idempotency TDD and HC-01
 
