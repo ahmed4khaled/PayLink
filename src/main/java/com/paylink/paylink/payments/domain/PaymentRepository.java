@@ -1,6 +1,9 @@
 package com.paylink.paylink.payments.domain;
 
+import java.math.BigDecimal;
+import java.time.Instant;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 
 import jakarta.persistence.LockModeType;
@@ -17,6 +20,17 @@ interface PaymentRepository extends Repository<PaymentEntity, UUID>, PaymentInse
     Optional<PaymentEntity> findByPublicReference(String publicReference);
 
     Optional<PaymentEntity> findByPayerAccountIdAndIdempotencyKey(UUID payerAccountId, String idempotencyKey);
+
+    @Query("""
+            select sum(quote.total) from PaymentEntity payment
+            join PaymentQuoteEntity quote on quote.id = payment.quoteId
+            where payment.payerAccountId = :payerAccountId
+              and payment.createdAt >= :start and payment.createdAt < :end
+              and payment.status in :statuses
+            """)
+    Optional<BigDecimal> sumAcceptedTotals(@Param("payerAccountId") UUID payerAccountId,
+            @Param("start") Instant start, @Param("end") Instant end,
+            @Param("statuses") Set<PaymentStatus> statuses);
 
     @Transactional(propagation = Propagation.MANDATORY)
     @Lock(LockModeType.PESSIMISTIC_WRITE)
