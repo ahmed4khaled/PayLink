@@ -44,11 +44,13 @@ Ahmed approved D22–D23, D25–D26, E09–E10 and D48–D49 on 8 December. For 
 
 Coordinate with Sama on the admission lock and its block snapshot, the Accounts-owned fixed expiry command, and authoritative Wallet release evidence. Requests rejected by an active block skip attempt recording and leave existing blocks untouched. Exposure stays occupied until release actually takes effect. AH-009 provides standalone unit-test evidence. Persistent enforcement, end-to-end admission, and TA grading interpretation remain open.
 
-## AH-010C Payment daily exposure
+## AH-010A/B Fraud attempt persistence and window query
 
-`DailyExposureService` applies the original Cairo admission day and D23 statuses to the Payment repository's exact sum of accepted quote totals. PostgreSQL tests exercise the service with the real repository and cover all eight statuses, payer isolation, shared quotes, exact amounts, Cairo date boundaries and a 23-hour day, later outcomes, and caller transaction visibility. Focused unit tests verify the query inputs and EGP result handling.
+AH-010A/B maps Fraud-owned `payment_attempts` as immutable scalar facts and inserts assigned UUIDs through `EntityManager.persist`. The insert fragment uses `MANDATORY` propagation, so it joins and depends on the caller's admission transaction. The V5 unique `payment_id` and composite `(payment_id, payer_account_id)` foreign key remain authoritative; duplicate and ownership failures propagate without recovery semantics. No migration or cross-module entity association is added.
 
-Admission integration must record the trusted admission instant, resolve replay and conflict, take the real payer lock, read the existing total and add the proposed total once before holding funds. It must also prove that hold and release postings commit with their respective Payment state transitions. The aggregate tests cover the status interpretation. Wallet posting, release evidence, concurrency, and TA grading clarification remain integration and review work.
+F-25-01 removes the fixed-duration convenience method. The repository counts one payer's attempts using explicit `attemptedAt > windowStart` and `attemptedAt <= currentAttemptTime` comparisons. A JPQL count in the caller transaction auto-flushes the newly persisted attempt, so the current qualifying attempt is included exactly once. AH-010E will read the configured window and derive explicit bounds from the same microsecond-normalized attempt instant used for insertion and block expiry. It will subtract the full duration before flooring any fractional lower bound to microseconds. E10's 60-second baseline remains a policy/configuration value.
+
+PostgreSQL integration tests preserve the original 17 cases and add varying-window counts, a sub-microsecond lower-bound regression, and exact-once visibility across a caller rollback with a fractional window. The future coordinator still owns D26 eligibility, replay/conflict resolution, the real Accounts admission lock and active-block gate, payment flush ordering, business-rejection persistence, daily exposure, and configured policy composition. Accounts owns block creation and enforcement.
 
 ## Planned Idempotency TDD and HC-01
 
