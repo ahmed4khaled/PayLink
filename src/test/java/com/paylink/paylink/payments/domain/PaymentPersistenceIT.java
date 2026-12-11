@@ -15,6 +15,8 @@ import java.math.BigDecimal;
 import java.sql.SQLException;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.ZoneId;
+import java.time.ZoneOffset;
 import java.util.Currency;
 import java.util.HashMap;
 import java.util.List;
@@ -31,8 +33,11 @@ import org.hibernate.SessionFactory;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.context.annotation.Import;
 import org.springframework.core.env.Environment;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.DynamicPropertyRegistry;
@@ -46,6 +51,7 @@ import org.testcontainers.postgresql.PostgreSQLContainer;
 
 @Testcontainers
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.NONE)
+@Import(DailyExposureService.class)
 class PaymentPersistenceIT {
     private static final Instant CREATED = Instant.parse("2026-12-07T22:02:03.123456Z");
     private static final LocalDate BUSINESS_DATE = LocalDate.of(2026, 12, 8);
@@ -60,6 +66,9 @@ class PaymentPersistenceIT {
 
     @Autowired
     private PaymentRepository payments;
+
+    @Autowired
+    private DailyExposureService exposure;
 
     @Autowired
     private PaymentStatusHistoryRepository history;
@@ -102,6 +111,140 @@ class PaymentPersistenceIT {
         }
         assertEquals(List.of("1", "2", "3", "4", "5", "6"), jdbc.queryForList(
                 "SELECT version FROM flyway_schema_history WHERE success ORDER BY installed_rank", String.class));
+    }
+
+    @Test
+    void dailyExposureReturnsZeroEgpForAnEmptyPayer() {
+        assertEquals(egp("0.00"), exposure.dailyExposure(payer().accountId(), BUSINESS_DATE));
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+        "INITIATED, 0.00", "FUNDS_HELD, 352.50", "SENT_TO_BILLER, 352.50", "UNKNOWN, 352.50",
+        "COMPLETED, 352.50", "FAILED, 352.50", "REJECTED, 0.00", "REFUNDED, 0.00"
+    })
+    void dailyExposureUsesStatusUnderTheHoldAndReleaseInvariant(PaymentStatus status, String expected) {
+        var owner = payer();
+        storeExposurePayment(owner, storedQuote(owner, catalog()), CREATED, status);
+
+        assertEquals(egp(expected), exposure.dailyExposure(owner.accountId(), BUSINESS_DATE));
+    }
+
+    @Test
+    void dailyExposureAddsEachAcceptedPrincipalAndFeeExactly() {
+        var owner = payer();
+        var route = catalog();
+        var first = quote(UUID.randomUUID(), owner, route, SUBSCRIBER, egp("5.01"), egp("0.09"));
+        var second = quote(UUID.randomUUID(), owner, route, SUBSCRIBER, egp("6.02"), egp("0.18"));
+        storeQuote(first);
+        storeQuote(second);
+        storeExposurePayment(owner, first, CREATED, PaymentStatus.FUNDS_HELD);
+        storeExposurePayment(owner, second, CREATED, PaymentStatus.COMPLETED);
+
+        assertEquals(egp("11.30"), exposure.dailyExposure(owner.accountId(), BUSINESS_DATE));
+    }
+
+    @Test
+    void dailyExposureCountsPaymentsSharingOneQuoteSeparately() {
+        var owner = payer();
+        var accepted = storedQuote(owner, catalog());
+        storeExposurePayment(owner, accepted, CREATED, PaymentStatus.COMPLETED);
+        storeExposurePayment(owner, accepted, CREATED, PaymentStatus.FAILED);
+
+        assertEquals(egp("705.00"), exposure.dailyExposure(owner.accountId(), BUSINESS_DATE));
+    }
+
+    @Test
+    void dailyExposureSeparatesPayers() {
+        var owner = payer();
+        var other = payer();
+        var route = catalog();
+        storeExposurePayment(owner, storedQuote(owner, route), CREATED, PaymentStatus.UNKNOWN);
+        storeExposurePayment(other, storedQuote(other, route), CREATED, PaymentStatus.COMPLETED);
+
+        assertEquals(egp("352.50"), exposure.dailyExposure(owner.accountId(), BUSINESS_DATE));
+    }
+
+    @Test
+    void dailyExposureIncludesTheExactCairoStartAndExcludesAdjacentDays() {
+        var owner = payer();
+        var route = catalog();
+        var start = Instant.parse("2026-12-07T22:00:00Z");
+        var nextStart = Instant.parse("2026-12-08T22:00:00Z");
+        storeHeldExposureAt(owner, route, start);
+        assertEquals(egp("352.50"), exposure.dailyExposure(owner.accountId(), BUSINESS_DATE));
+
+        storeHeldExposureAt(owner, route, start.minusNanos(1_000));
+        storeHeldExposureAt(owner, route, nextStart);
+        storeHeldExposureAt(owner, route, nextStart.plusSeconds(3_600));
+        assertEquals(egp("352.50"), exposure.dailyExposure(owner.accountId(), BUSINESS_DATE));
+    }
+
+    @Test
+    void dailyExposureUsesCairoAdmissionDateEvenWhenUtcAndPricingDatesDiffer() {
+        var owner = payer();
+        var admitted = Instant.parse("2026-12-07T22:00:30Z");
+        var accepted = storeHeldExposureAt(owner, catalog(), admitted);
+        var utcDate = LocalDate.ofInstant(admitted, ZoneOffset.UTC);
+        assertEquals(utcDate, accepted.pricingBusinessDate());
+        assertNotEquals(BUSINESS_DATE, utcDate);
+
+        assertEquals(egp("352.50"), exposure.dailyExposure(owner.accountId(), BUSINESS_DATE));
+        assertEquals(egp("0.00"), exposure.dailyExposure(owner.accountId(), utcDate));
+    }
+
+    @Test
+    void dailyExposureUsesTheNextLocalStartOnCairosShortDay() {
+        var owner = payer();
+        var route = catalog();
+        // Cairo skips midnight on 24 April 2026. This local day spans 23 hours.
+        var shortDay = LocalDate.of(2026, 4, 24);
+        var start = Instant.parse("2026-04-23T22:00:00Z");
+        var nextStart = Instant.parse("2026-04-24T21:00:00Z");
+        storeHeldExposureAt(owner, route, start);
+        storeHeldExposureAt(owner, route, nextStart.minusNanos(1_000));
+        assertEquals(egp("705.00"), exposure.dailyExposure(owner.accountId(), shortDay));
+
+        storeHeldExposureAt(owner, route, start.minusNanos(1_000));
+        storeHeldExposureAt(owner, route, nextStart);
+        assertEquals(egp("705.00"), exposure.dailyExposure(owner.accountId(), shortDay));
+    }
+
+    @Test
+    void dailyExposureKeepsTheOriginalAdmissionDateAfterLaterCompletion() {
+        var owner = payer();
+        var accepted = storedQuote(owner, catalog());
+        var payment = storeExposurePayment(owner, accepted, CREATED, PaymentStatus.SENT_TO_BILLER);
+        var completed = Instant.parse("2026-12-09T10:00:00Z");
+        transactions.executeWithoutResult(status -> {
+            payments.findById(payment.id()).orElseThrow().transitionTo(PaymentStatus.COMPLETED, "PAID", "receipt");
+            history.insert(initial(payment.id()));
+            history.insert(new PaymentStatusHistoryEntity(payment.id(), 2, PaymentStatus.INITIATED,
+                    PaymentStatus.FUNDS_HELD, "HELD", null, CREATED));
+            history.insert(new PaymentStatusHistoryEntity(payment.id(), 3, PaymentStatus.FUNDS_HELD,
+                    PaymentStatus.SENT_TO_BILLER, "DISPATCHED", null, CREATED));
+            history.insert(new PaymentStatusHistoryEntity(payment.id(), 4, PaymentStatus.SENT_TO_BILLER,
+                    PaymentStatus.COMPLETED, "PAID", null, completed));
+        });
+
+        assertEquals(egp("352.50"), exposure.dailyExposure(owner.accountId(), BUSINESS_DATE));
+        assertEquals(egp("0.00"), exposure.dailyExposure(owner.accountId(), BUSINESS_DATE.plusDays(1)));
+    }
+
+    @Test
+    void dailyExposureSeesCallerWritesAndExcludesTheUnheldCurrentPayment() {
+        var owner = payer();
+        var accepted = storedQuote(owner, catalog());
+        transactions.executeWithoutResult(status -> {
+            var earlier = exposurePayment(owner, accepted, CREATED);
+            payments.insert(earlier);
+            earlier.transitionTo(PaymentStatus.FUNDS_HELD, null, null);
+            payments.insert(exposurePayment(owner, accepted, CREATED.plusSeconds(1)));
+
+            assertEquals(egp("352.50"), exposure.dailyExposure(owner.accountId(), BUSINESS_DATE));
+            status.setRollbackOnly();
+        });
+        assertEquals(egp("0.00"), exposure.dailyExposure(owner.accountId(), BUSINESS_DATE));
     }
 
     @Test
@@ -486,6 +629,37 @@ class PaymentPersistenceIT {
             payments.insert(payment);
             flushAndClear();
         });
+    }
+
+    private PaymentQuoteEntity storeHeldExposureAt(Payer owner, Catalog route, Instant admittedAt) {
+        var quotedAt = admittedAt.minusSeconds(60);
+        var pricingDate = LocalDate.ofInstant(quotedAt, ZoneId.of("Africa/Cairo"));
+        var principal = egp("350.00");
+        var fee = egp("2.50");
+        var accepted = new PaymentQuoteEntity(UUID.randomUUID(), owner.accountId(), route.serviceId(),
+                route.billerId(), route.billerCode(), "ELECTRICITY", SUBSCRIBER, principal, fee, principal.add(fee),
+                pricingDate, "pricing-accepted", "inquiry-accepted", quotedAt, quotedAt.plusSeconds(300));
+        storeQuote(accepted);
+        storeExposurePayment(owner, accepted, admittedAt, PaymentStatus.FUNDS_HELD);
+        return accepted;
+    }
+
+    private PaymentEntity storeExposurePayment(Payer owner, PaymentQuoteEntity accepted, Instant admittedAt,
+            PaymentStatus status) {
+        var payment = exposurePayment(owner, accepted, admittedAt);
+        transactions.executeWithoutResult(transaction -> {
+            payments.insert(payment);
+            entities.flush();
+            // Set the Payment snapshot for the query. Wallet postings are outside these fixtures.
+            jdbc.update("UPDATE payments SET status = ? WHERE payment_id = ?", status.name(), payment.id());
+        });
+        return payment;
+    }
+
+    private static PaymentEntity exposurePayment(Payer owner, PaymentQuoteEntity accepted, Instant admittedAt) {
+        var id = UUID.randomUUID();
+        return new PaymentEntity(id, "PAY-" + id, owner.accountId(), owner.walletId(), accepted.id(),
+                accepted.billerId(), "exposure-" + id, admittedAt);
     }
 
     private static PaymentStatusHistoryEntity initial(UUID paymentId) {

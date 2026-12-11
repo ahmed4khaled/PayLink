@@ -11,6 +11,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import java.math.BigDecimal;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.Currency;
@@ -42,7 +43,7 @@ class FraudPolicyTests {
     private static final Instant ATTEMPT_TIME = Instant.parse("2026-12-08T22:00:00Z");
     private static final LocalDate CAIRO_DATE = LocalDate.of(2026, 12, 9);
     private static final Set<FraudDecision> APPROVED = Set.of(new Approved());
-    private final FraudPolicy policy = new FraudPolicy();
+    private final FraudPolicy policy = new FraudPolicy(5, Duration.ofMinutes(10));
 
     @Test
     void rejectsBelowTheSingleMinimum() {
@@ -141,7 +142,7 @@ class FraudPolicyTests {
         var context = basic("350", "0");
         var first = evaluate(context, 6);
         assertEquals(Set.of(velocityRejection()), first);
-        assertEquals(first, new FraudPolicy().evaluate(context, PRINCIPAL, PRINCIPAL, 6));
+        assertEquals(first, new FraudPolicy(5, Duration.ofMinutes(10)).evaluate(context, PRINCIPAL, PRINCIPAL, 6));
     }
 
     @Test
