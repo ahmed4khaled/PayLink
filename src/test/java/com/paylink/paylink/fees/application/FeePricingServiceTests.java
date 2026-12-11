@@ -2,6 +2,8 @@ package com.paylink.paylink.fees.application;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
@@ -10,11 +12,15 @@ import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
+import com.paylink.paylink.catalog.api.CatalogPort;
 import com.paylink.paylink.catalog.api.CatalogPort.ServiceId;
 import com.paylink.paylink.fees.api.FeePort.CommissionPlan;
 import com.paylink.paylink.fees.api.FeePort.FeeQuote;
+import com.paylink.paylink.fees.infrastructure.jpa.FeeRuleEntity;
 import com.paylink.paylink.fees.infrastructure.jpa.FeeRuleRepository;
 import com.paylink.paylink.fees.infrastructure.jpa.FeeTierRepository;
+import com.paylink.paylink.fees.infrastructure.jpa.PromotionEntity;
+import com.paylink.paylink.fees.infrastructure.jpa.PromotionRepository;
 import com.paylink.paylink.shared.Money;
 import org.junit.jupiter.api.Test;
 
@@ -28,11 +34,37 @@ class FeePricingServiceTests {
     void rejectsUnknownServiceWithoutAnActivePricingRule() {
         FeeRuleRepository missingRule = ignored -> Optional.empty();
         FeeTierRepository noTiers = ignored -> List.of();
-        var pricing = new FeePricingService(() -> missingRule, () -> noTiers);
+        var pricing = new FeePricingService(() -> missingRule, () -> noTiers, () -> null, mock(CatalogPort.class));
         var principal = money("100.00");
 
         assertThrows(IllegalStateException.class,
                 () -> pricing.quote(SERVICE_ID, principal, BUSINESS_DATE));
+    }
+
+    @Test
+    void quotesZeroFeeAndUsesPromotionEvidenceForCommission() {
+        var catalog = mock(CatalogPort.class);
+        var billerId = UUID.randomUUID();
+        var promotionId = UUID.randomUUID();
+        var promotion = mock(PromotionEntity.class);
+        when(promotion.getId()).thenReturn(promotionId);
+        when(catalog.getBillerId(SERVICE_ID)).thenReturn(billerId);
+        FeeRuleRepository rules = ignored -> Optional.of(mock(FeeRuleEntity.class));
+        PromotionRepository promotions = (actualBiller, latestStart, earliestEndExclusive) -> {
+            assertEquals(billerId, actualBiller);
+            assertEquals(BUSINESS_DATE, latestStart);
+            assertEquals(BUSINESS_DATE, earliestEndExclusive);
+            return Optional.of(promotion);
+        };
+        var pricing = new FeePricingService(() -> rules, () -> null, () -> promotions, catalog);
+        var principal = money("350.00");
+
+        var quote = pricing.quote(SERVICE_ID, principal, BUSINESS_DATE);
+
+        assertEquals(new FeeQuote(SERVICE_ID, BUSINESS_DATE, principal, money("0.00"), principal,
+                "promotion:" + promotionId), quote);
+        assertEquals(new CommissionPlan(money("0.00"), "promotion:" + promotionId),
+                pricing.calculateCommission(quote));
     }
 
     @Test
@@ -75,7 +107,7 @@ class FeePricingServiceTests {
     }
 
     private static FeePricingService pricing() {
-        return new FeePricingService(() -> null, () -> null);
+        return new FeePricingService(() -> null, () -> null, () -> null, mock(CatalogPort.class));
     }
 
     private static FeeQuote quote(String principal, String fee, String total, String evidence) {

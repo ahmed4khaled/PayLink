@@ -14,6 +14,8 @@ import com.paylink.paylink.fees.infrastructure.jpa.FeeRuleRepository;
 import com.paylink.paylink.fees.infrastructure.jpa.FeeTierRepository;
 import com.paylink.paylink.shared.Money;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -71,6 +73,8 @@ class FeePricingPersistenceIT {
 
         assertQuote(pricing.quote(fixedService, money("100.00"), BUSINESS_DATE),
                 fixedService, fixedRuleId, "2.50", "102.50");
+        assertQuote(pricing.quote(percentageService, money("50.00"), BUSINESS_DATE),
+                percentageService, percentageRuleId, "1.00", "51.00");
         assertQuote(pricing.quote(percentageService, money("200.00"), BUSINESS_DATE),
                 percentageService, percentageRuleId, "3.00", "203.00");
         assertQuote(pricing.quote(tieredService, money("200.00"), BUSINESS_DATE),
@@ -84,6 +88,102 @@ class FeePricingPersistenceIT {
         var missingRule = assertThrows(IllegalStateException.class,
                 () -> pricing.quote(serviceWithoutRule, money("100.00"), BUSINESS_DATE));
         assertEquals("No active fee rule is configured for service", missingRule.getMessage());
+    }
+
+    @Test
+    void waivesFeeForActiveBillerPromotionOnAnInteriorDate() {
+        var billerId = UUID.randomUUID();
+        insertBiller(billerId);
+        var service = new ServiceId(insertService(billerId));
+        var ruleId = insertFeeRule(service, "FIXED", "2.50", null, null);
+        var promotionId = UUID.randomUUID();
+        insertPromotion(promotionId, billerId, -1, 1, true);
+        var principal = money("350.00");
+
+        var acceptedQuote = pricing.quote(service, principal, BUSINESS_DATE);
+
+        assertEquals(money("0.00"), acceptedQuote.fee());
+        assertEquals(principal, acceptedQuote.total());
+        assertEquals("promotion:" + promotionId, acceptedQuote.pricingEvidenceRef());
+
+        jdbc.update("UPDATE promotions SET active = false WHERE promotion_id = ?", promotionId);
+        var newQuote = pricing.quote(service, principal, BUSINESS_DATE);
+        assertQuote(newQuote, service, ruleId, "2.50", "352.50");
+        assertEquals(money("1.00"), pricing.calculateCommission(newQuote).amount());
+        var acceptedCommission = pricing.calculateCommission(acceptedQuote);
+        assertEquals(money("0.00"), acceptedCommission.amount());
+        assertEquals("promotion:" + promotionId, acceptedCommission.pricingEvidenceRef());
+    }
+
+    @Test
+    void includesStartDateAndUsesLowestUuidForOverlaps() {
+        var billerId = UUID.randomUUID();
+        insertBiller(billerId);
+        var service = new ServiceId(insertService(billerId));
+        insertFeeRule(service, "FIXED", "2.50", null, null);
+        var principal = money("350.00");
+        var higherId = UUID.fromString("80000000-0000-0000-0000-000000000001");
+        var lowerId = UUID.fromString("10000000-0000-0000-0000-000000000001");
+        insertPromotion(higherId, billerId, -3, 3, true);
+        insertPromotion(lowerId, billerId, 0, 1, true);
+
+        var onStart = pricing.quote(service, principal, BUSINESS_DATE);
+        var onEnd = pricing.quote(service, principal, BUSINESS_DATE.plusDays(1));
+
+        assertEquals("promotion:" + lowerId, onStart.pricingEvidenceRef());
+        assertEquals(money("0.00"), onStart.fee());
+        assertEquals("promotion:" + higherId, onEnd.pricingEvidenceRef());
+        assertEquals(money("0.00"), onEnd.fee());
+    }
+
+    @ParameterizedTest(name = "{0} promotion retains the base quote")
+    @CsvSource({
+        "end date, -1, 0, true, true",
+        "expired, -3, -1, true, true",
+        "future, 1, 3, true, true",
+        "inactive, -1, 1, false, true",
+        "wrong biller, -1, 1, true, false",
+        "empty window, 0, 0, true, true"
+    })
+    void retainsBasePricingForInapplicablePromotion(String scenario, int startOffset, int endOffset,
+            boolean active, boolean sameBiller) {
+        var billerId = UUID.randomUUID();
+        insertBiller(billerId);
+        var service = new ServiceId(insertService(billerId));
+        var ruleId = insertFeeRule(service, "FIXED", "2.50", null, null);
+        var promotionBiller = billerId;
+        if (!sameBiller) {
+            promotionBiller = UUID.randomUUID();
+            insertBiller(promotionBiller);
+        }
+        insertPromotion(UUID.randomUUID(), promotionBiller, startOffset, endOffset, active);
+
+        var quote = pricing.quote(service, money("350.00"), BUSINESS_DATE);
+
+        assertQuote(quote, service, ruleId, "2.50", "352.50");
+        assertEquals(money("1.00"), pricing.calculateCommission(quote).amount(), scenario);
+    }
+
+    @Test
+    void stillRequiresAnActiveBaseRuleDuringPromotion() {
+        var billerId = UUID.randomUUID();
+        insertBiller(billerId);
+        var service = new ServiceId(insertService(billerId));
+        var ruleId = insertFeeRule(service, "FIXED", "2.50", null, null);
+        jdbc.update("UPDATE fee_rules SET active = false WHERE fee_rule_id = ?", ruleId);
+        insertPromotion(UUID.randomUUID(), billerId, -1, 1, true);
+
+        var missingRule = assertThrows(IllegalStateException.class,
+                () -> pricing.quote(service, money("350.00"), BUSINESS_DATE));
+
+        assertEquals("No active fee rule is configured for service", missingRule.getMessage());
+    }
+
+    private void insertPromotion(UUID id, UUID billerId, int startOffset, int endOffset, boolean active) {
+        jdbc.update("""
+                INSERT INTO promotions (promotion_id, biller_id, starts_on, ends_on, active)
+                VALUES (?, ?, ?, ?, ?)
+                """, id, billerId, BUSINESS_DATE.plusDays(startOffset), BUSINESS_DATE.plusDays(endOffset), active);
     }
 
     private void insertBiller(UUID billerId) {

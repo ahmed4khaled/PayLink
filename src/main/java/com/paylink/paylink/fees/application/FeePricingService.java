@@ -7,12 +7,14 @@ import java.util.Currency;
 import java.util.Objects;
 import java.util.function.Supplier;
 
+import com.paylink.paylink.catalog.api.CatalogPort;
 import com.paylink.paylink.catalog.api.CatalogPort.ServiceId;
 import com.paylink.paylink.fees.api.FeePort;
 import com.paylink.paylink.fees.domain.FeeRule;
 import com.paylink.paylink.fees.infrastructure.jpa.FeeRuleEntity;
 import com.paylink.paylink.fees.infrastructure.jpa.FeeRuleRepository;
 import com.paylink.paylink.fees.infrastructure.jpa.FeeTierRepository;
+import com.paylink.paylink.fees.infrastructure.jpa.PromotionRepository;
 import com.paylink.paylink.shared.ContractValues;
 import com.paylink.paylink.shared.Money;
 import org.springframework.stereotype.Service;
@@ -20,23 +22,30 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
 
-/** Reads an active per-service rule and returns an exact, non-posting fee quote. */
+/** Quotes an active service fee rule with any applicable biller waiver. */
 @Service
 public class FeePricingService implements FeePort {
     private static final Currency EGP = Currency.getInstance("EGP");
+    private static final Money ZERO_FEE = new Money(new BigDecimal("0.00"), EGP);
     private static final BigDecimal COMMISSION_RATE = new BigDecimal("0.40");
 
     private final Supplier<FeeRuleRepository> rules;
     private final Supplier<FeeTierRepository> tiers;
+    private final Supplier<PromotionRepository> promotions;
+    private final CatalogPort catalog;
 
     @Autowired
-    public FeePricingService(ObjectProvider<FeeRuleRepository> rules, ObjectProvider<FeeTierRepository> tiers) {
-        this(rules::getIfAvailable, tiers::getIfAvailable);
+    public FeePricingService(ObjectProvider<FeeRuleRepository> rules, ObjectProvider<FeeTierRepository> tiers,
+            ObjectProvider<PromotionRepository> promotions, CatalogPort catalog) {
+        this(rules::getIfAvailable, tiers::getIfAvailable, promotions::getIfAvailable, catalog);
     }
 
-    FeePricingService(Supplier<FeeRuleRepository> rules, Supplier<FeeTierRepository> tiers) {
+    FeePricingService(Supplier<FeeRuleRepository> rules, Supplier<FeeTierRepository> tiers,
+            Supplier<PromotionRepository> promotions, CatalogPort catalog) {
         this.rules = rules;
         this.tiers = tiers;
+        this.promotions = promotions;
+        this.catalog = catalog;
     }
 
     @Override
@@ -51,6 +60,18 @@ public class FeePricingService implements FeePort {
         }
         var entity = ruleRepository.findFirstByServiceIdAndActiveTrue(serviceId.value())
                 .orElseThrow(() -> new IllegalStateException("No active fee rule is configured for service"));
+        var promotionRepository = promotions.get();
+        if (promotionRepository == null) {
+            throw new IllegalStateException("Promotion persistence is not configured");
+        }
+        var billerId = catalog.getBillerId(serviceId);
+        var promotion = promotionRepository
+                .findFirstByBillerIdAndActiveTrueAndStartsOnLessThanEqualAndEndsOnGreaterThanOrderByIdAsc(
+                        billerId, businessDate, businessDate);
+        if (promotion.isPresent()) {
+            return new FeeQuote(serviceId, businessDate, principal, ZERO_FEE, principal,
+                    "promotion:" + promotion.orElseThrow().getId());
+        }
         var rule = toRule(entity);
         var fee = rule.calculate(principal);
         var total = principal.add(fee);

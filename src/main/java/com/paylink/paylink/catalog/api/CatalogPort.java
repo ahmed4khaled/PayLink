@@ -15,6 +15,13 @@ public interface CatalogPort {
      */
     ServiceDefinition getService(ServiceId serviceId);
 
+    /**
+     * Returns the service's owning biller ID independently of routing eligibility and subscriber fields.
+     *
+     * @throws NoSuchElementException if the service is unknown
+     */
+    UUID getBillerId(ServiceId serviceId);
+
     record ServiceId(UUID value) {
         public ServiceId {
             ContractValues.id(value);

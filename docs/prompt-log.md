@@ -2005,3 +2005,14 @@ Remaining integration work:
 - GREEN at 21:52:27 Cairo time ran the same command after the guard change. Exit 0 with all 27 tests passing and zero failures, errors, or skips. The guard needed no refactor.
 - Full `.\mvnw.cmd clean verify` finished at 21:53:44 Cairo time with exit 0. All 208 tests passed (169 Surefire and 39 Failsafe on PostgreSQL 17.12), with zero failures, errors, skips, or Checkstyle violations. JaCoCo covered 31/31 lines and 20/20 branches in the Fraud domain and 466/505 lines and 127/136 branches project-wide.
 - The future Payment coordinator must skip attempt recording during active blocks. Accounts must enforce the fixed expiry and prevent renewal. Persistent fraud enforcement remains future work.
+
+## PR #24 review finding F-24-01
+
+| Date | Author | Stage | Tool and model | Prompt | Summary of answer | Verdict and why |
+| --- | --- | --- | --- | --- | --- | --- |
+| 2026-12-11 | Ahmed | F-24-01, FR-16/17, E11 | OpenAI Codex (`gpt-6.2-sol`) | Reproduce the missing biller waiver, implement the approved policy on the existing Fees branch, and leave the uncommitted correction for source review. | Added the Catalog biller ID lookup and applied active biller promotions in Fees. Covered date eligibility, deterministic evidence, accepted-quote commission and existing prices. | Ahmed approved the E11 implementation policy during this task. Source review remains pending. |
+
+- Ahmed implemented the correction on `feature/fee-calculation` in Basmala's existing PR #24. The starting PR head was `a30b8e7f7fbe7c280fed0c0a1c3bc9f22a478ce4`, one commit ahead of fetched `origin/develop` at `12e7806e4362c3d8a707a69c099f1c06704655de`. See the [Student Brief traceability](phase2/student-brief-traceability.md#f-24-01-biller-promotion-quotation) for ownership, pricing evidence and remaining integration.
+- RED used `.\mvnw.cmd '-Dit.test=FeePricingPersistenceIT#waivesFeeForActiveBillerPromotionOnAnInteriorDate' verify` on PostgreSQL 17.12. Surefire passed 208 tests. Failsafe ran one PostgreSQL case and failed on the expected EGP 0.00 fee versus the actual EGP 2.50 fee, with zero errors or skips. Exit 1.
+- GREEN ran the focused fee rules, quotation, commission, Catalog and PostgreSQL persistence tests. Exit 0 with 35 Surefire and 11 Failsafe tests, zero failures, errors, skips or Checkstyle violations.
+- Final `.\mvnw.cmd clean verify` exited 0 with 209 Surefire and 64 PostgreSQL Failsafe tests, including 10 fee persistence cases. Failures, errors, skips and Checkstyle violations were all zero. JaCoCo covered 765/831 lines and 197/226 branches project-wide, and 135/141 lines and 31/38 branches across Fees. `git diff --check` passed. The correction remains uncommitted for source review.

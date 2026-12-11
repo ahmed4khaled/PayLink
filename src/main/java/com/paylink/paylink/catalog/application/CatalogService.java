@@ -3,12 +3,14 @@ package com.paylink.paylink.catalog.application;
 import java.util.Comparator;
 import java.util.NoSuchElementException;
 import java.util.Objects;
+import java.util.UUID;
 import java.util.function.Supplier;
 
 import com.paylink.paylink.catalog.api.CatalogPort;
 import com.paylink.paylink.catalog.api.CatalogPort.ServiceDefinition;
 import com.paylink.paylink.catalog.api.CatalogPort.ServiceId;
 import com.paylink.paylink.catalog.api.CatalogPort.SubscriberField;
+import com.paylink.paylink.catalog.infrastructure.jpa.BillerServiceEntity;
 import com.paylink.paylink.catalog.infrastructure.jpa.BillerServiceRepository;
 import com.paylink.paylink.catalog.infrastructure.jpa.ServiceInputFieldRepository;
 import org.springframework.beans.factory.ObjectProvider;
@@ -35,13 +37,7 @@ public class CatalogService implements CatalogPort {
     @Override
     @Transactional(readOnly = true)
     public ServiceDefinition getService(ServiceId serviceId) {
-        Objects.requireNonNull(serviceId);
-        var serviceRepository = services.get();
-        if (serviceRepository == null) {
-            throw new IllegalStateException("Catalog persistence is not configured");
-        }
-        var service = serviceRepository.findById(serviceId.value())
-                .orElseThrow(() -> new NoSuchElementException("Unknown biller service: " + serviceId.value()));
+        var service = findService(serviceId);
         if (!service.isActive()) {
             throw new IllegalStateException("Biller service is inactive");
         }
@@ -67,5 +63,21 @@ public class CatalogService implements CatalogPort {
         } catch (IllegalArgumentException invalidSchema) {
             throw new IllegalStateException("Biller service has an invalid subscriber schema", invalidSchema);
         }
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public UUID getBillerId(ServiceId serviceId) {
+        return findService(serviceId).getBiller().getId();
+    }
+
+    private BillerServiceEntity findService(ServiceId serviceId) {
+        Objects.requireNonNull(serviceId);
+        var serviceRepository = services.get();
+        if (serviceRepository == null) {
+            throw new IllegalStateException("Catalog persistence is not configured");
+        }
+        return serviceRepository.findById(serviceId.value())
+                .orElseThrow(() -> new NoSuchElementException("Unknown biller service: " + serviceId.value()));
     }
 }
