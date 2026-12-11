@@ -1974,6 +1974,38 @@ Remaining integration work:
 - `.\mvnw.cmd clean verify` finished at 23:34:11 Cairo time with exit 0. Surefire passed 142 tests, including all seven AH-004 idempotency tests. Failsafe passed 39 PostgreSQL integration tests, including ten for Audit. Both Maven runs had zero failures, errors, skips or Checkstyle violations.
 - The clean JaCoCo report shows 30 of 30 lines and six of six branches covered for the Audit application package. Existing event producers remain to be integrated by their owners.
 
+## AH-009 Independent Fraud domain rules
+
+| Date | Author | Stage | Tool and model | Prompt | Summary of answer | Verdict and why |
+| --- | --- | --- | --- | --- | --- | --- |
+| 2026-12-08 | Ahmed | AH-009, FR-18/19/21 | OpenAI Codex | Verify the Student Brief and team decision status, implement independent fraud rules through genuine TDD, and leave a full source review bundle. | Added a pure Fraud policy for blocked accounts, exact single and projected daily limits, and velocity from a supplied count. Callers must supply monetary bases and inputs. | Ready for source review. Persistent enforcement awaits Accounts admission locking and reviewed exposure and attempt policies. |
+
+- Fetched `origin/develop` at `62764479a74883bc5149c0d15e49c56780fce89c` with merged Audit PR #18. The unmodified baseline ran 181 tests with exit 0. Open Payment persistence PR #19 was outside the feature branch.
+- Student Brief §2.2 step 4 (p. 2), §2.6 (p. 5) and FR-18/19/21 (p. 9) support the implemented checks. See the [Fraud traceability section](phase2/student-brief-traceability.md#ah-009-fraud-domain-evidence) for confirmed values and unresolved D22–D27, E09/E10, and AQ-14 details. The policy keeps simultaneous reasons and any velocity block request without imposing precedence.
+- RED ran `.\mvnw.cmd '-Dtest=FraudPolicyTests' test` at 18:04:04 Cairo time. Exit 1. Of 25 cases, 13 failed and 12 passed, with zero errors or skips. The initial stub returned `Approved` below the minimum and at the sixth qualifying attempt. The sixth-attempt case expected expiry at `2026-12-08T22:10:00Z` for an attempt at `22:00:00Z`.
+- GREEN ran the same command at 18:04:43 Cairo time. Exit 0 with all 25 cases passing. After refactoring, the collection holds only `Rejected` values during evaluation and a helper supplies the no-expiry rejection. The unchanged 25 tests passed again at 18:05:45 Cairo time with exit 0.
+- Final `.\mvnw.cmd clean verify` finished at 18:06:55 Cairo time with exit 0. All 167 Surefire tests and 39 PostgreSQL integration tests passed with zero failures, errors, skips or Checkstyle violations. JaCoCo covered 31 of 31 lines and 18 of 18 branches in the Fraud domain, and 466 of 505 lines and 125 of 134 branches project-wide. The evidence was captured from the actual runs without local TDD commits.
+
+## Fraud policy decision resolution · 8 December 2026
+
+| Date | Author | Stage | Tool and model | Prompt | Summary of answer | Verdict and why |
+| --- | --- | --- | --- | --- | --- | --- |
+| 2026-12-08 | Ahmed | AH-009 decision update before AH-010 | OpenAI Codex | Record eight approved internal Fraud decisions, review consistency and preserve the reviewed source. | Updated D22–D23, D25–D26 and E09–E10, added D48 for fixed velocity blocks and D49 for outward reason precedence, and aligned the Phase 2 contracts, roadmap and traceability. | Ahmed approved implementation on 8 December. TA grading interpretation remains open and approval by Sama or Basmala is unrecorded. |
+
+- The earlier AH-009 entry records the policy status at its original run. The approved bases, exposure rules, attempt window and precedence now govern future coordination. The reviewed standalone domain and its 25 tests retain the same source.
+- At the decision update, the policy could return a velocity request for a blocked snapshot with a count above five. F-22-01 corrects that behavior. The sequential Payment slice still records an attempt before checking an existing block and ignores the requested expiry. See the [Fraud coordination contract](phase2/module-contracts.md#fraud-coordination--ah-009-and-ah-010).
+
+## PR #22 review finding F-22-01
+
+| Date | Author | Stage | Tool and model | Prompt | Summary of answer | Verdict and why |
+| --- | --- | --- | --- | --- | --- | --- |
+| 2026-12-08 | Ahmed | F-22-01 | OpenAI Codex (`gpt-6.2-sol`) | Reproduce a velocity expiry on an already-blocked snapshot with a regression test, preserve RED and GREEN in separate local commits, then fix the guard and verify. | Added two blocked-account cases at a supplied count of six, including a case with monetary violations, then gated the velocity rule on a clear account. | Ready for source review. The policy suppresses a new velocity expiry for blocked snapshots and preserves applicable monetary reasons. |
+
+- RED at 21:51:32 Cairo time used `.\mvnw.cmd '-Dtest=FraudPolicyTests' test` with production code unchanged. Exit 1. Of 27 tests, 25 passed and the two new cases failed with an unexpected `VELOCITY_LIMIT_EXCEEDED` and `requestedBlockUntil=Optional[2026-12-08T22:10:00Z]`. Zero errors or skips. The test-only RED commit is `3cb99160c4781369dd23abb3725d304808fea3de`.
+- GREEN at 21:52:27 Cairo time ran the same command after the guard change. Exit 0 with all 27 tests passing and zero failures, errors, or skips. The guard needed no refactor.
+- Full `.\mvnw.cmd clean verify` finished at 21:53:44 Cairo time with exit 0. All 208 tests passed (169 Surefire and 39 Failsafe on PostgreSQL 17.12), with zero failures, errors, skips, or Checkstyle violations. JaCoCo covered 31/31 lines and 20/20 branches in the Fraud domain and 466/505 lines and 127/136 branches project-wide.
+- The future Payment coordinator must skip attempt recording during active blocks. Accounts must enforce the fixed expiry and prevent renewal. Persistent fraud enforcement remains future work.
+
 
 ## PayLink PR #23 team review and corrective implementation
 
@@ -2293,3 +2325,11 @@ Before: `Accounts → Wallet` through personal wallet provisioning/lookup, `Wall
 Correction: move the strong account ID and role types to `shared.AccountIdentity`; keep AccountId typed in `AccountPort`, `ActorContext`, Wallet commands, provisioning/lookup, Payment and Fraud contracts. UUID conversion remains at Wallet persistence. This removes `Auth → Accounts` while retaining the necessary `Accounts → Wallet` and `Wallet → Auth` contracts.
 
 Added an import-scanning production module-cycle regression test and updated affected contract consumers, including Payment and Audit. No registration transaction, credential handling, wallet creation, payer lock or mandatory transaction behavior was changed. `mvnw -B clean verify` passed in the PR worktree: Surefire 163 tests and Failsafe 56 PostgreSQL 17.12 tests, all with zero failures, errors or skips; Checkstyle reported zero violations. JaCoCo: 3,048/3,316 instructions, 128/144 branches, 577/632 lines. `git diff --check` passed.
+
+## PR #23 integration correction F-INT-02
+
+On 11 December 2026 Ahmed synchronized Sama's Accounts branch with the current `develop` at `12e7806e`. The merged Fraud policy test uses the canonical `shared.AccountIdentity.AccountId` and `AccountRole`. This migration preserves Sama's cycle correction and the original registration, Wallet provisioning and payer-lock behavior. The synchronization combines both parents' contract wording and retains the original Accounts and Fraud prompt history.
+
+PR #27 owns its additional configuration tests. Its standalone branch still targets the pre-Accounts contract. After #23 merges, synchronize #27 and migrate any remaining legacy identity imports in its two Fraud tests before publishing the refresh.
+
+The synchronized Accounts checkout passed `.\mvnw.cmd clean verify` with exit 0: 206 Surefire and 71 PostgreSQL Failsafe tests, zero failures, errors, skips, or Checkstyle violations. JaCoCo covered 779/856 lines and 187/216 branches. Architecture, registration and Wallet rollback, real admission locking, and the migrated Fraud policy tests ran in that build.
