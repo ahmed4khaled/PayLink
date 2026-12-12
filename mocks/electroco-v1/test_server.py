@@ -1,0 +1,202 @@
+"""HTTP contract tests for the standalone ElectroCo V1 mock."""
+
+import json
+import queue
+import threading
+import time
+import unittest
+from http.server import ThreadingHTTPServer
+from urllib.error import HTTPError
+from urllib.request import Request, urlopen
+
+import server
+
+
+class ElectroCoMockTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.httpd = ThreadingHTTPServer(("127.0.0.1", 0), server.Handler)
+        cls.thread = threading.Thread(target=cls.httpd.serve_forever, daemon=True)
+        cls.thread.start()
+        cls.base = "http://127.0.0.1:" + str(cls.httpd.server_address[1])
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.httpd.shutdown()
+        cls.httpd.server_close()
+        cls.thread.join(timeout=2)
+
+    def setUp(self):
+        with server.lock:
+            server.evidence_records.clear()
+            server.payments.clear()
+
+    def test_quote_submit_and_status_preserve_evidence_and_correlation(self):
+        quote = self.post("/v1/inquiries", {
+            "providerServiceCode": "electricity", "meterNumber": "0012345678",
+            "traceId": "00000000-0000-0000-0000-000000000001",
+        })
+        self.assertEqual("QUOTED", quote["outcome"])
+        quote_ref = quote["evidence"]["reference"]
+        payment = self.post("/v1/payments", self.payment_body(quote_ref), "success")
+        status = self.get("/v1/payments/payment-1")
+
+        self.assertEqual("CONFIRMED", payment["outcome"])
+        self.assertEqual("payment-1", payment["correlation"])
+        self.assertEqual(payment, status)
+        self.assertEqual("PAYMENT", payment["evidence"]["operation"])
+        self.assertEqual("payment-1", payment["evidence"]["correlation"])
+
+    def test_quote_evidence_cannot_be_used_for_different_operation_data(self):
+        quote = self.post("/v1/inquiries", {
+            "providerServiceCode": "electricity", "meterNumber": "meter-a", "traceId": "trace-a",
+        })
+        body = self.payment_body(quote["evidence"]["reference"], "meter-b")
+
+        with self.assertRaises(HTTPError) as error:
+            self.post("/v1/payments", body)
+
+        self.assertEqual(400, error.exception.code)
+
+    def test_refusal_and_unavailable_scenarios_are_deterministic(self):
+        request = {"providerServiceCode": "electricity", "meterNumber": "meter-a", "traceId": "trace-a"}
+        refused = self.post("/v1/inquiries", request, "refused")
+        self.assertEqual("REFUSED", refused["outcome"])
+        self.assertEqual("INQUIRY", refused["evidence"]["operation"])
+
+        with self.assertRaises(HTTPError) as error:
+            self.post("/v1/inquiries", request, "unavailable")
+        self.assertEqual(503, error.exception.code)
+
+    def test_same_correlation_with_different_request_is_rejected(self):
+        quote = self.post("/v1/inquiries", {
+            "providerServiceCode": "electricity", "meterNumber": "meter-a", "traceId": "trace-a",
+        })
+        body = self.payment_body(quote["evidence"]["reference"], "meter-a")
+        self.post("/v1/payments", body)
+        changed = dict(body)
+        changed["meterNumber"] = "meter-b"
+        changed_quote = self.post("/v1/inquiries", {
+            "providerServiceCode": "electricity", "meterNumber": "meter-b", "traceId": "trace-b",
+        })
+        changed["quotedEvidenceReference"] = changed_quote["evidence"]["reference"]
+
+        with self.assertRaises(HTTPError) as error:
+            self.post("/v1/payments", changed)
+        self.assertEqual(409, error.exception.code)
+
+    def test_concurrent_different_requests_with_same_correlation_conflict(self):
+        requests = []
+        for meter, trace in (("meter-a", "trace-a"), ("meter-b", "trace-b")):
+            quote = self.post("/v1/inquiries", {
+                "providerServiceCode": "electricity", "meterNumber": meter, "traceId": trace,
+            })
+            body = self.payment_body(quote["evidence"]["reference"], meter)
+            body["correlation"] = "payment-concurrent"
+            requests.append(body)
+
+        start = threading.Barrier(3)
+        results = queue.Queue()
+
+        def submit_concurrently(body):
+            try:
+                start.wait(timeout=3)
+                request = Request(self.base + "/v1/payments", data=json.dumps(body).encode(),
+                                  headers={"Content-Type": "application/json"}, method="POST")
+                with urlopen(request, timeout=3) as response:
+                    results.put((response.status, json.loads(response.read())))
+            except HTTPError as error:
+                with error:
+                    results.put((error.code, json.loads(error.read())))
+            except Exception as error:
+                results.put(error)
+
+        workers = [threading.Thread(target=submit_concurrently, args=(body,)) for body in requests]
+        for worker in workers:
+            worker.start()
+        start.wait(timeout=3)
+        for worker in workers:
+            worker.join(timeout=5)
+        self.assertFalse(any(worker.is_alive() for worker in workers))
+
+        outcomes = [results.get_nowait() for _ in workers]
+        for outcome in outcomes:
+            if isinstance(outcome, Exception):
+                self.fail("Concurrent submit failed: " + repr(outcome))
+        self.assertEqual([200, 409], sorted(status for status, _ in outcomes))
+        conflict = next(body for status, body in outcomes if status == 409)
+        self.assertEqual("correlation-reused", conflict["reasonCode"])
+
+    def test_submit_scenarios_and_delayed_payment_are_recorded_before_response(self):
+        quote = self.post("/v1/inquiries", {
+            "providerServiceCode": "electricity", "meterNumber": "0012345678", "traceId": "trace-a",
+        })
+        for scenario, expected in (("refused", "DEFINITIVELY_FAILED"),
+                                   ("pending", "PENDING"), ("uncertain", "UNCERTAIN")):
+            body = self.payment_body(quote["evidence"]["reference"])
+            body["correlation"] = "payment-" + scenario
+            result = self.post("/v1/payments", body, scenario)
+            self.assertEqual(expected, result["outcome"])
+        delayed_body = self.payment_body(quote["evidence"]["reference"])
+        delayed_body["correlation"] = "payment-delayed"
+        started = threading.Event()
+        post_result = queue.Queue()
+
+        def delayed_submit():
+            request = Request(self.base + "/v1/payments", data=json.dumps(delayed_body).encode(),
+                              headers={"Content-Type": "application/json", "X-Mock-Scenario": "delay-12s"},
+                              method="POST")
+            started.set()
+            try:
+                with urlopen(request, timeout=15) as response:
+                    post_result.put((response.status, json.loads(response.read())))
+            except HTTPError as error:
+                with error:
+                    post_result.put(error)
+            except Exception as error:
+                post_result.put(error)
+
+        worker = threading.Thread(target=delayed_submit, daemon=True)
+        worker.start()
+        self.assertTrue(started.wait(1))
+        deadline = time.monotonic() + 3
+        while time.monotonic() < deadline:
+            try:
+                status = self.get("/v1/payments/payment-delayed")
+                break
+            except HTTPError:
+                time.sleep(0.05)
+        else:
+            self.fail("Delayed payment was not registered before its response")
+        self.assertEqual("CONFIRMED", status["outcome"])
+        self.assertTrue(worker.is_alive(), "Delayed POST completed before status observed the payment")
+        worker.join(timeout=13)
+        self.assertFalse(worker.is_alive())
+        result = post_result.get(timeout=1)
+        if isinstance(result, Exception):
+            self.fail("Delayed POST failed: " + repr(result))
+        self.assertEqual(200, result[0])
+        self.assertEqual("CONFIRMED", result[1]["outcome"])
+
+    def post(self, path, body, scenario=None):
+        headers = {"Content-Type": "application/json"}
+        if scenario:
+            headers["X-Mock-Scenario"] = scenario
+        request = Request(self.base + path, data=json.dumps(body).encode(), headers=headers, method="POST")
+        with urlopen(request, timeout=3) as response:
+            return json.loads(response.read())
+
+    def get(self, path):
+        with urlopen(self.base + path, timeout=3) as response:
+            return json.loads(response.read())
+
+    @staticmethod
+    def payment_body(evidence_reference, meter="0012345678"):
+        return {
+            "correlation": "payment-1", "providerServiceCode": "electricity", "meterNumber": meter,
+            "principal": "100.00", "quotedEvidenceReference": evidence_reference,
+        }
+
+
+if __name__ == "__main__":
+    unittest.main()
