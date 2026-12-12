@@ -43,9 +43,11 @@ public final class ElectroCoV1Adapter implements BillerAdapter {
             @Value("${electroco.v1.inquiry-timeout:}") String inquiryTimeout,
             ObjectMapper objectMapper) {
         this.baseUri = baseUri;
-        this.paymentTimeout = paymentTimeout;
+        this.paymentTimeout = requirePositiveTimeout(paymentTimeout, "electroco.v1.payment-timeout");
         this.inquiryTimeout = inquiryTimeout.isBlank()
-                ? Optional.empty() : Optional.of(Duration.parse(inquiryTimeout));
+                ? Optional.empty()
+                : Optional.of(requirePositiveTimeout(
+                        Duration.parse(inquiryTimeout), "electroco.v1.inquiry-timeout"));
         this.httpClient = HttpClient.newHttpClient();
         this.objectMapper = objectMapper;
     }
@@ -115,7 +117,7 @@ public final class ElectroCoV1Adapter implements BillerAdapter {
     @Override
     public BillerResult inquireStatus(ProviderCorrelation correlation) {
         try {
-            var response = send("GET", "/v1/payments/" + correlation.value(), null, Optional.empty());
+            var response = send("GET", "/v1/payments/" + correlation.value(), null, Optional.of(paymentTimeout));
             if (response.statusCode() != 200) {
                 return uncertain(correlation, "status-unavailable");
             }
@@ -251,5 +253,12 @@ public final class ElectroCoV1Adapter implements BillerAdapter {
 
     private static BillerResult uncertain(ProviderCorrelation correlation, String reason) {
         return new BillerResult(correlation, ResultKind.UNCERTAIN, Optional.empty(), reason, Optional.empty());
+    }
+
+    private static Duration requirePositiveTimeout(Duration timeout, String property) {
+        if (timeout == null || timeout.isZero() || timeout.isNegative()) {
+            throw new IllegalArgumentException(property + " must be positive");
+        }
+        return timeout;
     }
 }

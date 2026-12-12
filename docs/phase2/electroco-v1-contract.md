@@ -131,7 +131,7 @@ ElectroCo's documented normal payment behavior is immediate confirmation. Other 
 - Inquiry HTTP/network errors map to `UNAVAILABLE`; no payment is initiated by inquiry failure.
 - Submit timeout, connection loss, HTTP 5xx, malformed response or correlation/evidence mismatch map to `UNCERTAIN` when delivery/processing cannot be ruled out. No such result maps to `DEFINITIVELY_FAILED`; the adapter never retries submit.
 - Status transport/protocol errors map to `UNCERTAIN` using the requested correlation. Status lookup never resubmits.
-- Submit request deadline is 10 seconds, matching the general live payment timeout. Inquiry deadline is configurable and unset by default. Connect/read failure before the adapter can prove non-delivery is treated as ambiguous for submit.
+- Submit and status-inquiry request deadlines use `ELECTROCO_V1_PAYMENT_TIMEOUT`, which defaults to 10 seconds and matches the general live-biller timeout. Subscriber inquiry deadline is separately configurable and remains unset by default. Connect/read failure before the adapter can prove non-delivery is treated as ambiguous for submit.
 - `reasonCode` values are protocol tokens, not raw provider messages; subscriber data and raw response bodies are not copied into errors.
 
 ## Deterministic mock scenarios

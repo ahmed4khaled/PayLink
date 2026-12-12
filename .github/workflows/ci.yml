@@ -34,6 +34,15 @@ jobs:
       - name: Verify Java Version
         run: java -version
 
+      - name: Set up Python 3.13
+        uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+
+      - name: Run ElectroCo V1 Mock Tests
+        working-directory: mocks/electroco-v1
+        run: python -m unittest -v test_server.py
+
       - name: Build, Test with PostgreSQL, and Check Style
         run: ./mvnw -B clean verify
 

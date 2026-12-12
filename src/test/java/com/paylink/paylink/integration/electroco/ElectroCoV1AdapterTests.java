@@ -1,6 +1,8 @@
 package com.paylink.paylink.integration.electroco;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
@@ -15,6 +17,7 @@ import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 
 import com.paylink.paylink.integration.api.BillerAdapter.BillInquiry;
@@ -115,6 +118,59 @@ class ElectroCoV1AdapterTests {
         assertEquals(ResultKind.PENDING, result.kind());
         assertEquals(CORRELATION, result.correlation());
         assertEquals("/v1/payments/" + CORRELATION.value(), observedPath.get());
+    }
+
+    @Test
+    void hangingStatusInquiryTimesOutAsUncertainWithoutRedispatch() {
+        var accepted = new CountDownLatch(1);
+        var release = new CountDownLatch(1);
+        var paymentSubmissions = new AtomicInteger();
+        server.removeContext("/");
+        server.createContext("/", exchange -> {
+            if ("GET".equals(exchange.getRequestMethod())) {
+                observedPath.set(exchange.getRequestURI().getPath());
+                accepted.countDown();
+                try {
+                    release.await(3, TimeUnit.SECONDS);
+                } catch (InterruptedException exception) {
+                    Thread.currentThread().interrupt();
+                } finally {
+                    exchange.close();
+                }
+            } else {
+                paymentSubmissions.incrementAndGet();
+                write(exchange, 200, paymentResponse("CONFIRMED", CORRELATION.value(), true));
+            }
+        });
+        var configuredTimeout = Duration.ofMillis(200);
+        adapter = new ElectroCoV1Adapter(serverUri(), configuredTimeout, "", new ObjectMapper());
+        var start = System.nanoTime();
+
+        try {
+            var result = assertTimeoutPreemptively(Duration.ofSeconds(2),
+                    () -> adapter.inquireStatus(CORRELATION));
+            var elapsed = Duration.ofNanos(System.nanoTime() - start);
+
+            assertTrue(accepted.await(1, TimeUnit.SECONDS));
+            assertTrue(elapsed.compareTo(configuredTimeout.plusSeconds(1)) < 0);
+            assertEquals(ResultKind.UNCERTAIN, result.kind());
+            assertEquals(CORRELATION, result.correlation());
+            assertEquals("/v1/payments/" + CORRELATION.value(), observedPath.get());
+            assertEquals(0, paymentSubmissions.get());
+        } catch (InterruptedException exception) {
+            Thread.currentThread().interrupt();
+            throw new AssertionError(exception);
+        } finally {
+            release.countDown();
+        }
+    }
+
+    @Test
+    void rejectsNonPositiveConfiguredTimeouts() {
+        assertThrows(IllegalArgumentException.class,
+                () -> new ElectroCoV1Adapter(serverUri(), Duration.ZERO, "", new ObjectMapper()));
+        assertThrows(IllegalArgumentException.class,
+                () -> new ElectroCoV1Adapter(serverUri(), Duration.ofSeconds(1), "-PT1S", new ObjectMapper()));
     }
 
     @Test
