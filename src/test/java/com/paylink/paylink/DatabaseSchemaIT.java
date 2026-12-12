@@ -36,7 +36,7 @@ import org.testcontainers.postgresql.PostgreSQLContainer;
 @Testcontainers
 class DatabaseSchemaIT {
     private static final String SCHEMA = "schema_test";
-    private static final List<String> VERSIONS = List.of("1", "2", "3", "4", "5", "6");
+    private static final List<String> VERSIONS = List.of("1", "2", "3", "4", "5", "6", "7");
     private static final AtomicInteger PHONE_SUFFIX = new AtomicInteger(1000);
     private static final Set<String> TABLES = Set.of(
             "accounts", "account_credentials", "login_sessions", "account_blocks",
@@ -86,7 +86,7 @@ class DatabaseSchemaIT {
     }
 
     @Test
-    void upgradesFromV4AndV5WithExistingRows() {
+    void upgradesFromV4V5AndV6WithExistingRows() {
         var upgradeSchema = "upgrade_test";
         assertEquals(4, flyway(upgradeSchema, "4").migrate().migrationsExecuted);
         var db = jdbc(upgradeSchema);
@@ -100,15 +100,19 @@ class DatabaseSchemaIT {
         var payment = payment(db, payer, catalog, "upgrade-key");
         var hold = movement(db, payer, "HOLD", payment, null, null, "upgrade-hold");
         movement(db, payer, "CAPTURE", payment, hold, null, "upgrade-capture");
+        db.update("INSERT INTO account_blocks (block_id, account_id, kind, reason_code) "
+                + "VALUES (?, ?, 'MANUAL', 'legacy')", UUID.randomUUID(), payer.accountId());
 
         var latest = flyway(upgradeSchema, "latest");
-        assertEquals(1, latest.migrate().migrationsExecuted);
+        assertEquals(2, latest.migrate().migrationsExecuted);
         latest.validate();
         assertEquals(VERSIONS, appliedVersions(db));
         assertEquals(3, db.queryForObject("SELECT count(*) FROM financial_movements", Integer.class));
         assertEquals(3, db.queryForObject("SELECT count(*) FROM financial_movements WHERE finalized", Integer.class));
         assertEquals("INITIATED", db.queryForObject(
                 "SELECT status FROM payments WHERE payment_id = ?", String.class, payment));
+        assertEquals(1, db.queryForObject("SELECT count(*) FROM account_blocks WHERE created_at IS NOT NULL",
+                Integer.class));
         rejects("23505", () -> movement(db, payer, "RELEASE", payment, hold, null, "upgrade-release"));
     }
 
