@@ -2333,3 +2333,9 @@ On 11 December 2026 Ahmed synchronized Sama's Accounts branch with the current `
 PR #27 owns its additional configuration tests. Its standalone branch still targets the pre-Accounts contract. After #23 merges, synchronize #27 and migrate any remaining legacy identity imports in its two Fraud tests before publishing the refresh.
 
 The synchronized Accounts checkout passed `.\mvnw.cmd clean verify` with exit 0: 206 Surefire and 71 PostgreSQL Failsafe tests, zero failures, errors, skips, or Checkstyle violations. JaCoCo covered 779/856 lines and 187/216 branches. Architecture, registration and Wallet rollback, real admission locking, and the migrated Fraud policy tests ran in that build.
+
+## PR #28 review findings F-28-01 to F-28-03
+
+| Date | Author | Stage | Tool and model | Prompt | Summary of answer | Verdict and why |
+| --- | --- | --- | --- | --- | --- | --- |
+| 2026-12-12 | Ahmed | F-28-01 to F-28-03 | OpenAI Codex | Fix the missing ElectroCo status timeout, run the Python mock tests in required CI, repair the broken contract link, verify, and update PR #28. | Reused the approved live-biller timeout for status recovery, added deterministic timeout and configuration regression coverage, made all six Python mock tests required in `Build and Test`, and linked the implemented ElectroCo V1 contract. | Local Java, PostgreSQL, Python and Compose verification passed; hosted CI remains pending. No payment redispatch, state ownership change, subscriber inquiry policy, or unrelated provider scope was introduced. |
