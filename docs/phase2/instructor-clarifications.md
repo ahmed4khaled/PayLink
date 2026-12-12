@@ -26,4 +26,4 @@ No instructor answers were supplied as of **8 December 2026**. Ahmed's 8 Decembe
 
 FR-4’s agent cash option and FR-5/FR-25 ledger and audit obligations are explicit. D47 settles the transfer design internally. FR-10 and hard case 1 explicitly require duplicate protection and the original result. D21 settles the key scope and conflict handling internally. Section 2.6 explicitly fixes the 40% commission on completion. These source obligations require no clarification.
 
-Team-owned decisions without supplied answers include promotion overlap/date semantics (E11), frontend ownership (E18), evidence of formal role rotation, and the details of any native SQL persistence exception. The phase report should record provenance when each item is settled.
+Ahmed approved the E11 promotion quotation baseline for F-24-01 on 11 December 2026. See the [decision register](team-decisions.md) for the policy and remaining Admin write scope. Other team-owned decisions without supplied answers include frontend ownership (E18), evidence of formal role rotation, and the details of any native SQL persistence exception. The phase report should record provenance when each item is settled.

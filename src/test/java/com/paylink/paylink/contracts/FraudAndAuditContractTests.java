@@ -11,8 +11,8 @@ import java.util.Currency;
 import java.util.Optional;
 import java.util.UUID;
 
-import com.paylink.paylink.accounts.api.AccountPort.AccountId;
-import com.paylink.paylink.accounts.api.AccountPort.AccountRole;
+import com.paylink.paylink.shared.AccountIdentity.AccountId;
+import com.paylink.paylink.shared.AccountIdentity.AccountRole;
 import com.paylink.paylink.accounts.api.AccountPort.AccountSnapshot;
 import com.paylink.paylink.accounts.api.AccountPort.AccountView;
 import com.paylink.paylink.accounts.api.AccountPort.AdmissionBlockStatus;

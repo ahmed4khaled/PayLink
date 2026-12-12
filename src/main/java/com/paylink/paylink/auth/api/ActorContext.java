@@ -2,8 +2,8 @@ package com.paylink.paylink.auth.api;
 
 import java.util.Objects;
 
-import com.paylink.paylink.accounts.api.AccountPort.AccountId;
-import com.paylink.paylink.accounts.api.AccountPort.AccountRole;
+import com.paylink.paylink.shared.AccountIdentity.AccountId;
+import com.paylink.paylink.shared.AccountIdentity.AccountRole;
 import com.paylink.paylink.shared.ContractIds.CorrelationId;
 import com.paylink.paylink.shared.ContractValues;
 

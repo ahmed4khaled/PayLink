@@ -6,7 +6,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
 
-import com.paylink.paylink.accounts.api.AccountPort.AccountId;
+import com.paylink.paylink.shared.AccountIdentity.AccountId;
 import com.paylink.paylink.accounts.api.AccountPort.AccountSnapshot;
 import com.paylink.paylink.shared.ContractIds.PaymentId;
 import com.paylink.paylink.shared.ContractValues;
