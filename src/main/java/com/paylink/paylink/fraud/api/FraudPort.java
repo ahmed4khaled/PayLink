@@ -16,11 +16,7 @@ public interface FraudPort {
     /** Records a distinct attempt after replay resolution and within the caller's admission transaction. */
     AttemptSnapshot recordAttempt(AttemptContext context);
 
-    /**
-     * Fraud obtains the qualifying-attempt count from its own attempts under the payer account lock.
-     * The applicable policy defines qualification and the observation window. Any requested block is
-     * passed to an Accounts-owned command when that command and policy are reviewed.
-     */
+    /** Evaluates the persisted qualifying-attempt count and returns any fixed-expiry block request. */
     FraudDecision evaluate(FraudContext context);
 
     record AttemptContext(AccountId payerId, PaymentId paymentId, Instant attemptedAt) {

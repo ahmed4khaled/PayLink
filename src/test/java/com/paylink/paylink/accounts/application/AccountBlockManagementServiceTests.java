@@ -116,6 +116,41 @@ class AccountBlockManagementServiceTests {
     }
 
     @Test
+    void createsAUniqueFixedTenMinuteVelocityBlockForTheAuthenticatedPayer() {
+        var payer = new AccountEntity(new AccountId(targetId), "+201000000002", "Payer", AccountRole.CUSTOMER,
+                VerificationLevel.BASIC);
+        when(accounts.lockById(targetId)).thenReturn(Optional.of(payer));
+        when(accounts.hasActiveBlock(targetId)).thenReturn(false);
+        var actor = new ActorContext.Authenticated(new AccountId(targetId), AccountRole.CUSTOMER,
+                new CorrelationId(UUID.randomUUID()));
+        var expiry = now.plusSeconds(600);
+        when(blocks.saveAndFlush(any())).thenAnswer(call -> call.getArgument(0));
+
+        var created = service.createVelocityBlock(targetId, now, expiry, UUID.randomUUID(), actor);
+
+        assertEquals(true, created);
+        verify(accounts).lockById(targetId);
+        verify(audit).append(any(AuditPort.AuditFact.class));
+    }
+
+    @Test
+    void activeManualOrVelocityBlockPreventsVelocityRenewal() {
+        var payer = new AccountEntity(new AccountId(targetId), "+201000000002", "Payer", AccountRole.CUSTOMER,
+                VerificationLevel.BASIC);
+        when(accounts.lockById(targetId)).thenReturn(Optional.of(payer));
+        when(accounts.hasActiveBlock(targetId)).thenReturn(true);
+        when(accounts.findById(targetId)).thenReturn(Optional.of(payer));
+        var actor = new ActorContext.Authenticated(new AccountId(targetId), AccountRole.CUSTOMER,
+                new CorrelationId(UUID.randomUUID()));
+
+        var created = service.createVelocityBlock(targetId, now, now.plusSeconds(600), UUID.randomUUID(), actor);
+
+        assertEquals(false, created);
+        verify(blocks, never()).saveAndFlush(any());
+        verify(audit, never()).append(any(AuditPort.AuditFact.class));
+    }
+
+    @Test
     void refusesVelocityBlockLifting() {
         var blockId = UUID.randomUUID();
         var block = new AccountBlockEntity(blockId, targetId, AccountBlockEntity.Kind.VELOCITY, "VELOCITY_LIMIT",

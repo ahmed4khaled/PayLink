@@ -257,6 +257,42 @@ class AccountPersistenceAdapterIT {
     }
 
     @Test
+    void velocityBlockPersistsTheFixedExpiryAndAppearsInAdmissionSnapshot() {
+        var accountId = saveAccount();
+        var actor = new ActorContext.Authenticated(accountId, AccountRole.CUSTOMER,
+                new CorrelationId(UUID.randomUUID()));
+        var start = Instant.now().minusSeconds(1).truncatedTo(java.time.temporal.ChronoUnit.MICROS);
+        var expiry = start.plusSeconds(600);
+
+        assertTrue(blockManagement.createVelocityBlock(accountId.value(), start, expiry, UUID.randomUUID(), actor));
+
+        var persistedExpiry = jdbc.queryForObject("SELECT expires_at FROM account_blocks WHERE account_id = ?",
+                java.time.OffsetDateTime.class, accountId.value()).toInstant();
+        assertEquals(expiry, persistedExpiry);
+        var snapshot = new TransactionTemplate(transactionManager).execute(
+                status -> accounts.lockForAdmission(accountId));
+        assertNotNull(snapshot);
+        assertEquals(AdmissionBlockStatus.BLOCKED, snapshot.blockStatus());
+    }
+
+    @Test
+    void activeManualBlockPreventsVelocityBlockRenewal() {
+        var accountId = saveAccount();
+        var supportId = saveSupport();
+        var now = Instant.now();
+        blockManagement.createManualBlock(new AccountBlockManagementService.CreateManualBlock(accountId.value(),
+                "MANUAL_REVIEW", now.minusSeconds(1), java.util.Optional.empty(), java.util.Optional.empty()),
+                supportActor(supportId));
+        var customer = new ActorContext.Authenticated(accountId, AccountRole.CUSTOMER,
+                new CorrelationId(UUID.randomUUID()));
+
+        assertEquals(false, blockManagement.createVelocityBlock(accountId.value(), now, now.plusSeconds(600),
+                UUID.randomUUID(), customer));
+        assertEquals(1, jdbc.queryForObject("SELECT count(*) FROM account_blocks WHERE account_id = ?",
+                Integer.class, accountId.value()));
+    }
+
+    @Test
     void requiredAuditFailureRollsBackTheBlockWrite() {
         var targetId = saveAccount();
         var supportId = saveSupport();

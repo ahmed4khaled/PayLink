@@ -1,6 +1,7 @@
 package com.paylink.paylink.accounts.application;
 
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
@@ -54,6 +55,39 @@ public class AccountBlockManagementService {
         blocks.saveAndFlush(block);
         appendAudit(support, "ACCOUNT_BLOCK_CREATED", command.reasonCode(), block.id(), now);
         return view(block);
+    }
+
+    /** Creates the fixed Accounts-owned response to Fraud's threshold evidence inside Payment's transaction. */
+    @Transactional
+    public boolean createVelocityBlock(UUID accountId, Instant startsAt, Instant expiresAt,
+            UUID paymentReference, ActorContext actor) {
+        ContractValues.id(accountId);
+        ContractValues.id(paymentReference);
+        Objects.requireNonNull(startsAt);
+        Objects.requireNonNull(expiresAt);
+        if (!expiresAt.equals(startsAt.plus(Duration.ofMinutes(10)))) {
+            throw new IllegalArgumentException("Velocity blocks must expire exactly ten minutes after the attempt");
+        }
+        if (!(Objects.requireNonNull(actor) instanceof Authenticated authenticated)
+                || !authenticated.accountId().value().equals(accountId)) {
+            throw new SecurityException("Velocity block actor must be the authenticated payer");
+        }
+        var persisted = accounts.lockById(accountId)
+                .orElseThrow(() -> new NoSuchElementException("Account not found: " + accountId));
+        if (persisted.role() != authenticated.role()) {
+            throw new SecurityException("Authenticated payer role does not match the persisted account");
+        }
+        if (accounts.hasActiveBlock(accountId)) {
+            return false;
+        }
+        var start = micros(startsAt);
+        var expiry = micros(expiresAt);
+        var block = new AccountBlockEntity(UUID.randomUUID(), accountId, AccountBlockEntity.Kind.VELOCITY,
+                "VELOCITY_LIMIT_EXCEEDED", start, expiry, accountId, paymentReference.toString());
+        blocks.saveAndFlush(block);
+        appendAudit(authenticated, "ACCOUNT_VELOCITY_BLOCK_CREATED", "VELOCITY_LIMIT_EXCEEDED",
+                block.id(), micros(clock.instant()));
+        return true;
     }
 
     @Transactional(readOnly = true)

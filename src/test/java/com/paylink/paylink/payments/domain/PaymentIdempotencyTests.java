@@ -5,10 +5,13 @@ import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockingDetails;
+import static org.mockito.Mockito.eq;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import java.math.BigDecimal;
@@ -21,8 +24,15 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.CyclicBarrier;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import com.paylink.paylink.accounts.api.AccountPort;
+import com.paylink.paylink.accounts.application.AccountBlockManagementService;
 import com.paylink.paylink.shared.AccountIdentity.AccountId;
 import com.paylink.paylink.shared.AccountIdentity.AccountRole;
 import com.paylink.paylink.accounts.api.AccountPort.AccountSnapshot;
@@ -168,6 +178,100 @@ class PaymentIdempotencyTests {
     }
 
     @Test
+    void blockedAccountRejectsAdmissionWithoutRecordingVelocityAttemptAndReplayIsIdempotent() {
+        var fixture = new Fixture();
+        when(fixture.accounts.lockForAdmission(fixture.payer.accountId())).thenReturn(new AccountSnapshot(
+                new AccountView(fixture.payer.accountId(), fixture.payer.role(), VerificationLevel.BASIC,
+                        Optional.of(fixture.payerWallet)),
+                AdmissionBlockStatus.BLOCKED));
+
+        var first = fixture.pay();
+        var replay = fixture.pay();
+
+        assertAll("D27 blocked admission and payer-scoped idempotent replay",
+                () -> assertEquals(PaymentState.REJECTED, first.state()),
+                () -> assertEquals(Optional.of("ACCOUNT_BLOCKED"), first.resultCode()),
+                () -> assertEquals(first, replay),
+                () -> assertEquals(new Effects(1, 0, 0, 0, 0, 0, 0, 0, 0), fixture.effects()),
+                () -> assertEquals(egp("1000.00"), fixture.available()));
+    }
+
+    @Test
+    void velocityRejectionCreatesAnAccountsOwnedBlockUsingTheAttemptWindow() {
+        var fixture = new Fixture();
+        var expiry = Fixture.NOW.plusSeconds(600);
+        when(fixture.fraud.evaluate(any())).thenReturn(new Rejected("VELOCITY_LIMIT_EXCEEDED",
+                Optional.of(expiry)));
+
+        var result = fixture.pay();
+
+        assertEquals(Optional.of("VELOCITY_LIMIT_EXCEEDED"), result.resultCode());
+        verify(fixture.accountBlocks).createVelocityBlock(eq(fixture.payer.accountId().value()),
+                eq(Fixture.NOW), eq(expiry), any(UUID.class), eq(fixture.payer));
+        assertEquals(1, fixture.effects().attempts());
+        assertEquals(0, fixture.effects().holds());
+        assertEquals(0, fixture.effects().submissions());
+    }
+
+    @Test
+    void concurrentSamePayerAndKeyRequestsShareOnePaymentAfterTheAdmissionLock() throws Exception {
+        var fixture = new Fixture();
+        var simultaneousInitialReads = new CyclicBarrier(2);
+        var firstPaymentFinished = new CountDownLatch(1);
+        var initialFinds = new AtomicInteger();
+        fixture.application = fixture.application(new Payments() {
+            @Override
+            public Optional<SavedPayment> find(AccountId payerId, String idempotencyKey) {
+                if (initialFinds.getAndIncrement() < 2) {
+                    try {
+                        simultaneousInitialReads.await(8, TimeUnit.SECONDS);
+                    } catch (Exception failure) {
+                        throw new IllegalStateException(failure);
+                    }
+                    return Optional.empty();
+                }
+                return fixture.payments.values().stream()
+                        .filter(payment -> payment.identity().quote().owner().equals(payerId))
+                        .filter(payment -> payment.identity().idempotencyKey().equals(idempotencyKey))
+                        .findFirst();
+            }
+
+            @Override
+            public void save(SavedPayment payment) {
+                fixture.payments.put(payment.identity().id(), payment);
+                if (payment.view().state() == PaymentState.COMPLETED) {
+                    firstPaymentFinished.countDown();
+                }
+            }
+        });
+        var accountLocks = new AtomicInteger();
+        when(fixture.accounts.lockForAdmission(fixture.payer.accountId())).thenAnswer(call -> {
+            if (accountLocks.incrementAndGet() > 1) {
+                assertTrue(firstPaymentFinished.await(8, TimeUnit.SECONDS), "second admission waits for first commit");
+            }
+            return new AccountSnapshot(new AccountView(fixture.payer.accountId(), fixture.payer.role(),
+                    VerificationLevel.BASIC, Optional.of(fixture.payerWallet)), AdmissionBlockStatus.CLEAR);
+        });
+        var executor = Executors.newFixedThreadPool(2);
+
+        try {
+            var firstRequest = executor.submit(fixture::pay);
+            var secondRequest = executor.submit(fixture::pay);
+            var first = firstRequest.get(12, TimeUnit.SECONDS);
+            var second = secondRequest.get(12, TimeUnit.SECONDS);
+
+            assertAll("D21 concurrent payer/key admission",
+                    () -> assertEquals(first, second),
+                    () -> assertEquals(PaymentState.COMPLETED, first.state()),
+                    () -> assertEquals(ONE_PAYMENT, fixture.effects()),
+                    () -> assertEquals(egp("647.50"), fixture.available()));
+        } finally {
+            executor.shutdownNow();
+            assertTrue(executor.awaitTermination(8, TimeUnit.SECONDS));
+        }
+    }
+
+    @Test
     void changedCorrelationIdDoesNotAffectReplayIdentity() {
         var fixture = new Fixture();
         var first = fixture.pay();
@@ -191,18 +295,19 @@ class PaymentIdempotencyTests {
     private static final class Fixture {
         private static final Instant NOW = Instant.parse("2026-12-06T12:00:00Z");
         private final AccountPort accounts = mock(AccountPort.class);
+        private final AccountBlockManagementService accountBlocks = mock(AccountBlockManagementService.class);
         private final FraudPort fraud = mock(FraudPort.class);
         private final WalletPort wallet = mock(WalletPort.class);
         private final BillerAdapter biller = mock(BillerAdapter.class);
         private final Clock clock = mock(Clock.class);
-        private final Map<PaymentId, SavedPayment> payments = new HashMap<>();
+        private final Map<PaymentId, SavedPayment> payments = new ConcurrentHashMap<>();
         private final Map<QuoteId, AcceptedQuote> quotes = new HashMap<>();
         private final Map<WalletId, Money> balances = new HashMap<>();
         private final List<AuditFact> audits = new ArrayList<>();
         private final WalletId payerWallet = new WalletId(UUID.randomUUID());
         private final Authenticated payer;
         private final PayCommand command;
-        private final PaymentUseCases application;
+        private PaymentUseCases application;
         private int quoteReads;
 
         Fixture() {
@@ -223,13 +328,17 @@ class PaymentIdempotencyTests {
                         Optional.of(new ProviderEvidence("confirmation:" + request.correlation().value())), "PAID",
                         Optional.of("receipt:" + request.correlation().value()));
             });
-            application = new PaymentApplication(
+            application = application(new RecordingPayments(payments));
+        }
+
+        private PaymentUseCases application(Payments paymentStore) {
+            return new PaymentApplication(
                     id -> {
                         quoteReads++;
                         return Optional.ofNullable(quotes.get(id));
                     },
-                    new RecordingPayments(payments),
-                    accounts, fraud, wallet, biller, fact -> {
+                    paymentStore,
+                    accounts, accountBlocks, fraud, wallet, biller, fact -> {
                         audits.add(fact);
                         return new AuditId(fact.factId());
                     }, clock,

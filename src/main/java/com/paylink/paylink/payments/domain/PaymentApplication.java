@@ -9,6 +9,8 @@ import java.util.Optional;
 import java.util.UUID;
 
 import com.paylink.paylink.accounts.api.AccountPort;
+import com.paylink.paylink.accounts.api.AccountPort.AdmissionBlockStatus;
+import com.paylink.paylink.accounts.application.AccountBlockManagementService;
 import com.paylink.paylink.shared.AccountIdentity.AccountId;
 import com.paylink.paylink.shared.AccountIdentity.AccountRole;
 import com.paylink.paylink.audit.api.AuditPort;
@@ -42,6 +44,7 @@ final class PaymentApplication implements PaymentUseCases {
     private final AcceptedQuotes quotes;
     private final Payments payments;
     private final AccountPort accounts;
+    private final AccountBlockManagementService accountBlocks;
     private final FraudPort fraud;
     private final WalletPort wallet;
     private final BillerAdapter biller;
@@ -50,12 +53,14 @@ final class PaymentApplication implements PaymentUseCases {
     private final LimitSnapshot limits;
     private final Money dailyExposure;
 
-    PaymentApplication(AcceptedQuotes quotes, Payments payments, AccountPort accounts, FraudPort fraud,
+    PaymentApplication(AcceptedQuotes quotes, Payments payments, AccountPort accounts,
+            AccountBlockManagementService accountBlocks, FraudPort fraud,
             WalletPort wallet, BillerAdapter biller, AuditPort audit, Clock clock,
             LimitSnapshot limits, Money dailyExposure) {
         this.quotes = quotes;
         this.payments = payments;
         this.accounts = accounts;
+        this.accountBlocks = accountBlocks;
         this.fraud = fraud;
         this.wallet = wallet;
         this.biller = biller;
@@ -76,18 +81,25 @@ final class PaymentApplication implements PaymentUseCases {
         }
 
         var quote = quotes.find(command.quoteId()).orElseThrow(() -> new PaymentFailure(Error.NOT_FOUND));
-        var now = clock.instant();
         if (!quote.owner().equals(payer.accountId())) {
             throw new PaymentFailure(Error.FORBIDDEN);
-        }
-        if (!now.isBefore(quote.offer().expiresAt())) {
-            throw new PaymentFailure(Error.QUOTE_EXPIRED);
         }
         if (!quote.billerCode().equals(biller.code())) {
             throw new IllegalStateException("Biller adapter does not match the accepted quote");
         }
 
         var account = accounts.lockForAdmission(payer.accountId());
+        var lockedReplay = resolveReplay(payer.accountId(), command);
+        if (lockedReplay.isPresent()) {
+            return lockedReplay.get();
+        }
+        if (account.blockStatus() == AdmissionBlockStatus.BLOCKED) {
+            return rejectBlocked(quote, command.idempotencyKey());
+        }
+        var now = clock.instant();
+        if (!now.isBefore(quote.offer().expiresAt())) {
+            throw new PaymentFailure(Error.QUOTE_EXPIRED);
+        }
         var walletId = account.account().personalWalletId()
                 .orElseThrow(() -> new PaymentFailure(Error.PAYER_WALLET_MISSING));
         var paymentId = new PaymentId(UUID.randomUUID());
@@ -100,6 +112,8 @@ final class PaymentApplication implements PaymentUseCases {
         var decision = fraud.evaluate(new FraudContext(account, attempt, offer.principal(), offer.fee(),
                 dailyExposure, limits, LocalDate.ofInstant(now, BUSINESS_ZONE)));
         if (decision instanceof FraudPort.Rejected rejected) {
+            rejected.requestedBlockUntil().ifPresent(expiresAt -> accountBlocks.createVelocityBlock(
+                    payer.accountId().value(), attempt.attemptedAt(), expiresAt, paymentId.value(), payer));
             return reject(identity, status, rejected.reasonCode());
         }
         var hold = wallet.hold(new HoldCommand(payer.accountId(), walletId, paymentId, quote.billerCode(),
@@ -142,6 +156,11 @@ final class PaymentApplication implements PaymentUseCases {
     private PaymentView reject(PaymentIdentity identity, PaymentStatus current, String reason) {
         return save(identity, states.transition(current, PaymentStatus.REJECTED), Optional.of(reason),
                 Optional.empty());
+    }
+
+    private PaymentView rejectBlocked(AcceptedQuote quote, String idempotencyKey) {
+        var identity = new PaymentIdentity(new PaymentId(UUID.randomUUID()), idempotencyKey, quote);
+        return reject(identity, states.initialStatus(), "ACCOUNT_BLOCKED");
     }
 
     private PaymentView save(PaymentIdentity identity, PaymentStatus status, Optional<String> reason,

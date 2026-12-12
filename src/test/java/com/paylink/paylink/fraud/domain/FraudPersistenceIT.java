@@ -6,17 +6,40 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.fail;
 
 import java.sql.SQLException;
+import java.math.BigDecimal;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
+import java.time.ZoneId;
 import java.util.List;
+import java.util.Currency;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.EntityManagerFactory;
+import com.paylink.paylink.accounts.api.AccountPort.AccountSnapshot;
+import com.paylink.paylink.accounts.api.AccountPort;
+import com.paylink.paylink.accounts.api.AccountPort.AccountView;
+import com.paylink.paylink.accounts.api.AccountPort.AdmissionBlockStatus;
+import com.paylink.paylink.accounts.api.AccountPort.VerificationLevel;
+import com.paylink.paylink.fraud.api.FraudPort;
+import com.paylink.paylink.fraud.api.FraudPort.AttemptContext;
+import com.paylink.paylink.fraud.api.FraudPort.FraudContext;
+import com.paylink.paylink.fraud.api.FraudPort.LimitSnapshot;
+import com.paylink.paylink.accounts.application.AccountBlockManagementService;
+import com.paylink.paylink.auth.api.ActorContext.Authenticated;
+import com.paylink.paylink.shared.ContractIds.CorrelationId;
+import com.paylink.paylink.shared.AccountIdentity.AccountId;
+import com.paylink.paylink.shared.AccountIdentity.AccountRole;
+import com.paylink.paylink.shared.ContractIds.PaymentId;
+import com.paylink.paylink.shared.ContractIds.WalletId;
+import com.paylink.paylink.shared.Money;
 import org.hibernate.SessionFactory;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -45,6 +68,15 @@ class FraudPersistenceIT {
 
     @Autowired
     private PaymentAttemptRepository attempts;
+
+    @Autowired
+    private FraudPort fraud;
+
+    @Autowired
+    private AccountPort accounts;
+
+    @Autowired
+    private AccountBlockManagementService accountBlocks;
 
     @Autowired
     private JdbcTemplate jdbc;
@@ -115,6 +147,106 @@ class FraudPersistenceIT {
         insertOffsets(payer, -59, -48, -36, -24, -12, 0);
 
         assertEquals(6L, attempts.countInWindow(payer.accountId(), SIXTY_SECOND_START, CURRENT));
+    }
+
+    @Test
+    void fraudPortCountsThroughTheSixthDistinctAttemptAndRequestsTheFixedBlock() {
+        var payer = payer();
+        var accountId = new AccountId(payer.accountId());
+        var snapshot = new AccountSnapshot(new AccountView(accountId, AccountRole.CUSTOMER,
+                VerificationLevel.BASIC, java.util.Optional.of(new WalletId(payer.walletId()))),
+                AdmissionBlockStatus.CLEAR);
+        var limits = new LimitSnapshot(money("5.00"), money("10000.00"), money("5000.00"));
+        transactions.executeWithoutResult(status -> {
+            for (int index = 1; index <= 6; index++) {
+                var paymentId = new PaymentId(payment(payer));
+                var attempt = fraud.recordAttempt(new AttemptContext(accountId, paymentId, CURRENT));
+                var decision = fraud.evaluate(new FraudContext(snapshot, attempt, money("10.00"), money("2.50"),
+                        money("0.00"), limits, LocalDate.of(2026, 12, 9)));
+                if (index < 6) {
+                    assertTrue(decision instanceof FraudPort.Approved);
+                } else {
+                    var rejected = (FraudPort.Rejected) decision;
+                    assertEquals("VELOCITY_LIMIT_EXCEEDED", rejected.reasonCode());
+                    assertEquals(java.util.Optional.of(CURRENT.plusSeconds(600)), rejected.requestedBlockUntil());
+                }
+            }
+        });
+        assertEquals(6L, attempts.countInWindow(payer.accountId(), SIXTY_SECOND_START, CURRENT));
+    }
+
+    @Test
+    void concurrentSixthAttemptsSerializeAndCreateExactlyOneActiveVelocityBlock() throws Exception {
+        var payer = payer();
+        var accountId = new AccountId(payer.accountId());
+        var seededAt = PaymentAttemptEntity.databaseTime(Instant.now().minusSeconds(1));
+        transactions.executeWithoutResult(status -> {
+            for (int index = 0; index < 5; index++) {
+                attempts.insert(attempt(payer, seededAt));
+            }
+        });
+        var actor = new Authenticated(accountId, AccountRole.CUSTOMER, new CorrelationId(UUID.randomUUID()));
+        var ready = new CountDownLatch(2);
+        var start = new CountDownLatch(1);
+        var executor = Executors.newFixedThreadPool(2);
+        try {
+            var first = executor.submit(() -> concurrentAttempt(payer, actor, ready, start));
+            var second = executor.submit(() -> concurrentAttempt(payer, actor, ready, start));
+            assertTrue(ready.await(8, TimeUnit.SECONDS));
+            start.countDown();
+            var firstResult = first.get(20, TimeUnit.SECONDS);
+            var secondResult = second.get(20, TimeUnit.SECONDS);
+            assertEquals(1, List.of(firstResult, secondResult).stream()
+                    .filter("VELOCITY_LIMIT_EXCEEDED"::equals).count());
+            assertEquals(1, List.of(firstResult, secondResult).stream()
+                    .filter("ACCOUNT_BLOCKED"::equals).count());
+        } finally {
+            start.countDown();
+            executor.shutdownNow();
+            assertTrue(executor.awaitTermination(8, TimeUnit.SECONDS));
+        }
+        assertEquals(6L, jdbc.queryForObject("SELECT count(*) FROM payment_attempts WHERE payer_account_id = ?",
+                Long.class, payer.accountId()));
+        assertEquals(1, jdbc.queryForObject("SELECT count(*) FROM account_blocks "
+                + "WHERE account_id = ? AND kind = 'VELOCITY' AND lifted_at IS NULL", Integer.class,
+                payer.accountId()));
+        var finalSnapshot = transactions.execute(status -> accounts.lockForAdmission(accountId));
+        assertEquals(AdmissionBlockStatus.BLOCKED, finalSnapshot.blockStatus());
+    }
+
+    @Test
+    void failedVelocityAuditRollsBackThePaymentAttemptAndBlock() {
+        var payer = payer();
+        jdbc.execute("""
+                CREATE FUNCTION reject_velocity_audit() RETURNS trigger LANGUAGE plpgsql AS $$
+                BEGIN
+                    IF NEW.action = 'ACCOUNT_VELOCITY_BLOCK_CREATED' THEN
+                        RAISE EXCEPTION 'velocity audit unavailable';
+                    END IF;
+                    RETURN NEW;
+                END;
+                $$
+                """);
+        jdbc.execute("CREATE TRIGGER reject_velocity_audit BEFORE INSERT ON audit_log_entries "
+                + "FOR EACH ROW EXECUTE FUNCTION reject_velocity_audit()");
+        var actor = new Authenticated(new AccountId(payer.accountId()), AccountRole.CUSTOMER,
+                new CorrelationId(UUID.randomUUID()));
+        try {
+            assertThrows(RuntimeException.class, () -> transactions.executeWithoutResult(status -> {
+                accounts.lockForAdmission(actor.accountId());
+                var paymentId = new PaymentId(payment(payer));
+                var at = PaymentAttemptEntity.databaseTime(Instant.now());
+                fraud.recordAttempt(new AttemptContext(actor.accountId(), paymentId, at));
+                accountBlocks.createVelocityBlock(payer.accountId(), at, at.plusSeconds(600), paymentId.value(), actor);
+            }));
+            assertEquals(0, jdbc.queryForObject("SELECT count(*) FROM payment_attempts WHERE payer_account_id = ?",
+                    Integer.class, payer.accountId()));
+            assertEquals(0, jdbc.queryForObject("SELECT count(*) FROM account_blocks WHERE account_id = ?",
+                    Integer.class, payer.accountId()));
+        } finally {
+            jdbc.execute("DROP TRIGGER reject_velocity_audit ON audit_log_entries");
+            jdbc.execute("DROP FUNCTION reject_velocity_audit()");
+        }
     }
 
     @Test
@@ -315,6 +447,33 @@ class FraudPersistenceIT {
         insert(attempt(payer, attemptedAt));
     }
 
+    private String concurrentAttempt(Payer payer, Authenticated actor, CountDownLatch ready, CountDownLatch start)
+            throws InterruptedException {
+        ready.countDown();
+        if (!start.await(8, TimeUnit.SECONDS)) {
+            throw new IllegalStateException("Concurrent attempt start timed out");
+        }
+        return transactions.execute(status -> {
+            var accountId = actor.accountId();
+            var admission = accounts.lockForAdmission(accountId);
+            if (admission.blockStatus() == AdmissionBlockStatus.BLOCKED) {
+                return "ACCOUNT_BLOCKED";
+            }
+            var at = PaymentAttemptEntity.databaseTime(Instant.now());
+            var paymentId = new PaymentId(payment(payer));
+            var attempt = fraud.recordAttempt(new AttemptContext(accountId, paymentId, at));
+            var decision = fraud.evaluate(new FraudContext(admission, attempt, money("10.00"), money("2.50"),
+                    money("0.00"), new LimitSnapshot(money("5.00"), money("10000.00"), money("5000.00")),
+                    LocalDate.ofInstant(at, ZoneId.of("Africa/Cairo"))));
+            if (decision instanceof FraudPort.Rejected rejected) {
+                rejected.requestedBlockUntil().ifPresent(expiresAt -> accountBlocks.createVelocityBlock(
+                        accountId.value(), attempt.attemptedAt(), expiresAt, paymentId.value(), actor));
+                return rejected.reasonCode();
+            }
+            return "APPROVED";
+        });
+    }
+
     private PaymentAttemptEntity attempt(Payer payer, Instant attemptedAt) {
         return new PaymentAttemptEntity(UUID.randomUUID(), payment(payer), payer.accountId(), attemptedAt);
     }
@@ -329,6 +488,10 @@ class FraudPersistenceIT {
     private void flushAndClear() {
         entities.flush();
         entities.clear();
+    }
+
+    private static Money money(String amount) {
+        return new Money(new BigDecimal(amount), Currency.getInstance("EGP"));
     }
 
     private Payer payer() {
