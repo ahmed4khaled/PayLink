@@ -1,0 +1,11 @@
+# Accounts, Fraud, and Payment velocity integration
+
+This dependent feature connects the Ahmed-approved D26/E10/D48 implementation across owner modules. Payment resolves payer/key replay, locks the payer through `AccountPort`, rechecks replay under that lock, and checks the authoritative active-block snapshot before recording an eligible attempt. Fraud's production `FraudService` records the attempt, counts its persisted payer attempts in the configured rolling window, and returns the requested block expiry on the sixth qualifying attempt.
+
+Payment passes that expiry to Accounts through the internal `AccountVelocityBlockPort`. The port is not a REST command. Accounts validates the authenticated payer against the persisted account role, persists a `VELOCITY` block and its audit fact in the caller-owned admission transaction, and returns without changing an existing active block. Fraud remains the sole attempt recorder and policy evaluator. The default window is 60 seconds, maximum is five attempts, and default block duration is ten minutes; all values come from production Fraud configuration.
+
+An active block rejects a new admission before payment creation or attempt recording. The existing Payment implementation resolves admitted outcomes through its existing path. Manual and velocity blocks use independent kinds; manual lifting cannot lift a velocity block. No schema migration is needed: V5 `payment_attempts` and V7 `account_blocks` already persist the required facts.
+
+Unit regressions cover active-block short-circuiting, concurrent replay recheck, requested-expiry routing, Accounts validation, non-renewal, and audit behavior. PostgreSQL integration coverage adds atomic audit rollback, fixed stored expiry, concurrent block requests, coexistence with manual blocks, and the production Fraud sixth-attempt rule. Full local Testcontainers execution requires Docker Engine; the current execution environment has no Docker Engine named pipe.
+
+The exact rolling-window interpretation and related D26/E10/D48/AQ-10/AQ-14 grading decisions are in [team-decisions.md](team-decisions.md). The corresponding instructor questions remain pending in [instructor-clarifications.md](instructor-clarifications.md); this branch records Ahmed's implementation baseline and does not claim instructor approval.

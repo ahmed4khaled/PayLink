@@ -18,12 +18,14 @@ import com.paylink.paylink.accounts.infrastructure.AccountBlockEntity;
 import com.paylink.paylink.accounts.infrastructure.AccountBlockRepository;
 import com.paylink.paylink.accounts.infrastructure.AccountEntity;
 import com.paylink.paylink.accounts.infrastructure.AccountRepository;
+import com.paylink.paylink.accounts.api.AccountVelocityBlockPort.VelocityBlockCommand;
 import com.paylink.paylink.accounts.api.AccountPort.VerificationLevel;
 import com.paylink.paylink.audit.api.AuditPort;
 import com.paylink.paylink.auth.api.ActorContext;
 import com.paylink.paylink.shared.AccountIdentity.AccountId;
 import com.paylink.paylink.shared.AccountIdentity.AccountRole;
 import com.paylink.paylink.shared.ContractIds.CorrelationId;
+import com.paylink.paylink.shared.ContractIds.PaymentId;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
@@ -159,6 +161,47 @@ class AccountBlockManagementServiceTests {
 
         assertThrows(IllegalStateException.class,
                 () -> service.liftManualBlock(targetId, blockId, "REVIEW_CLEARED", support));
+        verify(audit, never()).append(any(AuditPort.AuditFact.class));
+    }
+
+    @Test
+    void createsAnAccountsOwnedVelocityBlockWithTheFraudExpiryAndAudit() {
+        var payer = new ActorContext.Authenticated(new AccountId(targetId), AccountRole.CUSTOMER,
+                new CorrelationId(UUID.randomUUID()));
+        var account = new AccountEntity(new AccountId(targetId), "+201000000002", "Target", AccountRole.CUSTOMER,
+                VerificationLevel.BASIC);
+        when(accounts.lockById(targetId)).thenReturn(Optional.of(account));
+        when(blocks.saveAndFlush(any())).thenAnswer(invocation -> invocation.getArgument(0));
+        var command = new VelocityBlockCommand(new AccountId(targetId), new PaymentId(UUID.randomUUID()), now,
+                now.plusSeconds(600), payer);
+
+        assertEquals(true, service.createVelocityBlock(command));
+
+        var block = org.mockito.ArgumentCaptor.forClass(AccountBlockEntity.class);
+        verify(blocks).saveAndFlush(block.capture());
+        assertEquals(AccountBlockEntity.Kind.VELOCITY, block.getValue().kind());
+        assertEquals("VELOCITY_LIMIT_EXCEEDED", block.getValue().reasonCode());
+        assertEquals(now.truncatedTo(java.time.temporal.ChronoUnit.MICROS), block.getValue().startsAt());
+        assertEquals(now.plusSeconds(600).truncatedTo(java.time.temporal.ChronoUnit.MICROS),
+                block.getValue().expiresAt());
+        verify(audit).append(org.mockito.ArgumentMatchers.argThat(fact ->
+                fact.action().equals("ACCOUNT_VELOCITY_BLOCK_CREATED")));
+    }
+
+    @Test
+    void doesNotRenewAnExistingActiveBlock() {
+        var payer = new ActorContext.Authenticated(new AccountId(targetId), AccountRole.CUSTOMER,
+                new CorrelationId(UUID.randomUUID()));
+        var account = new AccountEntity(new AccountId(targetId), "+201000000002", "Target", AccountRole.CUSTOMER,
+                VerificationLevel.BASIC);
+        when(accounts.lockById(targetId)).thenReturn(Optional.of(account));
+        when(accounts.hasActiveBlock(targetId)).thenReturn(true);
+        var command = new VelocityBlockCommand(new AccountId(targetId), new PaymentId(UUID.randomUUID()), now,
+                now.plusSeconds(600), payer);
+
+        assertEquals(false, service.createVelocityBlock(command));
+
+        verify(blocks, never()).saveAndFlush(any());
         verify(audit, never()).append(any(AuditPort.AuditFact.class));
     }
 }
