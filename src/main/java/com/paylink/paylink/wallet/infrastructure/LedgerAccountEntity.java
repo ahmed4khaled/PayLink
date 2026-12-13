@@ -47,7 +47,13 @@ public class LedgerAccountEntity {
         this.systemCode = systemCode;
     }
 
+    public UUID id() { return id; }
+
+    public UUID walletId() { return walletId; }
+
     public Kind kind() { return kind; }
+
+    public String systemCode() { return systemCode; }
 
     public enum Kind { AVAILABLE, HELD, CARD_CLEARING, BILLER_PAYABLE, FEE_INCOME }
 }

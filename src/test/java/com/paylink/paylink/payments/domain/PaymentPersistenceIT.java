@@ -109,7 +109,7 @@ class PaymentPersistenceIT {
         for (var type : List.of(PaymentQuoteEntity.class, PaymentEntity.class, PaymentStatusHistoryEntity.class)) {
             assertEquals(type, entityManagerFactory.getMetamodel().entity(type).getJavaType());
         }
-        assertEquals(List.of("1", "2", "3", "4", "5", "6", "7"), jdbc.queryForList(
+        assertEquals(List.of("1", "2", "3", "4", "5", "6", "7", "8"), jdbc.queryForList(
                 "SELECT version FROM flyway_schema_history WHERE success ORDER BY installed_rank", String.class));
     }
 

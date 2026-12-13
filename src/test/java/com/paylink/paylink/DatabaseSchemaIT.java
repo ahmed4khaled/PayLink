@@ -36,7 +36,7 @@ import org.testcontainers.postgresql.PostgreSQLContainer;
 @Testcontainers
 class DatabaseSchemaIT {
     private static final String SCHEMA = "schema_test";
-    private static final List<String> VERSIONS = List.of("1", "2", "3", "4", "5", "6", "7");
+    private static final List<String> VERSIONS = List.of("1", "2", "3", "4", "5", "6", "7", "8");
     private static final AtomicInteger PHONE_SUFFIX = new AtomicInteger(1000);
     private static final Set<String> TABLES = Set.of(
             "accounts", "account_credentials", "login_sessions", "account_blocks",
@@ -100,17 +100,19 @@ class DatabaseSchemaIT {
         var payment = payment(db, payer, catalog, "upgrade-key");
         var hold = movement(db, payer, "HOLD", payment, null, null, "upgrade-hold");
         movement(db, payer, "CAPTURE", payment, hold, null, "upgrade-capture");
-        db.update("INSERT INTO account_blocks (block_id, account_id, kind, reason_code) "
-                + "VALUES (?, ?, 'MANUAL', 'legacy')", UUID.randomUUID(), payer.accountId());
+        var legacyBlock = UUID.randomUUID();
+        db.update("INSERT INTO account_blocks (block_id, account_id, kind, reason_code) VALUES (?, ?, 'MANUAL', 'legacy')",
+                legacyBlock, payer.accountId());
 
         var latest = flyway(upgradeSchema, "latest");
-        assertEquals(2, latest.migrate().migrationsExecuted);
+        assertEquals(3, latest.migrate().migrationsExecuted);
         latest.validate();
         assertEquals(VERSIONS, appliedVersions(db));
         assertEquals(3, db.queryForObject("SELECT count(*) FROM financial_movements", Integer.class));
         assertEquals(3, db.queryForObject("SELECT count(*) FROM financial_movements WHERE finalized", Integer.class));
         assertEquals("INITIATED", db.queryForObject(
                 "SELECT status FROM payments WHERE payment_id = ?", String.class, payment));
+        assertEquals(1, db.queryForObject("SELECT count(*) FROM account_blocks", Integer.class));
         assertEquals(1, db.queryForObject("SELECT count(*) FROM account_blocks WHERE created_at IS NOT NULL",
                 Integer.class));
         rejects("23505", () -> movement(db, payer, "RELEASE", payment, hold, null, "upgrade-release"));
@@ -394,10 +396,17 @@ class DatabaseSchemaIT {
             connection.setAutoCommit(false);
             var tx = transactionJdbc(connection);
             assertEquals(2, tx.update("""
-                    INSERT INTO financial_movements (movement_id, operation_key, wallet_id, kind, payment_id)
-                    VALUES (?, ?, ?, 'HOLD', ?), (?, ?, ?, 'HOLD', ?)
-                    """, first, first.toString(), fixture.payer().walletId(), fixture.payment(),
-                    second, second.toString(), fixture.payer().walletId(), otherPayment));
+                    INSERT INTO financial_movements (movement_id, operation_key, wallet_id, kind, payment_id,
+                        biller_code, principal_amount, fee_amount)
+                    SELECT ?, ?, ?, 'HOLD', ?, quote.biller_code, quote.principal, quote.fee
+                    FROM payments payment JOIN payment_quotes quote ON quote.quote_id = payment.quote_id
+                    WHERE payment.payment_id = ?
+                    UNION ALL
+                    SELECT ?, ?, ?, 'HOLD', ?, quote.biller_code, quote.principal, quote.fee
+                    FROM payments payment JOIN payment_quotes quote ON quote.quote_id = payment.quote_id
+                    WHERE payment.payment_id = ?
+                    """, first, first.toString(), fixture.payer().walletId(), fixture.payment(), fixture.payment(),
+                    second, second.toString(), fixture.payer().walletId(), otherPayment, otherPayment));
             assertEquals(2, tx.queryForObject("""
                     SELECT count(*) FROM financial_movements WHERE movement_id IN (?, ?) AND NOT finalized
                     """, Integer.class, first, second));
@@ -756,10 +765,29 @@ class DatabaseSchemaIT {
 
     private static void insertMovement(JdbcTemplate db, UUID id, Payer payer, String kind, UUID payment, UUID hold,
             UUID funding, String key) {
+        var hasHoldMaterial = Boolean.TRUE.equals(db.queryForObject("""
+                SELECT EXISTS (SELECT 1 FROM information_schema.columns
+                    WHERE table_schema = current_schema() AND table_name = 'financial_movements'
+                        AND column_name = 'biller_code')
+                """, Boolean.class));
+        if (!hasHoldMaterial) {
+            db.update("""
+                    INSERT INTO financial_movements (movement_id, wallet_id, kind, payment_id, hold_movement_id,
+                        top_up_id, operation_key) VALUES (?, ?, ?, ?, ?, ?, ?)
+                    """, id, payer.walletId(), kind, payment, hold, funding, key);
+            return;
+        }
         db.update("""
                 INSERT INTO financial_movements (movement_id, wallet_id, kind, payment_id, hold_movement_id,
-                    top_up_id, operation_key) VALUES (?, ?, ?, ?, ?, ?, ?)
-                """, id, payer.walletId(), kind, payment, hold, funding, key);
+                    top_up_id, operation_key, biller_code, principal_amount, fee_amount)
+                SELECT ?, ?, ?, ?, ?, ?, ?,
+                    CASE WHEN ? = 'HOLD' THEN quote.biller_code END,
+                    CASE WHEN ? = 'HOLD' THEN quote.principal END,
+                    CASE WHEN ? = 'HOLD' THEN quote.fee END
+                FROM (SELECT 1) seed
+                LEFT JOIN payments payment ON payment.payment_id = ?
+                LEFT JOIN payment_quotes quote ON quote.quote_id = payment.quote_id
+                """, id, payer.walletId(), kind, payment, hold, funding, key, kind, kind, kind, payment);
     }
 
     private static void finalizeMovement(JdbcTemplate db, UUID movement) {
