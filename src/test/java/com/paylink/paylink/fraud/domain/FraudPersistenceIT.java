@@ -12,14 +12,29 @@ import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.List;
+import java.util.Currency;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
 
+import com.paylink.paylink.accounts.api.AccountPort.AccountSnapshot;
+import com.paylink.paylink.accounts.api.AccountPort.AccountView;
+import com.paylink.paylink.accounts.api.AccountPort.AdmissionBlockStatus;
+import com.paylink.paylink.accounts.api.AccountPort.VerificationLevel;
+import com.paylink.paylink.fraud.api.FraudPort;
+import com.paylink.paylink.fraud.api.FraudPort.AttemptContext;
+import com.paylink.paylink.fraud.api.FraudPort.AttemptSnapshot;
+import com.paylink.paylink.fraud.api.FraudPort.FraudContext;
+import com.paylink.paylink.fraud.api.FraudPort.LimitSnapshot;
+import com.paylink.paylink.shared.AccountIdentity.AccountId;
+import com.paylink.paylink.shared.AccountIdentity.AccountRole;
+import com.paylink.paylink.shared.ContractIds.PaymentId;
+import com.paylink.paylink.shared.Money;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.EntityManagerFactory;
 import org.hibernate.SessionFactory;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.aop.support.AopUtils;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.core.env.Environment;
@@ -45,6 +60,9 @@ class FraudPersistenceIT {
 
     @Autowired
     private PaymentAttemptRepository attempts;
+
+    @Autowired
+    private FraudPort fraud;
 
     @Autowired
     private JdbcTemplate jdbc;
@@ -73,6 +91,83 @@ class FraudPersistenceIT {
     @BeforeEach
     void caller() {
         transactions = new TransactionTemplate(transactionManager);
+    }
+
+    @Test
+    void productionFraudPortBeanIsTransactionProxied() {
+        assertTrue(AopUtils.isAopProxy(fraud));
+    }
+
+    @Test
+    void productionServiceRecordsAttemptAndCountsItBeforeCommitExactlyOnce() {
+        var payer = payer();
+        var paymentId = payment(payer);
+        var context = new AttemptContext(new AccountId(payer.accountId()), new PaymentId(paymentId), CURRENT);
+
+        transactions.executeWithoutResult(status -> {
+            var snapshot = fraud.recordAttempt(context);
+            assertEquals(PaymentAttemptEntity.databaseTime(CURRENT), snapshot.attemptedAt());
+            assertEquals(1L, attempts.countInWindow(payer.accountId(), SIXTY_SECOND_START, snapshot.attemptedAt()));
+        });
+        assertEquals(1L, attempts.countInWindow(payer.accountId(), SIXTY_SECOND_START, CURRENT));
+    }
+
+    @Test
+    void sixthQualifyingAttemptIsRejectedAndFirstFiveAreAllowed() {
+        var payer = payer();
+        transactions.executeWithoutResult(status -> {
+            for (int index = 1; index <= 6; index++) {
+                var paymentId = payment(payer);
+                var attempt = fraud.recordAttempt(new AttemptContext(new AccountId(payer.accountId()),
+                        new PaymentId(paymentId), CURRENT));
+                var decision = fraud.evaluate(context(payer, attempt, AdmissionBlockStatus.CLEAR,
+                        "350.00", "2.50", "0.00"));
+                if (index <= 5) {
+                    assertEquals(new FraudPort.Approved(), decision);
+                } else {
+                    assertEquals(new FraudPort.Rejected("VELOCITY_LIMIT_EXCEEDED",
+                            java.util.Optional.of(CURRENT.plusSeconds(600))), decision);
+                }
+            }
+        });
+    }
+
+    @Test
+    void callerRollbackRemovesTheProductionServiceAttempt() {
+        var payer = payer();
+        var paymentId = payment(payer);
+        var context = new AttemptContext(new AccountId(payer.accountId()), new PaymentId(paymentId), CURRENT);
+
+        transactions.executeWithoutResult(status -> {
+            var snapshot = fraud.recordAttempt(context);
+            entities.flush();
+            assertTrue(attempts.findById(snapshot.attemptId()).isPresent());
+            status.setRollbackOnly();
+        });
+
+        assertEquals(0L, attempts.countInWindow(payer.accountId(), SIXTY_SECOND_START, CURRENT));
+    }
+
+    @Test
+    void productionServiceRejectsDuplicatePaymentAttempt() {
+        var payer = payer();
+        var paymentId = payment(payer);
+        var context = new AttemptContext(new AccountId(payer.accountId()), new PaymentId(paymentId), CURRENT);
+
+        rejects("23505", () -> transactions.executeWithoutResult(status -> {
+            fraud.recordAttempt(context);
+            fraud.recordAttempt(context);
+            entities.flush();
+        }));
+    }
+
+    @Test
+    void productionServiceRequiresCallerOwnedTransaction() {
+        var payer = payer();
+        var paymentId = payment(payer);
+
+        assertThrows(IllegalTransactionStateException.class, () -> fraud.recordAttempt(new AttemptContext(
+                new AccountId(payer.accountId()), new PaymentId(paymentId), CURRENT)));
     }
 
     @Test
@@ -382,6 +477,20 @@ class FraudPersistenceIT {
             }
         }
         fail("Expected PostgreSQL SQLSTATE " + state, failure);
+    }
+
+    private static FraudContext context(Payer payer, AttemptSnapshot attempt, AdmissionBlockStatus blockStatus,
+            String principal, String fee, String exposure) {
+        var accountId = new AccountId(payer.accountId());
+        var account = new AccountSnapshot(new AccountView(accountId, AccountRole.CUSTOMER,
+                VerificationLevel.BASIC, java.util.Optional.empty()), blockStatus);
+        var egp = Currency.getInstance("EGP");
+        var limits = new LimitSnapshot(new Money(new java.math.BigDecimal("5.00"), egp),
+                new Money(new java.math.BigDecimal("10000.00"), egp),
+                new Money(new java.math.BigDecimal("5000.00"), egp));
+        return new FraudContext(account, attempt, new Money(new java.math.BigDecimal(principal), egp),
+                new Money(new java.math.BigDecimal(fee), egp), new Money(new java.math.BigDecimal(exposure), egp),
+                limits, LocalDate.ofInstant(attempt.attemptedAt(), java.time.ZoneId.of("Africa/Cairo")));
     }
 
     private record Payer(UUID accountId, UUID walletId, UUID billerId, UUID serviceId, String billerCode) {
