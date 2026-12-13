@@ -1,6 +1,8 @@
 package com.paylink.paylink.integration.electroco;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -173,6 +175,55 @@ class ElectroCoV1AdapterTests {
         assertThrows(IllegalArgumentException.class,
                 () -> new ElectroCoV1Adapter(serverUri(), Duration.ofSeconds(1), Duration.ofSeconds(-1),
                         new ObjectMapper()));
+    }
+
+    @Test
+    void inquiryTimeoutDoesNotRetryOrSubmitPayment() throws Exception {
+        var acceptedInquiry = new CountDownLatch(1);
+        var retriedInquiry = new CountDownLatch(1);
+        var release = new CountDownLatch(1);
+        var inquiryRequests = new AtomicInteger();
+        var paymentSubmissionRequests = new AtomicInteger();
+        var unexpectedRequest = new AtomicReference<String>();
+        server.removeContext("/");
+        server.createContext("/", exchange -> {
+            var method = exchange.getRequestMethod();
+            var path = exchange.getRequestURI().getPath();
+            if ("POST".equals(method) && "/v1/inquiries".equals(path)) {
+                if (inquiryRequests.incrementAndGet() > 1) {
+                    retriedInquiry.countDown();
+                }
+                acceptedInquiry.countDown();
+                try {
+                    release.await(3, TimeUnit.SECONDS);
+                } catch (InterruptedException exception) {
+                    Thread.currentThread().interrupt();
+                } finally {
+                    exchange.close();
+                }
+            } else if ("POST".equals(method) && "/v1/payments".equals(path)) {
+                paymentSubmissionRequests.incrementAndGet();
+                exchange.close();
+            } else {
+                unexpectedRequest.set(method + " " + path);
+                exchange.close();
+            }
+        });
+        var timeout = Duration.ofMillis(200);
+        adapter = new ElectroCoV1Adapter(serverUri(), Duration.ofSeconds(10), timeout, new ObjectMapper());
+
+        try {
+            var result = assertTimeoutPreemptively(Duration.ofSeconds(2), () -> adapter.inquire(inquiry()));
+
+            assertTrue(acceptedInquiry.await(1, TimeUnit.SECONDS));
+            assertFalse(retriedInquiry.await(300, TimeUnit.MILLISECONDS), "Inquiry must not be retried");
+            assertEquals(1, inquiryRequests.get());
+            assertEquals("UNAVAILABLE", result.kind().name());
+            assertEquals(0, paymentSubmissionRequests.get());
+            assertNull(unexpectedRequest.get(), "Unexpected provider request");
+        } finally {
+            release.countDown();
+        }
     }
 
     @Test
