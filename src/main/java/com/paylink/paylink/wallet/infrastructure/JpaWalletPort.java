@@ -2,6 +2,8 @@ package com.paylink.paylink.wallet.infrastructure;
 
 import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
@@ -23,8 +25,11 @@ import com.paylink.paylink.shared.ContractIds.WalletId;
 import com.paylink.paylink.shared.Money;
 import com.paylink.paylink.wallet.api.WalletPort;
 import com.paylink.paylink.wallet.api.WalletPort.BalanceView;
+import com.paylink.paylink.wallet.api.WalletPort.CashTopUpCommand;
+import com.paylink.paylink.wallet.api.WalletPort.CashTopUpResult;
 import com.paylink.paylink.wallet.api.WalletPort.CaptureCommand;
 import com.paylink.paylink.wallet.api.WalletPort.CommissionPosting;
+import com.paylink.paylink.wallet.api.WalletPort.ConfirmedCardTopUpCommand;
 import com.paylink.paylink.wallet.api.WalletPort.Held;
 import com.paylink.paylink.wallet.api.WalletPort.HoldCommand;
 import com.paylink.paylink.wallet.api.WalletPort.HoldId;
@@ -32,6 +37,7 @@ import com.paylink.paylink.wallet.api.WalletPort.HoldResult;
 import com.paylink.paylink.wallet.api.WalletPort.InsufficientFunds;
 import com.paylink.paylink.wallet.api.WalletPort.MovementRef;
 import com.paylink.paylink.wallet.api.WalletPort.ReleaseCommand;
+import com.paylink.paylink.wallet.api.WalletPort.TopUpResult;
 import org.springframework.context.annotation.Lazy;
 import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Transactional;
@@ -49,17 +55,19 @@ class JpaWalletPort implements WalletPort {
     private final LedgerAccountRepository ledgerAccounts;
     private final FinancialMovementRepository movements;
     private final LedgerEntryRepository entries;
+    private final TopUpRepository topUps;
     private final CommissionAwardRepository awards;
     private final AuditPort audit;
     private final Clock clock;
 
     JpaWalletPort(WalletRepository wallets, LedgerAccountRepository ledgerAccounts,
-            FinancialMovementRepository movements, LedgerEntryRepository entries,
+            FinancialMovementRepository movements, LedgerEntryRepository entries, TopUpRepository topUps,
             CommissionAwardRepository awards, AuditPort audit, Clock clock) {
         this.wallets = wallets;
         this.ledgerAccounts = ledgerAccounts;
         this.movements = movements;
         this.entries = entries;
+        this.topUps = topUps;
         this.awards = awards;
         this.audit = audit;
         this.clock = clock;
@@ -211,6 +219,134 @@ class JpaWalletPort implements WalletPort {
                 posting.amount().amount(), movement.occurredAt()));
         appendAudit(movement, posting.actor(), "AGENT_COMMISSION_CREDITED");
         return new MovementRef(movement.id());
+    }
+
+    @Override
+    public CashTopUpResult cashTopUp(CashTopUpCommand command) {
+        Objects.requireNonNull(command);
+        if (command.actor().role() != AccountRole.AGENT) {
+            throw failure(WalletPort.Error.ACCOUNT_ROLE_MISMATCH);
+        }
+        var source = wallets.findByAccountId(command.agentAccountId().value())
+                .orElseThrow(() -> failure(WalletPort.Error.WALLET_NOT_FOUND));
+        var destination = wallets.findByAccountId(command.customerAccountId().value())
+                .orElseThrow(() -> failure(WalletPort.Error.WALLET_NOT_FOUND));
+        var prior = topUps.findBySourceAgentWalletIdAndTransferKey(source.id(), command.transferKey());
+        if (prior.isPresent()) {
+            return replayCashTopUp(prior.orElseThrow(), source, destination, command);
+        }
+        var locked = wallets.lockWallets(List.of(source.id(), destination.id()));
+        if (locked.size() != 2) {
+            throw failure(WalletPort.Error.WALLET_NOT_FOUND);
+        }
+        var currentSource = locked.stream().filter(item -> item.id().equals(source.id())).findFirst().orElseThrow();
+        var currentDestination = locked.stream().filter(item -> item.id().equals(destination.id()))
+                .findFirst().orElseThrow();
+        prior = topUps.findBySourceAgentWalletIdAndTransferKey(source.id(), command.transferKey());
+        if (prior.isPresent()) {
+            return replayCashTopUp(prior.orElseThrow(), currentSource, currentDestination, command);
+        }
+        var balance = entries.balance(currentSource.id(), LedgerAccountEntity.Kind.AVAILABLE);
+        if (balance.compareTo(command.amount().amount()) < 0) {
+            throw failure(WalletPort.Error.INSUFFICIENT_FUNDS);
+        }
+        var topUpId = UUID.randomUUID();
+        var occurredAt = now();
+        var topUp = new TopUpEntity(topUpId, currentDestination.id(), currentSource.id(),
+                TopUpEntity.Kind.CASH_TOP_UP, null, command.transferKey(), command.amount().amount(),
+                TopUpEntity.Status.CONFIRMED, occurredAt);
+        topUps.saveAndFlush(topUp);
+        var movementId = UUID.randomUUID();
+        var movement = new FinancialMovementEntity(movementId,
+                cashOperationKey(currentSource.id(), command.transferKey()), currentDestination.id(),
+                FinancialMovementEntity.Kind.CASH_TOP_UP, topUpId, null, null, occurredAt);
+        var sourceAvailable = walletAccount(currentSource.id(), LedgerAccountEntity.Kind.AVAILABLE);
+        var destinationAvailable = walletAccount(currentDestination.id(), LedgerAccountEntity.Kind.AVAILABLE);
+        persistMovement(movement, List.of(
+                line(movement, 1, sourceAvailable.id(), command.amount().amount().negate()),
+                line(movement, 2, destinationAvailable.id(), command.amount().amount())));
+        appendAudit(movement, command.actor(), "AGENT_CASH_TOP_UP_TRANSFERRED");
+        return new CashTopUpResult(topUpId, new WalletId(currentSource.id()),
+                new WalletId(currentDestination.id()), new MovementRef(movementId), false);
+    }
+
+    @Override
+    public TopUpResult creditConfirmedCardTopUp(ConfirmedCardTopUpCommand command) {
+        Objects.requireNonNull(command);
+        if (command.actor().role() != AccountRole.CUSTOMER) {
+            throw failure(WalletPort.Error.ACCOUNT_ROLE_MISMATCH);
+        }
+        var wallet = lockWallet(command.walletId().value());
+        requireOwner(wallet, command.customerAccountId());
+        var clearing = ledgerAccounts.lockSystemAccount("CARD_CLEARING")
+                .orElseThrow(() -> new IllegalStateException("Required CARD_CLEARING account is missing"));
+        var prior = topUps.findByMerchantReference(command.merchantReference());
+        if (prior.isPresent()) {
+            return replayCardTopUp(prior.orElseThrow(), wallet, command);
+        }
+
+        var topUpId = UUID.randomUUID();
+        var occurredAt = now();
+        var topUp = new TopUpEntity(topUpId, wallet.id(), null, TopUpEntity.Kind.CARD_TOP_UP,
+                command.merchantReference(), null, command.amount().amount(), TopUpEntity.Status.CONFIRMED,
+                occurredAt);
+        topUps.saveAndFlush(topUp);
+        var movement = new FinancialMovementEntity(UUID.randomUUID(), cardOperationKey(command.merchantReference()),
+                wallet.id(), FinancialMovementEntity.Kind.CARD_TOP_UP, topUpId, null, null, occurredAt);
+        var available = walletAccount(wallet.id(), LedgerAccountEntity.Kind.AVAILABLE);
+        persistMovement(movement, List.of(
+                line(movement, 1, clearing.id(), command.amount().amount().negate()),
+                line(movement, 2, available.id(), command.amount().amount())));
+        appendAudit(movement, command.actor(), "CARD_TOP_UP_CONFIRMED");
+        return new TopUpResult(topUpId, new WalletId(wallet.id()), new MovementRef(movement.id()), false);
+    }
+
+    private TopUpResult replayCardTopUp(TopUpEntity prior, WalletEntity wallet,
+            ConfirmedCardTopUpCommand command) {
+        if (prior.kind() != TopUpEntity.Kind.CARD_TOP_UP
+                || !prior.destinationWalletId().equals(wallet.id())
+                || prior.amount().compareTo(command.amount().amount()) != 0
+                || prior.status() != TopUpEntity.Status.CONFIRMED) {
+            throw failure(WalletPort.Error.OPERATION_CONFLICT);
+        }
+        var movement = movements.findByTopUpIdAndKind(prior.id(), FinancialMovementEntity.Kind.CARD_TOP_UP)
+                .orElseThrow(() -> new IllegalStateException("Confirmed card top-up has no ledger movement"));
+        return new TopUpResult(prior.id(), new WalletId(wallet.id()), new MovementRef(movement.id()), true);
+    }
+
+    private CashTopUpResult replayCashTopUp(TopUpEntity prior, WalletEntity source, WalletEntity destination,
+            CashTopUpCommand command) {
+        if (prior.kind() != TopUpEntity.Kind.CASH_TOP_UP
+                || !prior.sourceAgentWalletId().equals(source.id())
+                || !prior.destinationWalletId().equals(destination.id())
+                || prior.amount().compareTo(command.amount().amount()) != 0
+                || prior.status() != TopUpEntity.Status.CONFIRMED) {
+            throw failure(WalletPort.Error.OPERATION_CONFLICT);
+        }
+        var movement = movements.findByTopUpIdAndKind(prior.id(), FinancialMovementEntity.Kind.CASH_TOP_UP)
+                .orElseThrow(() -> new IllegalStateException("Confirmed cash top-up has no ledger movement"));
+        return new CashTopUpResult(prior.id(), new WalletId(source.id()), new WalletId(destination.id()),
+                new MovementRef(movement.id()), true);
+    }
+
+    private static String cardOperationKey(String merchantReference) {
+        try {
+            var digest = MessageDigest.getInstance("SHA-256").digest(
+                    merchantReference.getBytes(StandardCharsets.UTF_8));
+            return "card-top-up:" + java.util.HexFormat.of().formatHex(digest);
+        } catch (NoSuchAlgorithmException impossible) {
+            throw new IllegalStateException("SHA-256 is unavailable", impossible);
+        }
+    }
+
+    private static String cashOperationKey(UUID sourceWalletId, String transferKey) {
+        try {
+            var digest = MessageDigest.getInstance("SHA-256").digest(
+                    (sourceWalletId + ":" + transferKey).getBytes(StandardCharsets.UTF_8));
+            return "cash-top-up:" + java.util.HexFormat.of().formatHex(digest);
+        } catch (NoSuchAlgorithmException impossible) {
+            throw new IllegalStateException("SHA-256 is unavailable", impossible);
+        }
     }
 
     private FinancialMovementEntity requireHold(PaymentId paymentId, HoldId holdId) {
