@@ -301,7 +301,7 @@ class FraudPersistenceIT {
         assertTrue(entityManagerFactory.unwrap(SessionFactory.class).isOpen());
         assertEquals(PaymentAttemptEntity.class,
                 entityManagerFactory.getMetamodel().entity(PaymentAttemptEntity.class).getJavaType());
-        assertEquals(List.of("1", "2", "3", "4", "5", "6", "7", "8"), jdbc.queryForList(
+        assertEquals(List.of("1", "2", "3", "4", "5", "6", "7", "8", "9"), jdbc.queryForList(
                 "SELECT version FROM flyway_schema_history WHERE success ORDER BY installed_rank", String.class));
     }
 

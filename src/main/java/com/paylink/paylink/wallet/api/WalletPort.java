@@ -44,6 +44,31 @@ public interface WalletPort {
      */
     MovementRef creditCommission(CommissionPosting posting);
 
+    /** Credits the Customer wallet after the card provider has confirmed funding. */
+    TopUpResult creditConfirmedCardTopUp(ConfirmedCardTopUpCommand command);
+
+    record ConfirmedCardTopUpCommand(AccountId customerAccountId, WalletId walletId, Money amount,
+            String merchantReference, ActorContext.Authenticated actor) {
+        public ConfirmedCardTopUpCommand {
+            Objects.requireNonNull(customerAccountId);
+            Objects.requireNonNull(walletId);
+            ContractValues.positiveEgp(amount);
+            ContractValues.token(merchantReference, 128);
+            Objects.requireNonNull(actor);
+            if (!customerAccountId.equals(actor.accountId())) {
+                throw new IllegalArgumentException("Card top-up customer must match the authenticated actor");
+            }
+        }
+    }
+
+    record TopUpResult(UUID topUpId, WalletId walletId, MovementRef movement, boolean replay) {
+        public TopUpResult {
+            ContractValues.id(topUpId);
+            Objects.requireNonNull(walletId);
+            Objects.requireNonNull(movement);
+        }
+    }
+
     record HoldId(UUID value) {
         public HoldId {
             ContractValues.id(value);
@@ -137,7 +162,7 @@ public interface WalletPort {
 
     enum Error {
         WALLET_NOT_FOUND, OWNERSHIP_MISMATCH, HOLD_NOT_FOUND,
-        OPERATION_CONFLICT, HOLD_ALREADY_DISPOSED, COMMISSION_INELIGIBLE
+        OPERATION_CONFLICT, HOLD_ALREADY_DISPOSED, COMMISSION_INELIGIBLE, ACCOUNT_ROLE_MISMATCH
     }
 
     final class WalletFailure extends RuntimeException {
