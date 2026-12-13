@@ -132,6 +132,20 @@ The team’s approval date for D19, D21, D47 and E17 is **3 December 2026**, as 
 | AQ-15 | Accepted with implementation constraints | Keep previously approved +1/+5/+15 from first Unknown entry. Instructor confirmation remains pending. D28. |
 | AQ-16 | Team-approved proposal awaiting TA confirmation | Brief §2.6 explicitly covers SMS/email. Generalized push retries and counting remain D39. |
 
+## Team approval update — Velocity decisions (2026-12-13)
+
+Under the team's explicit authorization on 13 December, the following technical choices are approved for implementation and review. This update supersedes the earlier Ahmed-only approval labels for these choices. It does not claim an instructor response.
+
+| Decision | Team-approved choice | Technical basis and approval boundary |
+|---|---|---|
+| D26 | Count each distinct authenticated, valid new initiation exactly once when it reaches attempt recording, including later limit, insufficient-funds or provider rejection. Exclude malformed/unauthenticated requests, replay, idempotency conflict and a request rejected by an active block. | Counts real new payer intent without inflating velocity through retries or blocked attempts; attempt persistence stays in Fraud. Instructor grading interpretation remains pending. |
+| E10 | Use `(currentAttemptTime - configured rollingWindow, currentAttemptTime]`; defaults are 60 seconds, five allowed attempts, sixth rejected. Threshold and window remain Fraud configuration. | Exclusive lower bound prevents counting an attempt exactly one full window old; inclusive upper bound includes the current attempt once. Instructor grading interpretation remains pending. |
+| D48 | Set expiry to triggering attempt time plus configured block duration (default ten minutes). At expiry equality the block is inactive. While any block is active, do not record another qualifying attempt or renew/extend a block. Manual blocks keep their separate lifecycle. Accounts owns persistence/enforcement. | Fixed expiry prevents repeated requests extending a lockout; account-row serialization and active-block checks prevent duplicate active blocks. Instructor grading interpretation remains pending. |
+| AQ-10 / D27 | Reject a new admission with `ACCOUNT_BLOCKED` before Payment or attempt effects; preserve idempotent replay, authorized lookup and outcome handling for already admitted work. | The block gate applies at admission only; it must not cancel valid work already admitted. Instructor grading interpretation for manual blocks remains pending. |
+| AQ-14 | Apply the accepted Fraud basis as a whole: principal-only inclusive single bounds; projected daily exposure adds principal plus fee and permits equality; exposure remains for funds-held/sent/unknown/completed and failed while held, attributed to the original Cairo business date; restore capacity only after effective financial release; combine D26/E10 attempt rules and D48/D49 fixed expiry/reason order. | Keeps Fraud policy inputs consistent with the ledger and the payer's original admission date. These technical choices are team-approved; grading interpretation remains pending. |
+
+The pending rows in `instructor-clarifications.md` remain open as grading questions. No recorded requirement makes instructor confirmation a prerequisite for code review or implementation. The active GitHub ruleset, rather than these grading questions, controls repository merging; see the recorded PR status in `prompt-log.md`.
+
 ## Corrections carried forward
 
 Phase 1 PDFs, diagrams and the Phase 1 requirements pack remain historical for Fraud policy. The Phase 2 documents distinguish designed authentication from executable code, record qualifying attempts before later limit or financial rejection, replace wallet-only postings with counterparty accounts, separate mandatory delivery from retry policy, preserve Unknown holds and optional refund deferral, and record JPA, module ownership and migration coordination. The official Student Brief PDF remains outside the worktree. The Phase 2 matrix supersedes older traceability statements for Phase 2 only.
