@@ -44,6 +44,9 @@ public interface WalletPort {
      */
     MovementRef creditCommission(CommissionPosting posting);
 
+    /** Transfers an Agent's existing available funds to a Customer wallet atomically (D47). */
+    CashTopUpResult cashTopUp(CashTopUpCommand command);
+
     /** Credits the Customer wallet after the card provider has confirmed funding. */
     TopUpResult creditConfirmedCardTopUp(ConfirmedCardTopUpCommand command);
 
@@ -65,6 +68,31 @@ public interface WalletPort {
         public TopUpResult {
             ContractValues.id(topUpId);
             Objects.requireNonNull(walletId);
+            Objects.requireNonNull(movement);
+        }
+    }
+
+    record CashTopUpCommand(AccountId agentAccountId, AccountId customerAccountId, Money amount,
+            String transferKey, ActorContext.Authenticated actor) {
+        public CashTopUpCommand {
+            Objects.requireNonNull(agentAccountId);
+            Objects.requireNonNull(customerAccountId);
+            ContractValues.positiveEgp(amount);
+            ContractValues.token(transferKey, 128);
+            Objects.requireNonNull(actor);
+            if (agentAccountId.equals(customerAccountId) || !agentAccountId.equals(actor.accountId())) {
+                throw new IllegalArgumentException(
+                        "Cash top-up must transfer from the authenticated Agent to another account");
+            }
+        }
+    }
+
+    record CashTopUpResult(UUID topUpId, WalletId sourceWalletId, WalletId destinationWalletId,
+            MovementRef movement, boolean replay) {
+        public CashTopUpResult {
+            ContractValues.id(topUpId);
+            Objects.requireNonNull(sourceWalletId);
+            Objects.requireNonNull(destinationWalletId);
             Objects.requireNonNull(movement);
         }
     }
@@ -162,7 +190,8 @@ public interface WalletPort {
 
     enum Error {
         WALLET_NOT_FOUND, OWNERSHIP_MISMATCH, HOLD_NOT_FOUND,
-        OPERATION_CONFLICT, HOLD_ALREADY_DISPOSED, COMMISSION_INELIGIBLE, ACCOUNT_ROLE_MISMATCH
+        OPERATION_CONFLICT, HOLD_ALREADY_DISPOSED, COMMISSION_INELIGIBLE,
+        ACCOUNT_ROLE_MISMATCH, INSUFFICIENT_FUNDS
     }
 
     final class WalletFailure extends RuntimeException {
