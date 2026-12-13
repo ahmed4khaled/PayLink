@@ -36,7 +36,7 @@ import org.testcontainers.postgresql.PostgreSQLContainer;
 @Testcontainers
 class DatabaseSchemaIT {
     private static final String SCHEMA = "schema_test";
-    private static final List<String> VERSIONS = List.of("1", "2", "3", "4", "5", "6", "7", "8");
+    private static final List<String> VERSIONS = List.of("1", "2", "3", "4", "5", "6", "7", "8", "9");
     private static final AtomicInteger PHONE_SUFFIX = new AtomicInteger(1000);
     private static final Set<String> TABLES = Set.of(
             "accounts", "account_credentials", "login_sessions", "account_blocks",
@@ -105,7 +105,7 @@ class DatabaseSchemaIT {
                 legacyBlock, payer.accountId());
 
         var latest = flyway(upgradeSchema, "latest");
-        assertEquals(3, latest.migrate().migrationsExecuted);
+        assertEquals(4, latest.migrate().migrationsExecuted);
         latest.validate();
         assertEquals(VERSIONS, appliedVersions(db));
         assertEquals(3, db.queryForObject("SELECT count(*) FROM financial_movements", Integer.class));

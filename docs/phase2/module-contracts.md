@@ -111,7 +111,7 @@ Wallet locks both wallets in ascending stable wallet-ID order and validates avai
 
 ## Wallet ledger postings · 2026-12-13
 
-Wallet owns balance reads and payment hold/capture/release ledger movements. A hold persists the accepted biller code, principal and fee so settlement does not read Payment-owned storage. Capture routes principal to biller payable and fee to `FEE_INCOME`; release restores the held total. Stable operation keys replay only matching request material. Positive agent commission is posted once per payment to the agent's wallet, with a ledger movement and `commission_awards` row in the caller's transaction. V8 supplies this shared posting foundation. Card credit and agent cash transfers remain separate feature branches.
+Wallet owns balance reads and payment hold/capture/release ledger movements. A hold persists the accepted biller code, principal and fee so settlement does not read Payment-owned storage. Capture routes principal to biller payable and fee to `FEE_INCOME`; release restores the held total. Stable operation keys replay only matching request material. Positive agent commission is posted once per payment to the agent's wallet, with a ledger movement and `commission_awards` row in the caller's transaction. V8 supplies this shared posting foundation. The `feature/wallet-card-credit` branch adds confirmed-card credit against `CARD_CLEARING`; provider authorization and charge initiation remain outside this adapter. Agent cash transfers remain separate.
 
 ## Integration prerequisites
 
