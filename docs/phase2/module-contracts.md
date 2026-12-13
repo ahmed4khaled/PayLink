@@ -105,9 +105,9 @@ Resolve replay or conflict before recording a distinct attempt, applying daily-l
 
 ## Agent Cash Top-up · D47
 
-An authenticated, authorized Agent receives cash outside PayLink and requests a separate wallet transfer. The draft command carries a customer account reference, positive exact EGP amount and a stable transfer key. Accounts validates the target is a Customer and Wallet resolves both personal wallets. The authenticated Agent supplies the source identity through the security context.
+An authenticated Agent who receives cash outside PayLink can transfer existing available funds to a Customer wallet. `AccountCashTopUpService` validates the persisted roles; `WalletPort.CashTopUpCommand` carries the Agent, Customer, positive exact EGP amount and stable transfer key. Wallet resolves both personal wallets and uses the trusted actor identity.
 
-Wallet locks both wallets in ascending stable wallet-ID order and validates available funds after locking. Within one transaction it deducts from agent AVAILABLE, credits customer AVAILABLE, and records the transfer and a correlated financial audit fact with actor, time, reason and movement reference. An identical retry by the same agent returns the original result. Changed destination or amount for the same key conflicts before posting. Concurrent requests using that key create at most one transfer. Authorization failures, invalid targets and insufficient funds produce no postings. A posting or required-audit failure rolls back the entire transaction. See the [database write protocol](database-foundation.md#ledger-invariants-and-write-protocol) for the conservation example. No fee or commission applies.
+`feature/wallet-cash-topup` locks both wallets in stable wallet-ID order and checks available funds after locking. In one transaction it debits Agent AVAILABLE, credits Customer AVAILABLE, and records the transfer and a correlated audit fact. Matching retries return the original result; changed destination or amount conflicts. Concurrent transfers cannot spend the same balance twice. Authorization failures, invalid targets and insufficient funds produce no posting. A posting or required-audit failure rolls back the operation. The feature uses V2 top-up persistence and adds no migration. No fee or commission applies.
 
 ## Wallet ledger postings · 2026-12-13
 
