@@ -52,6 +52,10 @@ F-25-01 removes the fixed-duration convenience method. The repository counts one
 
 PostgreSQL integration tests preserve the original 17 cases and add varying-window counts, a sub-microsecond lower-bound regression, and exact-once visibility across a caller rollback with a fractional window. The future coordinator still owns D26 eligibility, replay/conflict resolution, the real Accounts admission lock and active-block gate, payment flush ordering, business-rejection persistence, daily exposure, and configured policy composition. Accounts owns block creation and enforcement.
 
+## AH-011A Bill inquiry and quote persistence
+
+AH-011A adds authenticated customer and agent inquiry, Catalog service and subscriber validation, biller routing, provider inquiry, fee quotation, and immutable `payment_quotes` persistence. Provider HTTP executes before persistence begins; the quote write runs in a short transaction that commits before `OfferedQuote` returns. The five-minute quote lifetime and Cairo business date use one normalized post-inquiry instant. The ElectroCo inquiry timeout reads `ELECTROCO_V1_INQUIRY_TIMEOUT` and defaults to five seconds under D31; E19 instructor confirmation remains pending. The `CatalogPort.validateSubscriberFields` contract extension requires Basmala's review. This slice does not create payments, fraud attempts, wallet movements, or provider submissions. Payment orchestration remains later work.
+
 ## Planned Idempotency TDD and HC-01
 
 Ahmed owns Payment Idempotency Red–Green–Refactor. Start with the failing FR-10/HC-01 test of two identical submissions producing one payment and one charge and satisfying US-012 criteria 2–3. Add these cases to the API/real PostgreSQL integration proof and assert biller call counts against mocks or recorded test doubles.

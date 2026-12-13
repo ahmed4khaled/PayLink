@@ -6,11 +6,14 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
 import java.util.List;
+import java.util.Map;
 import java.util.NoSuchElementException;
 import java.util.Optional;
 import java.util.UUID;
 
+import com.paylink.paylink.catalog.api.CatalogPort.ServiceDefinition;
 import com.paylink.paylink.catalog.api.CatalogPort.ServiceId;
+import com.paylink.paylink.catalog.api.CatalogPort.SubscriberField;
 import com.paylink.paylink.catalog.infrastructure.jpa.BillerEntity;
 import com.paylink.paylink.catalog.infrastructure.jpa.BillerServiceEntity;
 import com.paylink.paylink.catalog.infrastructure.jpa.BillerServiceRepository;
@@ -78,6 +81,23 @@ class CatalogServiceTests {
         var error = assertThrows(IllegalStateException.class, () -> catalog.getService(SERVICE_ID));
 
         assertEquals("Service has no subscriber fields; CatalogPort requires at least one", error.getMessage());
+    }
+
+    @Test
+    void validatesSubscriberFieldsThroughCatalogPortUsingCatalogRules() {
+        var catalog = catalog(Optional.empty(), mock(ServiceInputFieldRepository.class));
+        var definition = new ServiceDefinition(SERVICE_ID, "ElectroCo", "electricity", true,
+                List.of(new SubscriberField("meterNumber", true, 12)));
+
+        catalog.validateSubscriberFields(definition, Map.of("meterNumber", "001234"));
+
+        var missing = assertThrows(IllegalArgumentException.class,
+                () -> catalog.validateSubscriberFields(definition, Map.of("other", "123")));
+        assertEquals("Missing required subscriber field: meterNumber", missing.getMessage());
+
+        var tooLong = assertThrows(IllegalArgumentException.class,
+                () -> catalog.validateSubscriberFields(definition, Map.of("meterNumber", "1234567890123")));
+        assertEquals("Subscriber field exceeds maximum length: meterNumber", tooLong.getMessage());
     }
 
     private static CatalogService catalog(Optional<BillerServiceEntity> service,

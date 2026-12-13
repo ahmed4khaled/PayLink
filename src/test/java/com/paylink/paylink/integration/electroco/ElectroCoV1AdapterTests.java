@@ -58,7 +58,8 @@ class ElectroCoV1AdapterTests {
         server.setExecutor(Executors.newCachedThreadPool());
         server.createContext("/", this::respond);
         server.start();
-        adapter = new ElectroCoV1Adapter(serverUri(), Duration.ofSeconds(10), "", new ObjectMapper());
+        adapter = new ElectroCoV1Adapter(serverUri(), Duration.ofSeconds(10), Duration.ofSeconds(5),
+                new ObjectMapper());
     }
 
     @AfterEach
@@ -143,7 +144,7 @@ class ElectroCoV1AdapterTests {
             }
         });
         var configuredTimeout = Duration.ofMillis(200);
-        adapter = new ElectroCoV1Adapter(serverUri(), configuredTimeout, "", new ObjectMapper());
+        adapter = new ElectroCoV1Adapter(serverUri(), configuredTimeout, configuredTimeout, new ObjectMapper());
         var start = System.nanoTime();
 
         try {
@@ -168,9 +169,10 @@ class ElectroCoV1AdapterTests {
     @Test
     void rejectsNonPositiveConfiguredTimeouts() {
         assertThrows(IllegalArgumentException.class,
-                () -> new ElectroCoV1Adapter(serverUri(), Duration.ZERO, "", new ObjectMapper()));
+                () -> new ElectroCoV1Adapter(serverUri(), Duration.ZERO, Duration.ofSeconds(5), new ObjectMapper()));
         assertThrows(IllegalArgumentException.class,
-                () -> new ElectroCoV1Adapter(serverUri(), Duration.ofSeconds(1), "-PT1S", new ObjectMapper()));
+                () -> new ElectroCoV1Adapter(serverUri(), Duration.ofSeconds(1), Duration.ofSeconds(-1),
+                        new ObjectMapper()));
     }
 
     @Test
@@ -188,8 +190,8 @@ class ElectroCoV1AdapterTests {
         var unused = HttpServer.create(new InetSocketAddress("localhost", 0), 0);
         var port = unused.getAddress().getPort();
         unused.stop(0);
-        adapter = new ElectroCoV1Adapter(URI.create("http://localhost:" + port), Duration.ofSeconds(2), "",
-                new ObjectMapper());
+        adapter = new ElectroCoV1Adapter(URI.create("http://localhost:" + port), Duration.ofSeconds(2),
+                Duration.ofSeconds(5), new ObjectMapper());
 
         assertEquals(ResultKind.UNCERTAIN, adapter.submit(paymentRequest()).kind());
     }

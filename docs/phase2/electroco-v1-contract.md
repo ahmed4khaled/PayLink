@@ -52,7 +52,7 @@ Response body for `QUOTED`:
 }
 ```
 
-The mock also returns `REFUSED` with no `principal` and a registered evidence record, or `UNAVAILABLE` with no principal/evidence. Their `reasonCode` values are stable mock codes (`meter-not-found`, `provider-unavailable`). The adapter maps them to the corresponding `InquiryKind`. Inquiry timeout is configurable with `ELECTROCO_V1_INQUIRY_TIMEOUT`; if unset, no application-level inquiry deadline is imposed. No numeric inquiry timeout is invented here (E19 remains open).
+The mock also returns `REFUSED` with no `principal` and a registered evidence record, or `UNAVAILABLE` with no principal/evidence. Their `reasonCode` values are stable mock codes (`meter-not-found`, `provider-unavailable`). The adapter maps them to the corresponding `InquiryKind`. Inquiry timeout is configurable with `ELECTROCO_V1_INQUIRY_TIMEOUT`, with the Ahmed-approved D31 implementation default of five seconds. Timeout maps to `UNAVAILABLE`, creates no quote, and does not retry. E19 instructor confirmation remains pending; no claim is made that the academic requirement is settled.
 
 ### Submit
 
