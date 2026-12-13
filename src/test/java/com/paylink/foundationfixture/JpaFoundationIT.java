@@ -14,6 +14,7 @@ import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 
 import com.paylink.paylink.PaylinkApplication;
+import com.paylink.paylink.fraud.domain.FraudInfrastructureTestConfiguration;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.EntityManagerFactory;
 import org.hibernate.SessionFactory;
@@ -33,7 +34,7 @@ import org.testcontainers.postgresql.PostgreSQLContainer;
 
 @Testcontainers
 @SpringBootTest(
-        classes = {PaylinkApplication.class, JpaProbeConfiguration.class},
+        classes = {PaylinkApplication.class, JpaProbeConfiguration.class, FraudInfrastructureTestConfiguration.class},
         webEnvironment = SpringBootTest.WebEnvironment.NONE,
         properties = "spring.flyway.locations=classpath:db/jpa-foundation-test")
 class JpaFoundationIT {
@@ -85,7 +86,8 @@ class JpaFoundationIT {
     @Test
     void rejectsSchemaWithoutMappedTable() {
         Exception failure = assertThrows(Exception.class, () -> {
-            try (var ignored = new SpringApplicationBuilder(PaylinkApplication.class, JpaProbeConfiguration.class)
+            try (var ignored = new SpringApplicationBuilder(PaylinkApplication.class, JpaProbeConfiguration.class,
+                    FraudInfrastructureTestConfiguration.class)
                     .web(WebApplicationType.NONE)
                     .run("--spring.datasource.url=" + POSTGRES.getJdbcUrl(),
                             "--spring.datasource.username=" + POSTGRES.getUsername(),
