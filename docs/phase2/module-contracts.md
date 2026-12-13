@@ -109,6 +109,10 @@ An authenticated, authorized Agent receives cash outside PayLink and requests a 
 
 Wallet locks both wallets in ascending stable wallet-ID order and validates available funds after locking. Within one transaction it deducts from agent AVAILABLE, credits customer AVAILABLE, and records the transfer and a correlated financial audit fact with actor, time, reason and movement reference. An identical retry by the same agent returns the original result. Changed destination or amount for the same key conflicts before posting. Concurrent requests using that key create at most one transfer. Authorization failures, invalid targets and insufficient funds produce no postings. A posting or required-audit failure rolls back the entire transaction. See the [database write protocol](database-foundation.md#ledger-invariants-and-write-protocol) for the conservation example. No fee or commission applies.
 
+## Wallet ledger postings · 2026-12-13
+
+Wallet owns balance reads and payment hold/capture/release ledger movements. A hold persists the accepted biller code, principal and fee so settlement does not read Payment-owned storage. Capture routes principal to biller payable and fee to `FEE_INCOME`; release restores the held total. Stable operation keys replay only matching request material. Positive agent commission is posted once per payment to the agent's wallet, with a ledger movement and `commission_awards` row in the caller's transaction. V8 supplies this shared posting foundation. Card credit and agent cash transfers remain separate feature branches.
+
 ## Integration prerequisites
 
 - **Identity and wallet provisioning.** Sama and Ahmed agree on trusted actor and resource ID types, account-to-wallet lookup and idempotent provisioning. Accounts owns account and credential writes; Wallet owns wallet writes. The registration coordinator creates the account credential and personal wallet in one local transaction. Future authorized Admin provisioning remains a separate draft capability.
