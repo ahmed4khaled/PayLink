@@ -2342,3 +2342,30 @@ The synchronized Accounts checkout passed `.\mvnw.cmd clean verify` with exit 0:
 | Date | Author | Stage | Tool and model | Prompt | Summary of answer | Verdict and why |
 | --- | --- | --- | --- | --- | --- | --- |
 | 2026-12-12 | Ahmed | F-28-01 to F-28-03 | OpenAI Codex | Fix the missing ElectroCo status timeout, run the Python mock tests in required CI, repair the broken contract link, verify, and update PR #28. | Reused the approved live-biller timeout for status recovery, added deterministic timeout and configuration regression coverage, made all six Python mock tests required in `Build and Test`, and linked the implemented ElectroCo V1 contract. | Local Java, PostgreSQL, Python and Compose verification passed; hosted CI remains pending. No payment redispatch, state ownership change, subscriber inquiry policy, or unrelated provider scope was introduced. |
+
+## AH-CI-01 - CI quality gates (2026-12-13)
+
+Baseline: origin/develop `97828131a03615025bb93aaf757e2b5f250ad7e6`. Work was performed in the isolated `feature/ci-quality-gates` worktree. The workflow keeps push and pull-request triggers; duplicate executions for the same PR commit remain an intentional documented tradeoff. `Build and Test` remains the required status aggregate. Repository rulesets were read and left unchanged.
+
+Implemented separate `Maven Verify`, `Python Provider Tests`, and `OpenAPI Validation` jobs with an `always()` aggregate that accepts only `success` for every required dependency. Maven invokes `clean verify` once per workflow. JaCoCo checks the explicit catalog, fees, fraud and payments domain packages at `0.700001` (strictly greater than 70%); no domain classes are excluded. AH-CI-02 owns image builds and Compose smoke tests; AH-CI-03 owns approved-main local deployment after runner approval.
+
+Local verification on Java 27.0.1 and PostgreSQL 17.12: Maven `clean verify` passed with 262 Surefire tests and 118 Failsafe integration tests, zero failures/errors/skips, zero Checkstyle violations, generated JaCoCo reports, and passed JAR integrity guards. Domain coverage was 353/366 lines (96.448%). A temporary command-line threshold of `0.999999` failed with JaCoCo reporting 0.964480; the POM remains at `0.700001` and the subsequent full `clean verify` passed.
+
+The provider runner found the ElectroCo V1 suite and all six tests passed. Redocly CLI 2.91.0 accepted the OpenAPI 3.1 document with two visible warnings (missing license and localhost server); AJV 8.20.0, ajv-formats 3.0.1 and js-yaml 4.3.3 passed 150 semantic assertions including 31 request/response examples. A temporary copy missing its required `info` object failed lint. `npm audit` reported zero vulnerabilities. The aggregate helper passed when all jobs succeeded and rejected failure, cancelled, skipped and missing results for each dependency. Workflow YAML parsed and job dependencies/triggers were asserted. actionlint was unavailable in the local environment. `git diff --check` passed.
+
+Hosted GitHub Actions have not run for this branch; no hosted success is claimed. No commit, push, merge, Docker image build, Compose smoke test or deployment was performed.
+
+## AH-CI-01 source review corrections (2026-12-13)
+
+Coverage scope boundary: this gate measures production classes under feature-module `domain` packages. It is not a claim that all business orchestration in application-layer packages is covered.
+
+F-CI-01 adds checkout to the `Build and Test` aggregate before it runs the checked-in dependency-result helper. Its name, three mandatory dependencies, `always()` condition, result rejection rules, triggers, permissions, and existing rulesets are preserved.
+
+F-CI-02 broadens JaCoCo's class include to `com/paylink/paylink/*/domain/*`. JaCoCo 0.8.16 `WildcardMatcher` translates `*` to `.*`, so wildcards span `/`; the pattern includes nested domain subpackages and feature owner modules. The Maven workflow also requires a non-empty `target/jacoco.exec`, a report with domain classes and line counters, and verifies that every reported domain class matches the include. The full JaCoCo report goal logged 118 analyzed classes; the XML contained 32 domain class entries, and all 32 matched the broad include. The JaCoCo check reported a 24-class bundle (classes with executable line data); no class was excluded by package selection. No production domain class is excluded; Surefire and Failsafe share the append-enabled execution data. The mandatory line minimum remains `0.700001`; 80% remains non-mandatory.
+
+F-CI-03 removes exact path-count and Path Item key-count assumptions while preserving the full assertions on the three required Payment operations. Regression evidence covers the current document, an unrelated endpoint and Path Item metadata, a missing required Payment operation, and an incompatible required response.
+
+F-CI-04 executes each discovered provider module in a fresh Python standard-library unittest discovery process and fails for no modules, zero discovered tests, import/discovery errors, or failing tests. Focused regressions exercise each condition plus a passing test. F-CI-05 regenerates no lock entries manually: a clean `npm ci`, `npm ls --all`, `npm run validate`, and `npm audit` are recorded in the corrected source review. `actionlint` availability and structural validation are recorded there.
+
+
+Final source review verdict (2026-12-13): **APPROVED FOR PR**, subject to final pre-publication checks. Final corrections preserve the full roadmap deliverable constraints, reject provider modules whose discovered tests are all skipped, state the production-domain-package coverage boundary, and keep the required `Build and Test` status. Publication and hosted-run evidence are recorded in the PR and final publication report after verification.

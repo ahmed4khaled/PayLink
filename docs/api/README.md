@@ -317,6 +317,18 @@ Validation ran on 13 December 2026 in an isolated temporary Node environment out
 
 Validator files were temporary and did not alter application dependencies.
 
+## CI validation
+
+AH-CI-01 keeps the contract checks in the repository so CI does not depend on temporary files. The
+`tools/openapi-validation` development package pins Redocly CLI `2.91.0`, AJV `8.20.0`,
+`ajv-formats` `3.0.1`, and `js-yaml` `4.3.3`. The workflow lints this OpenAPI 3.1 document with
+Redocly's recommended rules and runs the retained AJV semantic and request/response example assertions.
+Focused regression cases verify that unrelated valid paths are accepted and missing or incompatible required
+Payment operations fail validation.
+The validation tooling is a Node development tool, not an application runtime dependency. The known
+missing-license and localhost-server warnings describe this planned contract and remain visible; no
+meaningful lint rules are disabled to suppress them.
+
 ## Outstanding approvals and decisions
 
 1. Instructor confirmation for E19 and existing grading questions, including manual blocks, Fraud policy and status-recovery timing.

@@ -96,12 +96,15 @@ Record the commits and evidence in the PR. Use a merge method that preserves the
 
 ### Continuous integration
 
-GitHub Actions runs the Maven wrapper on pushes to branches and on pull requests
-targeting `main` or `develop`. Pushing the `phase-1` tag also starts the workflow. CI uses Java 27 and
-`./mvnw -B clean verify`. The workflow checks the named unit, web, PostgreSQL and JPA tests ran and passed,
-checks the application JAR excludes test fixtures, and uploads test XML, coverage, and Checkstyle reports.
-All-component image CI, the mock billers, RabbitMQ and local CD are later milestones. The foundation
-Compose stack contains the API and database. See the [delivery plan](docs/adr/ADR-005-local-deployment.md).
+GitHub Actions runs on every branch push, pull requests targeting `main` or `develop`, and the
+`phase-1` tag. CI uses Java 27. The `Maven Verify` job runs `./mvnw -B clean verify` once per workflow,
+including Surefire, architecture and contract tests, PostgreSQL Failsafe tests, Checkstyle, JaCoCo
+reporting and the strict above-70% domain line-coverage gate across all feature-module domain packages, including nested subpackages. The JaCoCo gate measures production classes in feature-module `domain` packages, including nested domain subpackages; it does not establish coverage of all application-layer business orchestration. The Maven job checks for non-empty execution data and an analyzed domain scope. `Python Provider Tests` discovers each provider mock unittest module and requires at least one executed test per module. `OpenAPI Validation` uses pinned Redocly CLI and AJV tooling for
+`docs/api/openapi.yaml`; Payment contract checks allow unrelated valid paths and operations. The stable `Build and Test` aggregate fails unless every validation job succeeds;
+it remains the required GitHub status. Every-push and pull-request triggers are both retained, so a
+feature branch with an open PR executes the workflow twice for a commit. Docker image builds and Compose
+smoke tests are AH-CI-02; approved-main local deployment is AH-CI-03. See the
+[delivery plan](docs/adr/ADR-005-local-deployment.md).
 
 ## Team
 
