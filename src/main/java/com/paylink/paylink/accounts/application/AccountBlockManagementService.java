@@ -12,6 +12,8 @@ import java.util.UUID;
 import com.paylink.paylink.accounts.infrastructure.AccountBlockEntity;
 import com.paylink.paylink.accounts.infrastructure.AccountBlockRepository;
 import com.paylink.paylink.accounts.infrastructure.AccountRepository;
+import com.paylink.paylink.accounts.api.AccountVelocityBlockPort;
+import com.paylink.paylink.accounts.api.AccountVelocityBlockPort.VelocityBlockCommand;
 import com.paylink.paylink.audit.api.AuditPort;
 import com.paylink.paylink.audit.api.AuditPort.AuditFact;
 import com.paylink.paylink.auth.api.ActorContext;
@@ -21,11 +23,12 @@ import com.paylink.paylink.shared.ContractValues;
 import org.springframework.stereotype.Service;
 import org.springframework.context.annotation.Lazy;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.annotation.Propagation;
 
-/** Accounts-owned administrative operations for manual blocks. */
+/** Accounts-owned manual and velocity block lifecycle operations. */
 @Service
 @Lazy
-public class AccountBlockManagementService {
+public class AccountBlockManagementService implements AccountVelocityBlockPort {
     private static final String SOURCE = "ACCOUNTS";
     private final AccountRepository accounts;
     private final AccountBlockRepository blocks;
@@ -38,6 +41,37 @@ public class AccountBlockManagementService {
         this.blocks = blocks;
         this.audit = audit;
         this.clock = clock;
+    }
+
+    /** Accounts owns velocity persistence; the Payment admission transaction owns atomicity. */
+    @Override
+    @Transactional(propagation = Propagation.MANDATORY)
+    public boolean createVelocityBlock(VelocityBlockCommand command) {
+        Objects.requireNonNull(command);
+        if (!(command.actor() instanceof Authenticated payer)
+                || !payer.accountId().equals(command.accountId())) {
+            throw new SecurityException("Velocity block actor must be the authenticated payer");
+        }
+        var persisted = accounts.lockById(command.accountId().value())
+                .orElseThrow(() -> new NoSuchElementException("Account not found: " + command.accountId()));
+        if (persisted.role() != payer.role()) {
+            throw new SecurityException("Authenticated payer role does not match the persisted account");
+        }
+        if (accounts.hasActiveBlock(command.accountId().value())) {
+            return false;
+        }
+        var startsAt = micros(command.attemptedAt());
+        var expiresAt = micros(command.expiresAt());
+        if (!expiresAt.isAfter(startsAt)) {
+            throw new IllegalArgumentException("Velocity block expiry must follow its database-time attempt");
+        }
+        var block = new AccountBlockEntity(UUID.randomUUID(), command.accountId().value(),
+                AccountBlockEntity.Kind.VELOCITY, "VELOCITY_LIMIT_EXCEEDED", startsAt, expiresAt,
+                command.accountId().value(), command.triggeringPaymentId().value().toString());
+        blocks.saveAndFlush(block);
+        appendAudit(payer, "ACCOUNT_VELOCITY_BLOCK_CREATED", "VELOCITY_LIMIT_EXCEEDED",
+                block.id(), micros(clock.instant()));
+        return true;
     }
 
     @Transactional

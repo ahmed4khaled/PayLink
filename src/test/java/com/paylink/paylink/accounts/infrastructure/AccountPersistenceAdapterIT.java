@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.sql.SQLException;
+import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
@@ -17,6 +18,8 @@ import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import com.paylink.paylink.accounts.api.AccountPort;
+import com.paylink.paylink.accounts.api.AccountVelocityBlockPort;
+import com.paylink.paylink.accounts.api.AccountVelocityBlockPort.VelocityBlockCommand;
 import com.paylink.paylink.accounts.application.AccountBlockManagementService;
 import com.paylink.paylink.auth.api.ActorContext;
 import com.paylink.paylink.shared.AccountIdentity.AccountId;
@@ -24,6 +27,7 @@ import com.paylink.paylink.shared.AccountIdentity.AccountRole;
 import com.paylink.paylink.accounts.api.AccountPort.AdmissionBlockStatus;
 import com.paylink.paylink.accounts.api.AccountPort.VerificationLevel;
 import com.paylink.paylink.shared.ContractIds.WalletId;
+import com.paylink.paylink.shared.ContractIds.PaymentId;
 import com.paylink.paylink.shared.ContractIds.CorrelationId;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -54,6 +58,9 @@ class AccountPersistenceAdapterIT {
 
     @Autowired
     private AccountBlockManagementService blockManagement;
+
+    @Autowired
+    private AccountVelocityBlockPort velocityBlocks;
 
     @Autowired
     private JdbcTemplate jdbc;
@@ -330,6 +337,137 @@ class AccountPersistenceAdapterIT {
         }
     }
 
+    @Test
+    void velocityBlockKeepsFraudExpiryAndCannotBeRenewed() {
+        var payerId = saveAccount();
+        var actor = payerActor(payerId);
+        var attemptedAt = Instant.now();
+        var expiry = attemptedAt.plusSeconds(600);
+        var first = new VelocityBlockCommand(payerId, new PaymentId(UUID.randomUUID()), attemptedAt, expiry, actor);
+        var laterAttempt = new VelocityBlockCommand(payerId, new PaymentId(UUID.randomUUID()),
+                attemptedAt.plusSeconds(60), expiry.plusSeconds(60), actor);
+
+        var created = new TransactionTemplate(transactionManager)
+                .execute(status -> velocityBlocks.createVelocityBlock(first));
+        var renewed = new TransactionTemplate(transactionManager)
+                .execute(status -> velocityBlocks.createVelocityBlock(laterAttempt));
+
+        assertEquals(Boolean.TRUE, created);
+        assertEquals(Boolean.FALSE, renewed);
+        assertEquals(1, jdbc.queryForObject("SELECT count(*) FROM account_blocks "
+                + "WHERE account_id = ? AND kind = 'VELOCITY'", Integer.class, payerId.value()));
+        var storedExpiry = jdbc.queryForObject("SELECT expires_at FROM account_blocks "
+                + "WHERE account_id = ? AND kind = 'VELOCITY'", Timestamp.class, payerId.value());
+        assertNotNull(storedExpiry);
+        assertEquals(expiry.truncatedTo(java.time.temporal.ChronoUnit.MICROS), storedExpiry.toInstant());
+        assertEquals(1, jdbc.queryForObject("SELECT count(*) FROM audit_log_entries "
+                + "WHERE action = 'ACCOUNT_VELOCITY_BLOCK_CREATED' AND object_reference = "
+                + "(SELECT block_id::text FROM account_blocks WHERE account_id = ? AND kind = 'VELOCITY')",
+                Integer.class, payerId.value()));
+    }
+
+    @Test
+    void velocityBlockRequiresThePaymentCallerTransaction() {
+        var payerId = saveAccount();
+        var attemptedAt = Instant.now();
+        var command = new VelocityBlockCommand(payerId, new PaymentId(UUID.randomUUID()), attemptedAt,
+                attemptedAt.plusSeconds(600), payerActor(payerId));
+
+        assertThrows(IllegalTransactionStateException.class, () -> velocityBlocks.createVelocityBlock(command));
+        assertEquals(0, jdbc.queryForObject("SELECT count(*) FROM account_blocks "
+                + "WHERE account_id = ? AND kind = 'VELOCITY'", Integer.class, payerId.value()));
+    }
+
+    @Test
+    void manualLiftDoesNotLiftAnIndependentVelocityBlock() {
+        var payerId = saveAccount();
+        var supportId = saveSupport();
+        var payer = payerActor(payerId);
+        var start = Instant.now();
+        var velocity = new VelocityBlockCommand(payerId, new PaymentId(UUID.randomUUID()), start,
+                start.plusSeconds(600), payer);
+        new TransactionTemplate(transactionManager).execute(status -> velocityBlocks.createVelocityBlock(velocity));
+        var manual = blockManagement.createManualBlock(new AccountBlockManagementService.CreateManualBlock(
+                payerId.value(), "MANUAL_REVIEW", start, java.util.Optional.empty(), java.util.Optional.empty()),
+                supportActor(supportId));
+
+        blockManagement.liftManualBlock(payerId.value(), manual.blockId(), "CLEARED", supportActor(supportId));
+
+        var snapshot = new TransactionTemplate(transactionManager).execute(status -> accounts.lockForAdmission(payerId));
+        assertNotNull(snapshot);
+        assertEquals(AdmissionBlockStatus.BLOCKED, snapshot.blockStatus());
+        assertEquals(1, jdbc.queryForObject("SELECT count(*) FROM account_blocks WHERE account_id = ? "
+                + "AND kind = 'VELOCITY' AND lifted_at IS NULL", Integer.class, payerId.value()));
+        assertEquals(1, jdbc.queryForObject("SELECT count(*) FROM account_blocks WHERE block_id = ? "
+                + "AND kind = 'MANUAL' AND lifted_at IS NOT NULL", Integer.class, manual.blockId()));
+    }
+
+    @Test
+    void concurrentVelocityRequestsCreateOneBlockAndOneAudit() throws Exception {
+        var payerId = saveAccount();
+        var actor = payerActor(payerId);
+        var startAt = Instant.now();
+        var command = new VelocityBlockCommand(payerId, new PaymentId(UUID.randomUUID()), startAt,
+                startAt.plusSeconds(600), actor);
+        var executor = Executors.newFixedThreadPool(2);
+        var start = new CountDownLatch(1);
+        try {
+            var first = executor.submit(() -> {
+                start.await();
+                return new TransactionTemplate(transactionManager)
+                        .execute(status -> velocityBlocks.createVelocityBlock(command));
+            });
+            var second = executor.submit(() -> {
+                start.await();
+                return new TransactionTemplate(transactionManager)
+                        .execute(status -> velocityBlocks.createVelocityBlock(command));
+            });
+            start.countDown();
+            var createdCount = (first.get(10, SECONDS) ? 1 : 0) + (second.get(10, SECONDS) ? 1 : 0);
+
+            assertEquals(1, createdCount);
+            assertEquals(1, jdbc.queryForObject("SELECT count(*) FROM account_blocks "
+                    + "WHERE account_id = ? AND kind = 'VELOCITY'", Integer.class, payerId.value()));
+            assertEquals(1, jdbc.queryForObject("SELECT count(*) FROM audit_log_entries "
+                    + "WHERE action = 'ACCOUNT_VELOCITY_BLOCK_CREATED' AND object_reference = "
+                    + "(SELECT block_id::text FROM account_blocks WHERE account_id = ? AND kind = 'VELOCITY')",
+                    Integer.class, payerId.value()));
+        } finally {
+            executor.shutdownNow();
+            assertTrue(executor.awaitTermination(8, SECONDS));
+        }
+    }
+
+    @Test
+    void velocityBlockAndAuditRollbackTogetherWhenAuditFails() {
+        var payerId = saveAccount();
+        var actor = payerActor(payerId);
+        var startAt = Instant.now();
+        var command = new VelocityBlockCommand(payerId, new PaymentId(UUID.randomUUID()), startAt,
+                startAt.plusSeconds(600), actor);
+        jdbc.execute("""
+                CREATE FUNCTION reject_velocity_block_audit() RETURNS trigger LANGUAGE plpgsql AS $$
+                BEGIN
+                    IF NEW.action = 'ACCOUNT_VELOCITY_BLOCK_CREATED' THEN
+                        RAISE EXCEPTION 'audit unavailable';
+                    END IF;
+                    RETURN NEW;
+                END;
+                $$
+                """);
+        jdbc.execute("CREATE TRIGGER reject_velocity_block_audit BEFORE INSERT ON audit_log_entries "
+                + "FOR EACH ROW EXECUTE FUNCTION reject_velocity_block_audit()");
+        try {
+            assertThrows(RuntimeException.class, () -> new TransactionTemplate(transactionManager)
+                    .execute(status -> velocityBlocks.createVelocityBlock(command)));
+            assertEquals(0, jdbc.queryForObject("SELECT count(*) FROM account_blocks "
+                    + "WHERE account_id = ? AND kind = 'VELOCITY'", Integer.class, payerId.value()));
+        } finally {
+            jdbc.execute("DROP TRIGGER reject_velocity_block_audit ON audit_log_entries");
+            jdbc.execute("DROP FUNCTION reject_velocity_block_audit()");
+        }
+    }
+
     private AccountId saveAccount() {
         var id = new AccountId(UUID.randomUUID());
         repository.saveAndFlush(new AccountEntity(id, "+201001" + PHONE_SUFFIX.incrementAndGet(), "Sama Sayed",
@@ -342,6 +480,11 @@ class AccountPersistenceAdapterIT {
         repository.saveAndFlush(new AccountEntity(id, "+201002" + PHONE_SUFFIX.incrementAndGet(), "Support Agent",
                 AccountRole.SUPPORT, VerificationLevel.VERIFIED));
         return id;
+    }
+
+    private static ActorContext.Authenticated payerActor(AccountId payerId) {
+        return new ActorContext.Authenticated(payerId, AccountRole.CUSTOMER,
+                new CorrelationId(UUID.randomUUID()));
     }
 
     private static ActorContext.Authenticated supportActor(AccountId id) {
