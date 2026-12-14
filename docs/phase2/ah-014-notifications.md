@@ -111,7 +111,7 @@ PostgreSQL Testcontainers integration coverage verifies the exact production V1�
 
 Retry budget is read from current configuration when a row is claimed or an expired lease is recovered; each in-flight claim snapshots its budget for completion. Lowering the configured limit terminalizes eligible rows that have already consumed the new limit.
 
-The original feature verification passed before migration integration. Final verification against the integrated V1–V10 baseline is being rerun before publication; its exact results will be recorded here and in the source-review report. V7–V10 are production migrations on the current develop baseline, not test-only copies. V11 remains Notifications-owned and follows those integrated migrations.
+Final `.mvnw.cmd clean verify` against the integrated baseline passed: 332 Surefire tests and 178 Failsafe/Testcontainers tests, with zero failures, errors or skips; Checkstyle reported zero violations and all coverage gates passed. The six Python ElectroCo mock tests passed. JaCoCo line/branch coverage is 92.1%/76.1% overall, 85.0%/77.6% across Notifications packages, and 90.0%/94.7% for the Notifications domain package. Fresh installation and upgrades from V4, V5 and V6 were verified through production V11. V7–V10 are production migrations on the current develop baseline, not test-only copies. V11 is Notifications-owned and follows those integrated migrations.
 
 ## Future integration and compatibility
 
