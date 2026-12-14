@@ -47,12 +47,12 @@ Describes the internal authentication capability and database-backed login-sessi
 
 **Main Functions:**
 
-- Authenticate account credentials through Spring Security's injected `PasswordEncoder` interface, configured with `Argon2PasswordEncoder` (Argon2id).
-- Own `login_sessions` when implemented; session-token hashes only are stored. The existing `account_credentials` table and password hashing remain Accounts-owned under ADR-001.
-- Track failed logins and apply the configured rate-limit and lockout policy; policy values remain open for team/TA approval.
+- Obtain phone and password verification through the Accounts-owned `AccountCredentialVerifier`; its adapter uses the existing `CredentialService` and Argon2id encoder.
+- Own `login_sessions`; store session-token digests only. The existing `account_credentials` table and password hashing remain Accounts-owned under ADR-001.
+- Treat unknown phone, missing credential and incorrect password as the same public failure. E06 lockout remains pending policy confirmation and is not enabled.
 - Create sessions using cryptographically secure random tokens and persist only their secure hashes.
-- Validate cookie tokens against persisted sessions and reject expired or revoked sessions.
-- Revoke the current session on logout and all active account sessions on logout from all devices.
+- Validate opaque bearer tokens against persisted sessions and reject idle, absolute-expired or revoked sessions.
+- Revoke the current session on logout. Multiple concurrent sessions are allowed by the current technical default.
 - Provide authentication to protected requests and establish account identity and authorities for authorization.
 - Initiate password changes and reset workflows without assuming unspecified verification or expiry rules.
 
@@ -60,7 +60,7 @@ Describes the internal authentication capability and database-backed login-sessi
 
 Authentication may depend on Accounts for account identity and status, but it does not own wallet, ledger, payment, or biller operations. Accounts owns current credential persistence and hashing; session records belong to Authentication when implemented. No roles table is added; the account's role remains part of the account record.
 
-The exact login identifier remains unspecified. The user approved deferring its selection on 2026-11-25 until account provisioning is defined for Customer, Agent, Admin, and Support. Rationale: the brief selects no credential key, and choosing one would invent a requirement. This records user approval, not team/TA approval; the design does not assume phone, email, username, or another key.
+The team selected normalized phone as the login identifier in D14. Authentication uses the same Accounts-owned E.164 normalization as registration. E02 privileged demo provisioning and E05 password reset remain unspecified.
 
 ### 2.3 Biller Catalog Module
 
@@ -275,9 +275,9 @@ The modules cooperate to complete the main PayLink payment workflow.
 ### Authentication Interactions
 
 - A login request is verified by Authentication against account and credential data; successful authentication creates a persisted login session.
-- For protected requests, the Authentication Filter passes the configured cookie token to SessionManager, which validates it through LoginSessionRepository before populating SecurityContext.
+- For protected requests, the future Authentication Filter passes the opaque bearer token to the session use case, which validates it before constructing trusted request identity. HTTP composition is outside the current implementation.
 - Authentication obtains account identity, status, and role from Accounts; it does not accept client-supplied authorities.
-- Credential persistence and hashing currently belong to Accounts under ADR-001. Session persistence belongs to Authentication when implemented. Wallet, payment, biller, and ledger responsibilities remain in their existing modules.
+- Credential persistence and hashing belong to Accounts under ADR-001. Authentication owns session persistence. Wallet, payment, biller, and ledger responsibilities remain in their existing modules.
 
 ## 5. Module Dependency Rules
 
@@ -303,7 +303,7 @@ To maintain separation between modules, the following rules apply:
 | Module | Main Responsibility |
 |---|---|
 | Accounts and Wallet | Accounts, verification, balances, and wallet transactions |
-| Authentication | Credential verification and database-backed session lifecycle |
+| Authentication | Login orchestration and database-backed opaque session lifecycle; credentials remain Accounts-owned |
 | Biller Catalog | Biller and service information |
 | Payment Processing | Payment workflow and lifecycle |
 | Biller Integration | External biller communication |

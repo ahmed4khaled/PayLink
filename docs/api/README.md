@@ -94,7 +94,7 @@ The amount is an exact non-negative decimal within `NUMERIC(18,2)` and has at mo
 - Business dates and fraud attribution use Africa/Cairo under D24, but are not exposed in these three DTOs.
 - Quotes expire five minutes after creation under D30. A quote is expired when current time reaches `expiresAt`.
 - D31 sets a configurable subscriber inquiry deadline per provider, with a five-second default. Timeout returns 503 without creating an accepted quote, payment or hold. E19 instructor confirmation remains pending. D31 adds no retry policy.
-- ElectroCo's inspected baseline leaves the inquiry deadline unset. Implementing D31 requires a configuration change. Submission and status recovery currently use the separate `ELECTROCO_V1_PAYMENT_TIMEOUT` setting with a ten-second default.
+- ElectroCo inquiry uses `ELECTROCO_V1_INQUIRY_TIMEOUT`, default `PT5S`, independently of the ten-second `ELECTROCO_V1_PAYMENT_TIMEOUT` used for submission and status recovery.
 
 ### Schema and server-side enforcement
 

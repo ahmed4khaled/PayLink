@@ -33,21 +33,18 @@ public final class ElectroCoV1Adapter implements BillerAdapter {
     private static final Currency EGP = Currency.getInstance("EGP");
     private final URI baseUri;
     private final Duration paymentTimeout;
-    private final Optional<Duration> inquiryTimeout;
+    private final Duration inquiryTimeout;
     private final HttpClient httpClient;
     private final ObjectMapper objectMapper;
 
     public ElectroCoV1Adapter(
             @Value("${electroco.v1.base-url:http://localhost:8081}") URI baseUri,
             @Value("${electroco.v1.payment-timeout:PT10S}") Duration paymentTimeout,
-            @Value("${electroco.v1.inquiry-timeout:}") String inquiryTimeout,
+            @Value("${electroco.v1.inquiry-timeout:PT5S}") Duration inquiryTimeout,
             ObjectMapper objectMapper) {
         this.baseUri = baseUri;
         this.paymentTimeout = requirePositiveTimeout(paymentTimeout, "electroco.v1.payment-timeout");
-        this.inquiryTimeout = inquiryTimeout.isBlank()
-                ? Optional.empty()
-                : Optional.of(requirePositiveTimeout(
-                        Duration.parse(inquiryTimeout), "electroco.v1.inquiry-timeout"));
+        this.inquiryTimeout = requirePositiveTimeout(inquiryTimeout, "electroco.v1.inquiry-timeout");
         this.httpClient = HttpClient.newHttpClient();
         this.objectMapper = objectMapper;
     }
@@ -68,7 +65,7 @@ public final class ElectroCoV1Adapter implements BillerAdapter {
         request.put("meterNumber", meter);
         request.put("traceId", inquiry.traceId().value().toString());
         try {
-            var response = send("POST", "/v1/inquiries", request, inquiryTimeout);
+            var response = send("POST", "/v1/inquiries", request, Optional.of(inquiryTimeout));
             if (response.statusCode() == 503) {
                 return unavailable("provider-unavailable");
             }

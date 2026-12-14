@@ -23,7 +23,7 @@ Apply authority in this order: official Student Brief, explicit instructor clari
 | D13 | Accepted with implementation constraints | Credit 40% of the service fee exactly once on eligible successful completion. Record commission and post it with capture in one transaction to the agent payer’s wallet under D19. |
 | D14 | Accepted with implementation constraints | Customer registration uses full name, normalized unique phone and password. Phone is the login lookup key, with separate internal ID. D19 selects the agent provisioning authority. Demo credential details and graded scope remain separate. AQ-01, AQ-04, E02. |
 | D15 | Team-approved proposal awaiting TA confirmation | Audited mock verification approved by an authorized Admin. AQ-02. |
-| D16 | Accepted; bearer implementation approved by Ahmed 2026-12-13 | Internal Spring Security with database-backed opaque bearer sessions. Generate cryptographically secure random tokens, store only token digests, and enforce expiry and revocation. Derive `ActorContext` from trusted server-side authentication via `Authorization: Bearer`. Ignore client-supplied payer IDs and roles as sources of identity. Sama owns implementation. JWT and external identity providers are outside this design. AQ-04 and E03–E06 remain separate. |
+| D16 | Accepted; bearer implementation approved by Ahmed 2026-12-13; technical policy adopted for implementation 2026-12-13 | Internal database-backed opaque bearer sessions. Generate 256-bit tokens with `SecureRandom`, persist SHA-256 digests only, and enforce absolute expiry, idle expiry and revocation. Derive `ActorContext` from current Accounts-owned identity and role facts. Ignore client-supplied payer IDs and roles as identity. Allow concurrent sessions on separate devices; logout revokes the presented session. JWT/external identity are out of scope. Session policy E03/E04 and failure lockout E06 remain subject to instructor confirmation; adopted defaults are recorded in the Authentication design. |
 | D17 | Accepted with implementation constraints | Argon2id preferred, BCrypt fallback only for compatibility, with a detectable encoder policy. Never store plaintext credentials. |
 | D18 | Accepted with implementation constraints | RBAC and resource ownership. Authorized Admins provision agents. Customer self-registration grants only the Customer role. Agents may pay bills for others using their own wallet and may fund a customer wallet through D47. Bill payment grants no permission to debit another wallet. D19/D47. |
 | D19 | Team Accepted — Instructor Confirmation Pending where applicable | Customers and agents each have a personal wallet and share one payment workflow. The authenticated payer funds the full payment and is the subject of balance, daily limit, velocity and block checks, holds, capture, release and failed-payment refunds. Agents can pay bills on behalf of others and receive 40% of the service fee exactly once at successful completion in the financial transaction. Authorized Admins alone create agents. Customers self-register. The payer is distinct from the bill owner and biller subscriber identifier. External cash arrangements are outside bill payment. FR-17, D13/D18, E07. |
@@ -76,11 +76,11 @@ Apply authority in this order: official Student Brief, explicit instructor clari
 | ID | Status | Record and cross-reference |
 |---|---|---|
 | E01 | Accepted with implementation constraints | Support SMS, Email and Push per §3.1. SMS and Push required on successful and failed outcomes per FR-22. D39 still governs unapproved extensions to retry scope. |
-| E02 | Proposed | Secure demo provisioning of privileged accounts. Sama. AQ-04/D14/D16. |
-| E03 | Proposed | Maximum eight-hour session lifetime, 30-minute inactivity timeout. Sama. D16. |
-| E04 | Deferred | Concurrent session policy. Sama. D16. |
-| E05 | Deferred | Password reset policy. Sama. D16. |
-| E06 | Proposed | Five failed logins followed by a configurable 15-minute restriction. Sama. D16. |
+| E02 | Proposed; not implemented | Secure demo provisioning of privileged accounts. No bootstrap credential or provisioning flow selected. Sama. AQ-04/D14/D16. |
+| E03 | Proposed; technical default adopted for this implementation, instructor confirmation pending | Maximum eight-hour absolute lifetime and 30-minute inactivity timeout, configurable. Sama. D16. |
+| E04 | Deferred; technical default adopted for this implementation, instructor confirmation pending | Multiple concurrent sessions are allowed; each session is independently revocable. Sama. D16. |
+| E05 | Deferred; outside this implementation | Password reset policy, identity proof and reset expiry remain unspecified. Sama. D16. |
+| E06 | Proposed; outside this implementation pending policy confirmation | Five failed logins followed by a configurable 15-minute restriction. Not enforced until the lockout policy and user-facing recovery behavior are confirmed. Sama. D16. |
 | E07 | Superseded by D19 | Earlier customer-funded delegated-payment preference was set aside by the previous D19 deferral. The 3 December 2026 decision resolves funding in favor of the agent’s own wallet and preserves paying on behalf of another person. |
 | E08 | Accepted with implementation constraints | No credit for an uncertain card top-up. Query the same merchant reference and prevent duplicate provider charges and local credits. D20. |
 | E09 | Ahmed-approved implementation baseline · TA pending | Attribute exposure to the original admission business date in Africa/Cairo and persist timestamps as UTC instants. Completion, failure, reconciliation and recovery leave attribution on the original date. D23–D24. |
@@ -118,7 +118,7 @@ The team’s approval date for D19, D21, D47 and E17 is **3 December 2026**, as 
 | AQ-01 | Accepted with implementation constraints | Prior brief did not prescribe fields. D14 supplies registration fields by team decision. Confirm graded auth scope. |
 | AQ-02 | Team-approved proposal awaiting TA confirmation | D15 offers audited Admin verification. Approval workflow/evidence needs confirmation. |
 | AQ-03 | Accepted with implementation constraints | D20/E08 specify deterministic mock outcomes and uncertainty. Limits and provider details remain open. |
-| AQ-04 | Accepted with implementation constraints | Preserve internal auth and D14 phone lookup. D19 resolves who may create agent accounts by team decision. Credential lifecycle, demo provisioning and reset remain E02/E05 and the graded auth scope remains open. |
+| AQ-04 | Accepted with implementation constraints | Internal auth and D14 phone lookup are implemented as an internal capability. D19 resolves who may create agent accounts. Credential lifecycle beyond registration/login, demo provisioning and reset remain E02/E05; graded auth scope remains open. |
 | AQ-05 | Ahmed-approved implementation baseline · Instructor confirmation pending | Inquiry failure creates no accepted quote, payment or hold. D31 defines the deadline. E19 tracks instructor confirmation and adds no retry policy. |
 | AQ-06 | Accepted with implementation constraints | D30 selects expiration and reconfirmation. Change detection details remain a contract task. |
 | AQ-07 | Deferred | Completed refund remains optional. Eligibility, amount, funding and reversal remain open. D29. |
@@ -131,6 +131,20 @@ The team’s approval date for D19, D21, D47 and E17 is **3 December 2026**, as 
 | AQ-14 | Ahmed-approved implementation baseline · TA pending | D22–D23, D25–D26 and E09–E10 settle implementation of the fee bases, exposure, admission date, qualifying attempts and rolling window. D48–D49 add fixed block lifecycle and deterministic reason precedence. Grading interpretation remains open. |
 | AQ-15 | Accepted with implementation constraints | Keep previously approved +1/+5/+15 from first Unknown entry. Instructor confirmation remains pending. D28. |
 | AQ-16 | Team-approved proposal awaiting TA confirmation | Brief §2.6 explicitly covers SMS/email. Generalized push retries and counting remain D39. |
+
+## Team approval update — Velocity decisions (2026-12-13)
+
+Under the team's explicit authorization on 13 December, the following technical choices are approved for implementation and review. This update supersedes the earlier Ahmed-only approval labels for these choices. It does not claim an instructor response.
+
+| Decision | Team-approved choice | Technical basis and approval boundary |
+|---|---|---|
+| D26 | Count each distinct authenticated, valid new initiation exactly once when it reaches attempt recording, including later limit, insufficient-funds or provider rejection. Exclude malformed/unauthenticated requests, replay, idempotency conflict and a request rejected by an active block. | Counts real new payer intent without inflating velocity through retries or blocked attempts; attempt persistence stays in Fraud. Instructor grading interpretation remains pending. |
+| E10 | Use `(currentAttemptTime - configured rollingWindow, currentAttemptTime]`; defaults are 60 seconds, five allowed attempts, sixth rejected. Threshold and window remain Fraud configuration. | Exclusive lower bound prevents counting an attempt exactly one full window old; inclusive upper bound includes the current attempt once. Instructor grading interpretation remains pending. |
+| D48 | Set expiry to triggering attempt time plus configured block duration (default ten minutes). At expiry equality the block is inactive. While any block is active, do not record another qualifying attempt or renew/extend a block. Manual blocks keep their separate lifecycle. Accounts owns persistence/enforcement. | Fixed expiry prevents repeated requests extending a lockout; account-row serialization and active-block checks prevent duplicate active blocks. Instructor grading interpretation remains pending. |
+| AQ-10 / D27 | Reject a new admission with `ACCOUNT_BLOCKED` before Payment or attempt effects; preserve idempotent replay, authorized lookup and outcome handling for already admitted work. | The block gate applies at admission only; it must not cancel valid work already admitted. Instructor grading interpretation for manual blocks remains pending. |
+| AQ-14 | Apply the accepted Fraud basis as a whole: principal-only inclusive single bounds; projected daily exposure adds principal plus fee and permits equality; exposure remains for funds-held/sent/unknown/completed and failed while held, attributed to the original Cairo business date; restore capacity only after effective financial release; combine D26/E10 attempt rules and D48/D49 fixed expiry/reason order. | Keeps Fraud policy inputs consistent with the ledger and the payer's original admission date. These technical choices are team-approved; grading interpretation remains pending. |
+
+The pending rows in `instructor-clarifications.md` remain open as grading questions. No recorded requirement makes instructor confirmation a prerequisite for code review or implementation. The active GitHub ruleset, rather than these grading questions, controls repository merging; see the recorded PR status in `prompt-log.md`.
 
 ## Corrections carried forward
 

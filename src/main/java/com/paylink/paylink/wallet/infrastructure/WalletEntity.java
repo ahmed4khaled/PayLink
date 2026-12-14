@@ -35,4 +35,8 @@ public class WalletEntity {
     public UUID id() {
         return id;
     }
+
+    public UUID accountId() {
+        return accountId;
+    }
 }
