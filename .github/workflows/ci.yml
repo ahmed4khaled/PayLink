@@ -1,4 +1,3 @@
-
 name: PayLink CI
 
 on:
@@ -16,10 +15,9 @@ permissions:
   contents: read
 
 jobs:
-  build-and-test:
-    name: Build and Test
+  maven_verify:
+    name: Maven Verify
     runs-on: ubuntu-latest
-
     steps:
       - name: Checkout Repository
         uses: actions/checkout@v7
@@ -34,69 +32,27 @@ jobs:
       - name: Verify Java Version
         run: java -version
 
-      - name: Set up Python 3.13
-        uses: actions/setup-python@v6
-        with:
-          python-version: '3.13'
-
-      - name: Run ElectroCo V1 Mock Tests
-        working-directory: mocks/electroco-v1
-        run: python -m unittest -v test_server.py
-
       - name: Build, Test with PostgreSQL, and Check Style
         run: ./mvnw -B clean verify
 
       - name: Verify required test and coverage reports
         run: |
-          python3 - <<'PY'
-          from pathlib import Path
-          from xml.etree import ElementTree
-          from zipfile import ZipFile
+          python3 scripts/ci/test_maven_report_guard.py
+          python3 scripts/ci/maven_report_guard.py
 
-          required = {
-              "surefire-reports/TEST-com.paylink.paylink.PaylinkApplicationTests.xml": {
-                  "contextLoads",
-                  "servesOpenApiAndSwaggerUi",
-              },
-              "surefire-reports/TEST-com.paylink.paylink.shared.MoneyTests.xml": {
-                  "addsAndSubtractsExactly",
-                  "preservesPrecisionWithoutChoosingARoundingPolicy",
-                  "rejectsArithmeticAcrossCurrencies",
-              },
-              "failsafe-reports/TEST-com.paylink.paylink.PostgresMigrationIT.xml": {
-                  "migratesOnceAcrossApplicationRestarts",
-                  "defaultMigrationLocationExcludesTestFixture",
-              },
-              "failsafe-reports/TEST-com.paylink.foundationfixture.JpaFoundationIT.xml": {
-                  "validatesMigratedSchemaAndPersistsAcrossTransactions",
-                  "rollsBackFlushedInsert",
-                  "rejectsSchemaWithoutMappedTable",
-                  "pessimisticWriteLockBlocksIndependentTransactionUntilRelease",
-              },
-          }
-          for report, expected in required.items():
-              suite = ElementTree.parse(Path("target") / report)
-              passed = {
-                  case.attrib["name"] for case in suite.findall("testcase")
-                  if all(case.find(state) is None for state in ("failure", "error", "skipped"))
-              }
-              if not expected <= passed:
-                  raise SystemExit(f"{report}: required tests did not pass: {sorted(expected - passed)}")
+      - name: Checksum verified executable JAR
+        run: |
+          cd target
+          sha256sum paylink-0.0.1-SNAPSHOT.jar > paylink-0.0.1-SNAPSHOT.jar.sha256
 
-          if not Path("target/site/jacoco/jacoco.xml").is_file():
-              raise SystemExit("JaCoCo did not generate its XML report")
-
-          with ZipFile(next(Path("target").glob("paylink-*.jar"))) as jar:
-              forbidden = (
-                  "BOOT-INF/classes/db/foundation-test/",
-                  "BOOT-INF/classes/db/jpa-foundation-test/",
-                  "BOOT-INF/classes/com/paylink/foundationfixture/",
-                  "BOOT-INF/classes/com/paylink/paylink/PostgresMigrationIT.class",
-                  "BOOT-INF/lib/testcontainers",
-              )
-              if any(name.startswith(forbidden) for name in jar.namelist()):
-                  raise SystemExit("Test-only code, dependencies or migrations in the application JAR")
-          PY
+      - name: Upload verified executable JAR
+        uses: actions/upload-artifact@v7
+        with:
+          name: paylink-verified-application
+          path: |
+            target/paylink-0.0.1-SNAPSHOT.jar
+            target/paylink-0.0.1-SNAPSHOT.jar.sha256
+          if-no-files-found: error
 
       - name: Upload verification reports
         if: ${{ !cancelled() }}
@@ -109,3 +65,138 @@ jobs:
             target/site/jacoco/
             target/checkstyle-result.xml
           if-no-files-found: warn
+
+  python_provider_tests:
+    name: Python Provider Tests
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v7
+
+      - name: Set up Python 3.13
+        uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+
+      - name: Run all provider mock test modules
+        run: |
+          python scripts/ci/test_provider_test_runner.py
+          python scripts/ci/provider_test_runner.py
+
+  openapi_validation:
+    name: OpenAPI Validation
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v7
+
+      - name: Set up Node.js 22
+        uses: actions/setup-node@v6
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: tools/openapi-validation/package-lock.json
+
+      - name: Install pinned OpenAPI validation tools
+        run: npm ci --prefix tools/openapi-validation
+
+      - name: Lint OpenAPI 3.1 document and validate contract examples
+        run: npm run --prefix tools/openapi-validation validate
+
+  docker_build_and_smoke:
+    name: Docker Build and Smoke Test
+    runs-on: ubuntu-latest
+    needs:
+      - maven_verify
+    env:
+      COMPOSE_PROJECT_NAME: paylink-ci-docker-smoke-${{ github.run_id }}-${{ github.run_attempt }}
+      PAYLINK_API_IMAGE: paylink-api:ci-${{ github.run_id }}-${{ github.run_attempt }}
+      ELECTROCO_MOCK_IMAGE: paylink-electroco-v1-mock:ci-${{ github.run_id }}-${{ github.run_attempt }}
+      POSTGRES_DB: paylink_ci
+      POSTGRES_USER: paylink_ci
+      POSTGRES_PASSWORD: paylink-ci-test-only
+      MANAGEMENT_ENDPOINT_HEALTH_SHOW_DETAILS: always
+      MANAGEMENT_ENDPOINT_HEALTH_SHOW_COMPONENTS: always
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v7
+
+      - name: Download verified executable JAR
+        uses: actions/download-artifact@v7
+        with:
+          name: paylink-verified-application
+          path: target
+
+      - name: Verify downloaded artifact checksum
+        run: |
+          cd target
+          sha256sum --check paylink-0.0.1-SNAPSHOT.jar.sha256
+
+      - name: Build application runtime image from verified JAR
+        run: docker build --pull --tag "$PAYLINK_API_IMAGE" .
+
+      - name: Build implemented ElectroCo V1 mock image
+        run: docker build --pull --tag "$ELECTROCO_MOCK_IMAGE" --file mocks/electroco-v1/Dockerfile mocks/electroco-v1
+
+      - name: Verify Java runtime version
+        run: |
+          docker run --rm --entrypoint java "$PAYLINK_API_IMAGE" -version 2>&1 | tee runtime-java-version.txt
+          grep -q 'version "27' runtime-java-version.txt
+
+      - name: Validate effective Compose configuration
+        run: docker compose -p "$COMPOSE_PROJECT_NAME" config --quiet
+
+      - name: Start PostgreSQL, application, and provider mock
+        run: docker compose -p "$COMPOSE_PROJECT_NAME" up --detach --no-build --wait --wait-timeout 180
+
+      - name: Verify every packaged Flyway migration is applied
+        run: |
+          python3 scripts/ci/test_flyway_migration_guard.py
+          python3 scripts/ci/flyway_migration_guard.py --jar target/paylink-0.0.1-SNAPSHOT.jar
+
+      - name: Run bounded runtime smoke assertions
+        run: |
+          python3 scripts/ci/test_docker_smoke.py
+          python3 scripts/ci/docker_smoke.py --api-base-url http://127.0.0.1:8080 --provider-base-url http://127.0.0.1:8081 --timeout 60 --request-timeout 5
+
+      - name: Collect Compose diagnostics on failure
+        if: failure()
+        shell: bash
+        run: |
+          docker compose -p "$COMPOSE_PROJECT_NAME" ps --all || true
+          docker compose -p "$COMPOSE_PROJECT_NAME" logs --no-color --timestamps > docker-compose-diagnostics.txt 2>&1 || true
+
+      - name: Upload Compose diagnostics
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: paylink-docker-smoke-diagnostics
+          path: docker-compose-diagnostics.txt
+          if-no-files-found: ignore
+
+      - name: Remove isolated CI Compose resources
+        if: always()
+        run: docker compose -p "$COMPOSE_PROJECT_NAME" down --volumes --remove-orphans --timeout 20
+
+  build_and_test:
+    name: Build and Test
+    runs-on: ubuntu-latest
+    needs:
+      - maven_verify
+      - python_provider_tests
+      - openapi_validation
+      - docker_build_and_smoke
+    if: ${{ always() }}
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v7
+
+      - name: Require every validation job to succeed
+        env:
+          MAVEN_VERIFY_RESULT: ${{ needs.maven_verify.result }}
+          PYTHON_PROVIDER_TESTS_RESULT: ${{ needs.python_provider_tests.result }}
+          OPENAPI_VALIDATION_RESULT: ${{ needs.openapi_validation.result }}
+          DOCKER_SMOKE_RESULT: ${{ needs.docker_build_and_smoke.result }}
+        run: |
+          python3 scripts/ci/test_require_validation_success.py
+          python3 scripts/ci/require-validation-success.py

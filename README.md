@@ -42,16 +42,16 @@ The example values are placeholders for local development only.
 ### Run the stack
 
 ```sh
-docker compose up --build -d
+./mvnw -B clean package
+docker compose up --build --detach --wait
 docker compose ps
 curl --fail http://localhost:8080/actuator/health
 ```
 
-Wait until both `paylink-db` and `paylink-api` report `healthy`. The API waits for the PostgreSQL health
-check before starting. Its health check calls `/actuator/health`.
+The API image uses the executable JAR produced by the Maven package build; the Docker build does not run Maven again. Compose waits for PostgreSQL and the ElectroCo V1 mock before starting the API. Check that `db`, `electroco-mock`, and `api` report `healthy`. The API health check calls `/actuator/health`. Host ports default to 5432, 8080, and 8081; set `POSTGRES_PORT`, `PAYLINK_API_PORT`, or `ELECTROCO_MOCK_PORT` in `.env` when those ports are already in use.
 Flyway is the only schema manager. It uses the configured PostgreSQL data source and looks for production
 migrations in `classpath:db/migration`. Hibernate validates mapped tables without creating or updating them.
-Open Session in View is disabled. V1–V6 create the production schema on startup. Business JPA mappings
+Open Session in View is disabled. Versioned production migrations in `classpath:db/migration` create the schema on startup. Business JPA mappings
 remain future work. The migration and JPA fixtures are exclusive to the test source set.
 See the [database foundation](docs/phase2/database-foundation.md#local-verification-and-owner-review)
 for the focused PostgreSQL test and migration review rules.
@@ -96,12 +96,13 @@ Record the commits and evidence in the PR. Use a merge method that preserves the
 
 ### Continuous integration
 
-GitHub Actions runs the Maven wrapper on pushes to branches and on pull requests
-targeting `main` or `develop`. Pushing the `phase-1` tag also starts the workflow. CI uses Java 27 and
-`./mvnw -B clean verify`. The workflow checks the named unit, web, PostgreSQL and JPA tests ran and passed,
-checks the application JAR excludes test fixtures, and uploads test XML, coverage, and Checkstyle reports.
-All-component image CI, the mock billers, RabbitMQ and local CD are later milestones. The foundation
-Compose stack contains the API and database. See the [delivery plan](docs/adr/ADR-005-local-deployment.md).
+GitHub Actions runs on every branch push, pull requests targeting `main` or `develop`, and the
+`phase-1` tag. CI uses Java 27. The `Maven Verify` job runs `./mvnw -B clean verify` once per workflow,
+including Surefire, architecture and contract tests, PostgreSQL Failsafe tests, Checkstyle, JaCoCo
+reporting and the strict above-70% domain line-coverage gate across all feature-module domain packages, including nested subpackages. The JaCoCo gate measures production classes in feature-module `domain` packages, including nested domain subpackages; it does not establish coverage of all application-layer business orchestration. The Maven job checks for non-empty execution data and an analyzed domain scope. `Python Provider Tests` discovers each provider mock unittest module and requires at least one executed test per module. `OpenAPI Validation` uses pinned Redocly CLI and AJV tooling for
+`docs/api/openapi.yaml`; Payment contract checks allow unrelated valid paths and operations. The stable `Build and Test` aggregate fails unless every validation job succeeds;
+it remains the required GitHub status. Every-push and pull-request triggers are both retained, so a
+feature branch with an open PR executes the workflow twice for a commit. `Docker Build and Smoke Test` downloads and checksum-verifies the JAR from `Maven Verify`, builds the application runtime and ElectroCo V1 mock images, then starts an isolated Compose project. It extracts every versioned production migration from that JAR and verifies each version/script has a successful PostgreSQL Flyway history row, then checks Actuator and database health, generated OpenAPI, and provider health. The application currently has no business REST controller, so this smoke job does not claim a payment or application-to-provider business flow. It collects Compose logs on failure and removes only its run-scoped project and volume. The stable `Build and Test` aggregate requires this job as well as Maven, provider, and OpenAPI validation. Approved-main local deployment remains AH-CI-03. See the [delivery plan](docs/adr/ADR-005-local-deployment.md).
 
 ## Team
 

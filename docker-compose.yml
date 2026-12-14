@@ -2,14 +2,13 @@
 services:
   db:
     image: postgres:17
-    container_name: paylink-db
     restart: unless-stopped
     environment:
       POSTGRES_DB: ${POSTGRES_DB}
       POSTGRES_USER: ${POSTGRES_USER}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
     ports:
-      - "5432:5432"
+      - "${POSTGRES_PORT:-5432}:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
     healthcheck:
@@ -22,10 +21,10 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
-    container_name: paylink-api
+    image: ${PAYLINK_API_IMAGE:-paylink-api:local}
     restart: unless-stopped
     ports:
-      - "8080:8080"
+      - "${PAYLINK_API_PORT:-8080}:8080"
     environment:
       SPRING_DATASOURCE_URL: jdbc:postgresql://db:5432/${POSTGRES_DB}
       SPRING_DATASOURCE_USERNAME: ${POSTGRES_USER}
@@ -33,6 +32,8 @@ services:
       ELECTROCO_V1_BASE_URL: http://electroco-mock:8081
       ELECTROCO_V1_PAYMENT_TIMEOUT: ${ELECTROCO_V1_PAYMENT_TIMEOUT:-PT10S}
       ELECTROCO_V1_INQUIRY_TIMEOUT: ${ELECTROCO_V1_INQUIRY_TIMEOUT:-PT5S}
+      MANAGEMENT_ENDPOINT_HEALTH_SHOW_DETAILS: ${MANAGEMENT_ENDPOINT_HEALTH_SHOW_DETAILS:-never}
+      MANAGEMENT_ENDPOINT_HEALTH_SHOW_COMPONENTS: ${MANAGEMENT_ENDPOINT_HEALTH_SHOW_COMPONENTS:-never}
     depends_on:
       db:
         condition: service_healthy
@@ -49,10 +50,10 @@ services:
     build:
       context: ./mocks/electroco-v1
       dockerfile: Dockerfile
-    container_name: paylink-electroco-v1-mock
+    image: ${ELECTROCO_MOCK_IMAGE:-paylink-electroco-v1-mock:local}
     restart: unless-stopped
     ports:
-      - "8081:8081"
+      - "${ELECTROCO_MOCK_PORT:-8081}:8081"
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8081/health')"]
       interval: 5s
