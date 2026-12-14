@@ -125,7 +125,7 @@ Other Section 4 Phase 1 items: `docs/prompt-log.md`, `docs/requirements.md`, and
 | AQ-01 registration fields | Not specified. | Open; no fields invented. |
 | AQ-02 verification approval | Upgrade required; actor/evidence not specified. | Open. |
 | AQ-03 simulated-card rules | Simulated card top-up required; limits/failure rules not specified. | Open. |
-| AQ-04 agent authentication | Internal PayLink authentication is approved. Agent identity provisioning, credential lifecycle, and the login key are not specified by requirements. | Partly resolved: the user approved deferring login-identifier selection until provisioning is defined for all roles (2026-11-25). **Reason:** the brief selects no credential key, so choosing one would invent a requirement. This records user approval, not team/TA approval. Agent provisioning and credential lifecycle remain open. |
+| AQ-04 agent authentication | Internal PayLink authentication is approved. Agent provisioning and credential lifecycle details remain open. | D14 selects normalized phone as the login key; D16 implements internal database-backed bearer sessions. E02 demo provisioning, E05 reset and instructor confirmation of graded scope remain open. |
 | AQ-05 inquiry failure/timeout | Bill inquiry required; failure/timeout behavior not specified. | Open. |
 | AQ-06 bill amount changes after inquiry | Not specified. | Open. |
 | AQ-07 completed-payment refund details | FR-27 is optional; the brief does not specify method, amount/eligibility or ledger treatment. | User approved deferring implementation/definition on 2026-11-25, not team/TA approval. The policy remains open pending team/TA resolution of AQ-07/AQ-12; wallet credit is only a proposal; no Completed → Refunded transition. |

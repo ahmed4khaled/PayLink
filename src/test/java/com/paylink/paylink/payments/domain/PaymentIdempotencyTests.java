@@ -9,6 +9,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockingDetails;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import java.math.BigDecimal;
@@ -23,6 +24,7 @@ import java.util.Optional;
 import java.util.UUID;
 
 import com.paylink.paylink.accounts.api.AccountPort;
+import com.paylink.paylink.accounts.api.AccountVelocityBlockPort.VelocityBlockCommand;
 import com.paylink.paylink.shared.AccountIdentity.AccountId;
 import com.paylink.paylink.shared.AccountIdentity.AccountRole;
 import com.paylink.paylink.accounts.api.AccountPort.AccountSnapshot;
@@ -66,6 +68,7 @@ import com.paylink.paylink.wallet.api.WalletPort.HoldId;
 import com.paylink.paylink.wallet.api.WalletPort.InsufficientFunds;
 import com.paylink.paylink.wallet.api.WalletPort.MovementRef;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 
 class PaymentIdempotencyTests {
     private static final Effects ONE_PAYMENT = new Effects(1, 1, 1, 1, 1, 1, 1, 1, 2);
@@ -180,6 +183,54 @@ class PaymentIdempotencyTests {
                 () -> assertEquals(ONE_PAYMENT, fixture.effects()));
     }
 
+    @Test
+    void concurrentReplayIsRecheckedAfterThePayerLock() {
+        var fixture = new Fixture();
+        var original = fixture.pay();
+        var saved = fixture.payments.values().iterator().next();
+        fixture.payments.clear();
+        when(fixture.accounts.lockForAdmission(fixture.payer.accountId())).thenAnswer(call -> {
+            fixture.payments.put(saved.identity().id(), saved);
+            return new AccountSnapshot(new AccountView(fixture.payer.accountId(), fixture.payer.role(),
+                    VerificationLevel.BASIC, Optional.of(fixture.payerWallet)), AdmissionBlockStatus.CLEAR);
+        });
+
+        assertEquals(original, fixture.pay());
+        assertEquals(ONE_PAYMENT, fixture.effects());
+    }
+
+    @Test
+    void activeBlockRejectsBeforePaymentOrAttemptCreation() {
+        var fixture = new Fixture();
+        when(fixture.accounts.lockForAdmission(fixture.payer.accountId())).thenReturn(
+                new AccountSnapshot(new AccountView(fixture.payer.accountId(), fixture.payer.role(),
+                        VerificationLevel.BASIC, Optional.of(fixture.payerWallet)), AdmissionBlockStatus.BLOCKED));
+
+        var failure = assertThrows(PaymentFailure.class, fixture::pay);
+
+        assertEquals(Error.ACCOUNT_BLOCKED, failure.error());
+        assertEquals(new Effects(0, 0, 0, 0, 0, 0, 0, 0, 0), fixture.effects());
+    }
+
+    @Test
+    void velocityRejectionSendsFraudExpiryToAccountsOwnedPort() {
+        var fixture = new Fixture();
+        var expiry = Fixture.NOW.plusSeconds(600);
+        when(fixture.fraud.evaluate(any())).thenReturn(
+                new Rejected("VELOCITY_LIMIT_EXCEEDED", Optional.of(expiry)));
+
+        var result = fixture.pay();
+
+        assertEquals(PaymentState.REJECTED, result.state());
+        assertEquals(Optional.of("VELOCITY_LIMIT_EXCEEDED"), result.resultCode());
+        var command = ArgumentCaptor.forClass(VelocityBlockCommand.class);
+        verify(fixture.velocityBlocks).createVelocityBlock(command.capture());
+        assertEquals(fixture.payer.accountId(), command.getValue().accountId());
+        assertEquals(Fixture.NOW, command.getValue().attemptedAt());
+        assertEquals(expiry, command.getValue().expiresAt());
+        assertEquals(1, fixture.effects().attempts());
+    }
+
     private static Money egp(String amount) {
         return new Money(new BigDecimal(amount), Currency.getInstance("EGP"));
     }
@@ -191,6 +242,8 @@ class PaymentIdempotencyTests {
     private static final class Fixture {
         private static final Instant NOW = Instant.parse("2026-12-06T12:00:00Z");
         private final AccountPort accounts = mock(AccountPort.class);
+        private final com.paylink.paylink.accounts.api.AccountVelocityBlockPort velocityBlocks =
+                mock(com.paylink.paylink.accounts.api.AccountVelocityBlockPort.class);
         private final FraudPort fraud = mock(FraudPort.class);
         private final WalletPort wallet = mock(WalletPort.class);
         private final BillerAdapter biller = mock(BillerAdapter.class);
@@ -209,6 +262,7 @@ class PaymentIdempotencyTests {
             payer = addCustomer(payerWallet);
             command = quoteFor(payer);
             when(clock.instant()).thenReturn(NOW);
+            when(velocityBlocks.createVelocityBlock(any())).thenReturn(true);
             when(fraud.recordAttempt(any())).thenAnswer(call -> {
                 AttemptContext attempt = call.getArgument(0);
                 return new AttemptSnapshot(UUID.randomUUID(), attempt.payerId(), attempt.attemptedAt());
@@ -229,7 +283,7 @@ class PaymentIdempotencyTests {
                         return Optional.ofNullable(quotes.get(id));
                     },
                     new RecordingPayments(payments),
-                    accounts, fraud, wallet, biller, fact -> {
+                    accounts, velocityBlocks, fraud, wallet, biller, fact -> {
                         audits.add(fact);
                         return new AuditId(fact.factId());
                     }, clock,
