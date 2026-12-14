@@ -89,3 +89,9 @@ Student Brief §3.3, p. 10 states: **“100 payments per second sustained for 1 
 - Verify zero duplicate charges, duplicate financial movements, negative balances, unbalanced movements, duplicate commissions and invalid transitions. Correlate payment references, outcomes and ledger entries. Report actual measurements before making a throughput or correctness claim.
 
 Sama coordinates the run and validates the measurements and financial checks. Ahmed owns payment processing performance, concurrency and architecture. Basmala supplies representative integration behavior and ready mock billers. The workload harness and measurement run are future work.
+
+## AH-014 Notifications implementation status (14 December 2026)
+
+AH-014 is implemented in the dedicated feature/notifications worktree for source review. The independently executable module owns its API, local simulators, persistence, retry scheduler, attempt history, duplicate protection and PostgreSQL tests. See [AH-014 implementation and evidence](ah-014-notifications.md). V11 is proposed after observing V7–V10 on pending PR #35; it is not represented as globally allocated or owner-approved.
+
+The complete customer flow remains integration-pending: the current PaymentApplication does not publish committed authoritative outcome events; Accounts exposes no customer recipient-routing contract; the Spring AFTER_COMMIT event leaves a crash window before notification persistence; the local delivery ports are simulations. Do not mark end-to-end notification delivery complete until Payment publication and recipient routing are integrated. D39’s Push retry extension remains awaiting TA confirmation.

@@ -4,10 +4,14 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import java.time.Clock;
+
+import com.paylink.paylink.notifications.application.NotificationTransactions;
 import com.paylink.paylink.payments.application.PaymentInquiryService;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.ApplicationContext;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.test.context.DynamicPropertyRegistry;
@@ -38,9 +42,18 @@ class PaylinkApplicationTests {
 	@Autowired
 	private PaymentInquiryService inquiryService;
 
+	@Autowired
+	private ApplicationContext applicationContext;
+
 	@Test
 	void contextLoads() {
 		Assertions.assertNotNull(inquiryService);
+	}
+
+	@Test
+	void paymentInquiryAndNotificationsShareExactlyOneApplicationClock() {
+		Assertions.assertNotNull(applicationContext.getBean(NotificationTransactions.class));
+		Assertions.assertEquals(1, applicationContext.getBeansOfType(Clock.class).size());
 	}
 
 	@Test
