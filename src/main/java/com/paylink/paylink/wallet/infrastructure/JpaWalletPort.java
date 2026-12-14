@@ -40,6 +40,7 @@ import com.paylink.paylink.wallet.api.WalletPort.ReleaseCommand;
 import com.paylink.paylink.wallet.api.WalletPort.TopUpResult;
 import org.springframework.context.annotation.Lazy;
 import org.springframework.stereotype.Repository;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 /** JPA-backed, append-only double-entry wallet posting adapter. */
@@ -84,6 +85,7 @@ class JpaWalletPort implements WalletPort {
     }
 
     @Override
+    @Transactional(propagation = Propagation.MANDATORY)
     public HoldResult hold(HoldCommand command) {
         Objects.requireNonNull(command);
         var wallet = lockWallet(command.walletId().value());
@@ -116,6 +118,7 @@ class JpaWalletPort implements WalletPort {
     }
 
     @Override
+    @Transactional(propagation = Propagation.MANDATORY)
     public MovementRef capture(CaptureCommand command) {
         Objects.requireNonNull(command);
         var hold = requireHold(command.paymentId(), command.holdId());
@@ -153,6 +156,7 @@ class JpaWalletPort implements WalletPort {
     }
 
     @Override
+    @Transactional(propagation = Propagation.MANDATORY)
     public MovementRef release(ReleaseCommand command) {
         Objects.requireNonNull(command);
         var hold = requireHold(command.paymentId(), command.holdId());
@@ -183,6 +187,7 @@ class JpaWalletPort implements WalletPort {
     }
 
     @Override
+    @Transactional(propagation = Propagation.MANDATORY)
     public MovementRef creditCommission(CommissionPosting posting) {
         Objects.requireNonNull(posting);
         if (posting.actor() instanceof Authenticated actor
