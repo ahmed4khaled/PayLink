@@ -20,7 +20,17 @@ public interface PaymentUseCases {
      * reference and recorded result or current state, including a saved safe receipt when present.
      * Resolve replay before new admission, posting or dispatch effects. Changed intent conflicts.
      */
-    PaymentView pay(PayCommand command, ActorContext actor);
+    PayResult pay(PayCommand command, ActorContext actor);
+
+    enum PayDisposition { CREATED, REPLAYED }
+
+    /** Identifies whether this call admitted a new logical payment or returned an identical replay. */
+    record PayResult(PaymentView payment, PayDisposition disposition) {
+        public PayResult {
+            Objects.requireNonNull(payment);
+            Objects.requireNonNull(disposition);
+        }
+    }
 
     /** Reads a payment only within the caller's authorized scope. */
     PaymentView get(PaymentReference reference, ActorContext actor);

@@ -27,7 +27,20 @@ import com.paylink.paylink.integration.api.BillerAdapter.BillerRequest;
 import com.paylink.paylink.integration.api.BillerAdapter.ProviderCorrelation;
 import com.paylink.paylink.integration.api.BillerAdapter.ProviderEvidence;
 import com.paylink.paylink.integration.api.BillerAdapter.ResultKind;
-import com.paylink.paylink.payments.api.PaymentUseCases;
+import com.paylink.paylink.payments.api.PaymentUseCases.Error;
+import com.paylink.paylink.payments.api.PaymentUseCases.InquiryCommand;
+import com.paylink.paylink.payments.api.PaymentUseCases.OfferedQuote;
+import com.paylink.paylink.payments.api.PaymentUseCases.OutcomeEvidence;
+import com.paylink.paylink.payments.api.PaymentUseCases.OutcomeResult;
+import com.paylink.paylink.payments.api.PaymentUseCases.PayCommand;
+import com.paylink.paylink.payments.api.PaymentUseCases.PayDisposition;
+import com.paylink.paylink.payments.api.PaymentUseCases.PayResult;
+import com.paylink.paylink.payments.api.PaymentUseCases.PaymentFailure;
+import com.paylink.paylink.payments.api.PaymentUseCases.PaymentReference;
+import com.paylink.paylink.payments.api.PaymentUseCases.PaymentState;
+import com.paylink.paylink.payments.api.PaymentUseCases.PaymentView;
+import com.paylink.paylink.payments.api.PaymentUseCases.QuoteId;
+import com.paylink.paylink.payments.api.PaymentUseCases.QuoteView;
 import com.paylink.paylink.shared.ContractIds.PaymentId;
 import com.paylink.paylink.shared.ContractValues;
 import com.paylink.paylink.shared.Money;
@@ -38,8 +51,11 @@ import com.paylink.paylink.wallet.api.WalletPort.HoldCommand;
 import com.paylink.paylink.wallet.api.WalletPort.MovementRef;
 import com.paylink.paylink.wallet.api.WalletPort.OperationKey;
 
-/** Local idempotency slice for an accepted customer quote and synchronous confirmation. */
-final class PaymentApplication implements PaymentUseCases {
+/**
+ * Unregistered in-memory test harness for the earlier synchronous slice. It is not a production
+ * PaymentUseCases implementation; persistent admission is prepared by PersistentPaymentAdmission.
+ */
+final class PaymentApplication {
     private static final ZoneId BUSINESS_ZONE = ZoneId.of("Africa/Cairo");
     private final PaymentStateMachine states = new PaymentStateMachine();
     private final AcceptedQuotes quotes;
@@ -71,14 +87,14 @@ final class PaymentApplication implements PaymentUseCases {
         this.dailyExposure = dailyExposure;
     }
 
-    @Override
-    public PaymentView pay(PayCommand command, ActorContext actor) {
-        if (!(actor instanceof Authenticated payer) || payer.role() != AccountRole.CUSTOMER) {
+    public PayResult pay(PayCommand command, ActorContext actor) {
+        if (!(actor instanceof Authenticated payer)
+                || (payer.role() != AccountRole.CUSTOMER && payer.role() != AccountRole.AGENT)) {
             throw new PaymentFailure(Error.FORBIDDEN);
         }
         var replay = resolveReplay(payer.accountId(), command);
         if (replay.isPresent()) {
-            return replay.get();
+            return new PayResult(replay.get(), PayDisposition.REPLAYED);
         }
 
         var quote = quotes.find(command.quoteId()).orElseThrow(() -> new PaymentFailure(Error.NOT_FOUND));
@@ -93,7 +109,7 @@ final class PaymentApplication implements PaymentUseCases {
         // The account lock serializes this second replay read with concurrent same-payer admissions.
         var lockedReplay = resolveReplay(payer.accountId(), command);
         if (lockedReplay.isPresent()) {
-            return lockedReplay.get();
+            return new PayResult(lockedReplay.get(), PayDisposition.REPLAYED);
         }
         if (account.blockStatus() == AdmissionBlockStatus.BLOCKED) {
             throw new PaymentFailure(Error.ACCOUNT_BLOCKED);
@@ -116,12 +132,12 @@ final class PaymentApplication implements PaymentUseCases {
         if (decision instanceof FraudPort.Rejected rejected) {
             rejected.requestedBlockUntil().ifPresent(expiresAt -> velocityBlocks.createVelocityBlock(
                     new VelocityBlockCommand(payer.accountId(), paymentId, attempt.attemptedAt(), expiresAt, payer)));
-            return reject(identity, status, rejected.reasonCode());
+            return new PayResult(reject(identity, status, rejected.reasonCode()), PayDisposition.CREATED);
         }
         var hold = wallet.hold(new HoldCommand(payer.accountId(), walletId, paymentId, quote.billerCode(),
                 offer.principal(), offer.fee(), operationKey(paymentId, "hold"), payer));
         if (!(hold instanceof Held held)) {
-            return reject(identity, status, "INSUFFICIENT_FUNDS");
+            return new PayResult(reject(identity, status, "INSUFFICIENT_FUNDS"), PayDisposition.CREATED);
         }
         status = states.transition(status, PaymentStatus.FUNDS_HELD);
         recordMovement(paymentId, held.movement(), payer, "HOLD", "PAYMENT_ADMITTED", clock.instant());
@@ -143,7 +159,8 @@ final class PaymentApplication implements PaymentUseCases {
                 operationKey(paymentId, "capture"), payer));
         recordMovement(paymentId, capture, payer, "CAPTURE", result.reasonCode(), clock.instant());
         status = states.transition(status, PaymentStatus.COMPLETED);
-        return save(identity, status, Optional.of(result.reasonCode()), result.receiptReference());
+        return new PayResult(save(identity, status, Optional.of(result.reasonCode()), result.receiptReference()),
+                PayDisposition.CREATED);
     }
 
     private Optional<PaymentView> resolveReplay(AccountId payerId, PayCommand command) {
@@ -179,17 +196,14 @@ final class PaymentApplication implements PaymentUseCases {
         return new OperationKey("payment:" + id.value() + ":" + operation);
     }
 
-    @Override
     public QuoteView inquire(InquiryCommand command, ActorContext actor) {
         throw new UnsupportedOperationException("AH-004A uses previously accepted quotes");
     }
 
-    @Override
     public PaymentView get(PaymentReference reference, ActorContext actor) {
         throw new UnsupportedOperationException("AH-004A does not expose payment lookup");
     }
 
-    @Override
     public OutcomeResult applyOutcome(OutcomeEvidence evidence) {
         throw new UnsupportedOperationException("AH-004A does not apply deferred provider outcomes");
     }
