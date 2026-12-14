@@ -9,6 +9,7 @@ import java.util.Currency;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.Supplier;
 
 import com.paylink.paylink.accounts.api.AccountPort.VerificationLevel;
 import com.paylink.paylink.accounts.infrastructure.AccountEntity;
@@ -72,22 +73,22 @@ class WalletLedgerPostingIT {
         var actor = actor(payer, AccountRole.AGENT);
         var holdCommand = hold(payer, walletId, paymentId, actor, "hold-capture");
 
-        var held = assertInstanceOf(Held.class, wallet.hold(holdCommand));
-        var heldReplay = assertInstanceOf(Held.class, wallet.hold(holdCommand));
+        var held = assertInstanceOf(Held.class, inTransaction(() -> wallet.hold(holdCommand)));
+        var heldReplay = assertInstanceOf(Held.class, inTransaction(() -> wallet.hold(holdCommand)));
         assertEquals(held.holdId(), heldReplay.holdId());
         assertEquals(egp("47.50"), wallet.balance(walletId).available());
         assertEquals(egp("52.50"), wallet.balance(walletId).held());
 
         var capture = new CaptureCommand(paymentId, held.holdId(), new OperationKey("capture-once"), actor);
-        var captured = wallet.capture(capture);
-        assertEquals(captured, wallet.capture(capture));
+        var captured = inTransaction(() -> wallet.capture(capture));
+        assertEquals(captured, inTransaction(() -> wallet.capture(capture)));
         assertEquals(egp("47.50"), wallet.balance(walletId).available());
         assertEquals(egp("0.00"), wallet.balance(walletId).held());
 
         var award = new CommissionPosting(paymentId, payer, walletId, egp("2.50"),
                 new OperationKey("commission-once"), actor);
-        var credited = wallet.creditCommission(award);
-        assertEquals(credited, wallet.creditCommission(award));
+        var credited = inTransaction(() -> wallet.creditCommission(award));
+        assertEquals(credited, inTransaction(() -> wallet.creditCommission(award)));
         assertEquals(egp("50.00"), wallet.balance(walletId).available());
         assertEquals(1, jdbc.queryForObject("SELECT count(*) FROM commission_awards WHERE payment_id = ?",
                 Integer.class, paymentId.value()));
@@ -106,7 +107,7 @@ class WalletLedgerPostingIT {
         var paymentId = payment(payer, walletId, "wallet-release");
         seedFunds(walletId, "20.00");
         var actor = actor(payer, AccountRole.CUSTOMER);
-        var insufficient = wallet.hold(hold(payer, walletId, paymentId, actor, "too-large"));
+        var insufficient = inTransaction(() -> wallet.hold(hold(payer, walletId, paymentId, actor, "too-large")));
         assertInstanceOf(InsufficientFunds.class, insufficient);
         assertEquals(egp("20.00"), wallet.balance(walletId).available());
         assertEquals(0, jdbc.queryForObject("SELECT count(*) FROM financial_movements WHERE payment_id = ?",
@@ -114,15 +115,15 @@ class WalletLedgerPostingIT {
 
         seedFunds(walletId, "40.00");
         var held = assertInstanceOf(Held.class,
-                wallet.hold(hold(payer, walletId, paymentId, actor, "hold-release")));
+                inTransaction(() -> wallet.hold(hold(payer, walletId, paymentId, actor, "hold-release"))));
         var release = new ReleaseCommand(paymentId, held.holdId(), new OperationKey("release-once"), actor);
-        var released = wallet.release(release);
-        assertEquals(released, wallet.release(release));
+        var released = inTransaction(() -> wallet.release(release));
+        assertEquals(released, inTransaction(() -> wallet.release(release)));
         assertEquals(egp("60.00"), wallet.balance(walletId).available());
         assertEquals(egp("0.00"), wallet.balance(walletId).held());
         assertEquals(WalletPort.Error.HOLD_ALREADY_DISPOSED,
-                assertThrows(WalletPort.WalletFailure.class, () -> wallet.capture(
-                        new CaptureCommand(paymentId, held.holdId(), new OperationKey("late-capture"), actor)))
+                assertThrows(WalletPort.WalletFailure.class, () -> inTransaction(() -> wallet.capture(
+                        new CaptureCommand(paymentId, held.holdId(), new OperationKey("late-capture"), actor))))
                         .error());
     }
 
@@ -186,6 +187,10 @@ class WalletLedgerPostingIT {
                     movement, available.id(), amount);
             jdbc.update("UPDATE financial_movements SET finalized = true WHERE movement_id = ?", movement);
         });
+    }
+
+    private <T> T inTransaction(Supplier<T> action) {
+        return new TransactionTemplate(transactionManager).execute(status -> action.get());
     }
 
     private static HoldCommand hold(AccountId payer, WalletId wallet, PaymentId payment, Authenticated actor,
