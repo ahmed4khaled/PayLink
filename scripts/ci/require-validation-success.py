@@ -1,4 +1,4 @@
-"""Fail the required aggregate job unless every validation dependency passed."""
+"""Fail the required aggregate job unless every mandatory validation dependency passed."""
 
 import os
 import sys
@@ -8,6 +8,7 @@ REQUIRED_RESULTS = {
     "Maven Verify": "MAVEN_VERIFY_RESULT",
     "Python Provider Tests": "PYTHON_PROVIDER_TESTS_RESULT",
     "OpenAPI Validation": "OPENAPI_VALIDATION_RESULT",
+    "Docker Build and Smoke Test": "DOCKER_SMOKE_RESULT",
 }
 
 
