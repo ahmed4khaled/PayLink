@@ -12,6 +12,8 @@ import org.springframework.data.repository.query.Param;
 public interface AccountRepository extends JpaRepository<AccountEntity, UUID> {
     boolean existsByNormalizedPhone(String normalizedPhone);
 
+    Optional<AccountEntity> findByNormalizedPhone(String normalizedPhone);
+
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select account from AccountEntity account where account.id = :accountId")
     Optional<AccountEntity> lockById(@Param("accountId") UUID accountId);
