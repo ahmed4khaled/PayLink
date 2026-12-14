@@ -1,6 +1,7 @@
 package com.paylink.paylink.catalog.api;
 
 import java.util.List;
+import java.util.Map;
 import java.util.NoSuchElementException;
 import java.util.Objects;
 import java.util.UUID;
@@ -21,6 +22,13 @@ public interface CatalogPort {
      * @throws NoSuchElementException if the service is unknown
      */
     UUID getBillerId(ServiceId serviceId);
+
+    /**
+     * Validates subscriber values against the service definition's schema and canonical rules.
+     *
+     * @throws IllegalArgumentException if subscriber fields fail schema or contract validation
+     */
+    void validateSubscriberFields(ServiceDefinition service, Map<String, String> subscriberFields);
 
     record ServiceId(UUID value) {
         public ServiceId {

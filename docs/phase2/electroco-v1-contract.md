@@ -52,7 +52,7 @@ Response body for `QUOTED`:
 }
 ```
 
-The mock also returns `REFUSED` with no `principal` and a registered evidence record, or `UNAVAILABLE` with no principal/evidence. Their `reasonCode` values are stable mock codes (`meter-not-found`, `provider-unavailable`). The adapter maps them to the corresponding `InquiryKind`. Inquiry timeout is configurable with `ELECTROCO_V1_INQUIRY_TIMEOUT`; if unset, no application-level inquiry deadline is imposed. No numeric inquiry timeout is invented here (E19 remains open).
+The mock also returns `REFUSED` with no `principal` and a registered evidence record, or `UNAVAILABLE` with no principal/evidence. Their `reasonCode` values are stable mock codes (`meter-not-found`, `provider-unavailable`). The adapter maps them to the corresponding `InquiryKind`. Inquiry timeout is configurable with `ELECTROCO_V1_INQUIRY_TIMEOUT`, with the Ahmed-approved D31 implementation default of five seconds. Timeout maps to `UNAVAILABLE`, creates no quote, and does not retry. E19 instructor confirmation remains pending; no claim is made that the academic requirement is settled.
 
 ### Submit
 
@@ -131,7 +131,8 @@ ElectroCo's documented normal payment behavior is immediate confirmation. Other 
 - Inquiry HTTP/network errors map to `UNAVAILABLE`; no payment is initiated by inquiry failure.
 - Submit timeout, connection loss, HTTP 5xx, malformed response or correlation/evidence mismatch map to `UNCERTAIN` when delivery/processing cannot be ruled out. No such result maps to `DEFINITIVELY_FAILED`; the adapter never retries submit.
 - Status transport/protocol errors map to `UNCERTAIN` using the requested correlation. Status lookup never resubmits.
-- Submit and status-inquiry request deadlines use `ELECTROCO_V1_PAYMENT_TIMEOUT`, which defaults to 10 seconds and matches the general live-biller timeout. Subscriber inquiry deadline is separately configurable and remains unset by default. Connect/read failure before the adapter can prove non-delivery is treated as ambiguous for submit.
+- Submit and status-inquiry request deadlines use `ELECTROCO_V1_PAYMENT_TIMEOUT`, which defaults to 10 seconds. Subscriber inquiry has a separate configurable five-second default through `ELECTROCO_V1_INQUIRY_TIMEOUT`. Connect/read failure before the adapter can prove non-delivery is treated as ambiguous for submit.
+- When migrating a local `.env` from the previous configuration, replace a blank `ELECTROCO_V1_INQUIRY_TIMEOUT` with `PT5S` or remove the setting. Compose applies the five-second default to an empty value; direct application launches should not pass an empty duration.
 - `reasonCode` values are protocol tokens, not raw provider messages; subscriber data and raw response bodies are not copied into errors.
 
 ## Deterministic mock scenarios

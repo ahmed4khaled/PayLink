@@ -1,6 +1,7 @@
 package com.paylink.paylink.catalog.application;
 
 import java.util.Comparator;
+import java.util.Map;
 import java.util.NoSuchElementException;
 import java.util.Objects;
 import java.util.UUID;
@@ -10,6 +11,7 @@ import com.paylink.paylink.catalog.api.CatalogPort;
 import com.paylink.paylink.catalog.api.CatalogPort.ServiceDefinition;
 import com.paylink.paylink.catalog.api.CatalogPort.ServiceId;
 import com.paylink.paylink.catalog.api.CatalogPort.SubscriberField;
+import com.paylink.paylink.catalog.domain.SubscriberInputValidator;
 import com.paylink.paylink.catalog.infrastructure.jpa.BillerServiceEntity;
 import com.paylink.paylink.catalog.infrastructure.jpa.BillerServiceRepository;
 import com.paylink.paylink.catalog.infrastructure.jpa.ServiceInputFieldRepository;
@@ -22,6 +24,7 @@ import org.springframework.transaction.annotation.Transactional;
 public class CatalogService implements CatalogPort {
     private final Supplier<BillerServiceRepository> services;
     private final Supplier<ServiceInputFieldRepository> inputFields;
+    private final SubscriberInputValidator subscriberInputValidator = new SubscriberInputValidator();
 
     @Autowired
     public CatalogService(ObjectProvider<BillerServiceRepository> services,
@@ -69,6 +72,11 @@ public class CatalogService implements CatalogPort {
     @Transactional(readOnly = true)
     public UUID getBillerId(ServiceId serviceId) {
         return findService(serviceId).getBiller().getId();
+    }
+
+    @Override
+    public void validateSubscriberFields(ServiceDefinition service, Map<String, String> subscriberFields) {
+        subscriberInputValidator.validate(service, subscriberFields);
     }
 
     private BillerServiceEntity findService(ServiceId serviceId) {
