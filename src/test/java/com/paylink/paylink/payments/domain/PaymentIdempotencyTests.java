@@ -46,13 +46,14 @@ import com.paylink.paylink.integration.api.BillerAdapter.BillerRequest;
 import com.paylink.paylink.integration.api.BillerAdapter.BillerResult;
 import com.paylink.paylink.integration.api.BillerAdapter.ProviderEvidence;
 import com.paylink.paylink.integration.api.BillerAdapter.ResultKind;
-import com.paylink.paylink.payments.api.PaymentUseCases;
 import com.paylink.paylink.payments.api.PaymentUseCases.Error;
 import com.paylink.paylink.payments.api.PaymentUseCases.OfferedQuote;
 import com.paylink.paylink.payments.api.PaymentUseCases.PayCommand;
 import com.paylink.paylink.payments.api.PaymentUseCases.PaymentFailure;
 import com.paylink.paylink.payments.api.PaymentUseCases.PaymentState;
 import com.paylink.paylink.payments.api.PaymentUseCases.PaymentView;
+import com.paylink.paylink.payments.api.PaymentUseCases.PayDisposition;
+import com.paylink.paylink.payments.api.PaymentUseCases.PayResult;
 import com.paylink.paylink.payments.api.PaymentUseCases.QuoteId;
 import com.paylink.paylink.payments.domain.PaymentApplication.AcceptedQuote;
 import com.paylink.paylink.payments.domain.PaymentApplication.Payments;
@@ -78,13 +79,14 @@ class PaymentIdempotencyTests {
         var fixture = new Fixture();
         var result = fixture.pay();
 
-        assertEquals(PaymentState.COMPLETED, result.state());
-        assertEquals(egp("350.00"), result.principal());
-        assertEquals(egp("2.50"), result.fee());
-        assertEquals(egp("352.50"), result.total());
-        assertEquals(Optional.of("PAID"), result.resultCode());
-        assertEquals(Optional.of("receipt:" + result.reference().value()), result.receiptReference());
-        assertEquals(List.of(result), fixture.payments.values().stream().map(SavedPayment::view).toList());
+        assertEquals(PayDisposition.CREATED, result.disposition());
+        assertEquals(PaymentState.COMPLETED, result.payment().state());
+        assertEquals(egp("350.00"), result.payment().principal());
+        assertEquals(egp("2.50"), result.payment().fee());
+        assertEquals(egp("352.50"), result.payment().total());
+        assertEquals(Optional.of("PAID"), result.payment().resultCode());
+        assertEquals(Optional.of("receipt:" + result.payment().reference().value()), result.payment().receiptReference());
+        assertEquals(List.of(result.payment()), fixture.payments.values().stream().map(SavedPayment::view).toList());
         assertEquals(ONE_PAYMENT, fixture.effects());
         assertEquals(egp("647.50"), fixture.available());
         var order = inOrder(fixture.wallet, fixture.biller);
@@ -100,9 +102,11 @@ class PaymentIdempotencyTests {
         var replay = fixture.pay();
 
         assertAll("HC-01: identical payment replay",
-                () -> assertEquals(first.reference(), replay.reference(), "same payment reference"),
-                () -> assertEquals(PaymentState.COMPLETED, first.state(), "original payment completed"),
-                () -> assertEquals(first, replay, "same recorded successful result"),
+                () -> assertEquals(PayDisposition.CREATED, first.disposition()),
+                () -> assertEquals(PayDisposition.REPLAYED, replay.disposition()),
+                () -> assertEquals(first.payment().reference(), replay.payment().reference(), "same payment reference"),
+                () -> assertEquals(PaymentState.COMPLETED, first.payment().state(), "original payment completed"),
+                () -> assertEquals(first.payment(), replay.payment(), "same recorded successful result"),
                 () -> assertEquals(ONE_PAYMENT, fixture.effects(), "one logical payment and one set of effects"),
                 () -> assertEquals(egp("647.50"), fixture.available(), "reserve the total once"));
     }
@@ -136,8 +140,9 @@ class PaymentIdempotencyTests {
 
         var second = fixture.application.pay(fixture.quoteFor(other), other);
 
-        assertEquals(PaymentState.COMPLETED, second.state());
-        assertNotEquals(first.reference(), second.reference());
+        assertEquals(PaymentState.COMPLETED, second.payment().state());
+        assertEquals(PayDisposition.CREATED, second.disposition());
+        assertNotEquals(first.payment().reference(), second.payment().reference());
         assertEquals(new Effects(2, 2, 2, 2, 2, 2, 2, 2, 4), fixture.effects());
         assertEquals(egp("647.50"), fixture.available());
         assertEquals(egp("647.50"), fixture.balances.get(otherWallet));
@@ -150,7 +155,8 @@ class PaymentIdempotencyTests {
         when(fixture.clock.instant()).thenReturn(Fixture.NOW.plusSeconds(301));
 
         assertAll(
-                () -> assertEquals(first, assertDoesNotThrow(fixture::pay)),
+                () -> assertEquals(first.payment(), assertDoesNotThrow(fixture::pay).payment()),
+                () -> assertEquals(PayDisposition.REPLAYED, assertDoesNotThrow(fixture::pay).disposition()),
                 () -> assertEquals(1, fixture.quoteReads),
                 () -> assertEquals(ONE_PAYMENT, fixture.effects()));
     }
@@ -163,9 +169,10 @@ class PaymentIdempotencyTests {
         var replay = fixture.pay();
 
         assertAll(
-                () -> assertEquals(PaymentState.REJECTED, first.state()),
-                () -> assertEquals(Optional.of("LIMIT_EXCEEDED"), first.resultCode()),
-                () -> assertEquals(first, replay),
+                () -> assertEquals(PaymentState.REJECTED, first.payment().state()),
+                () -> assertEquals(Optional.of("LIMIT_EXCEEDED"), first.payment().resultCode()),
+                () -> assertEquals(first.payment(), replay.payment()),
+                () -> assertEquals(PayDisposition.REPLAYED, replay.disposition()),
                 () -> assertEquals(new Effects(1, 1, 1, 0, 0, 0, 0, 0, 0), fixture.effects()),
                 () -> assertEquals(egp("1000.00"), fixture.available()));
     }
@@ -179,7 +186,8 @@ class PaymentIdempotencyTests {
         var replay = fixture.application.pay(fixture.command, laterRequest);
 
         assertAll(
-                () -> assertEquals(first, replay),
+                () -> assertEquals(first.payment(), replay.payment()),
+                () -> assertEquals(PayDisposition.REPLAYED, replay.disposition()),
                 () -> assertEquals(ONE_PAYMENT, fixture.effects()));
     }
 
@@ -195,7 +203,9 @@ class PaymentIdempotencyTests {
                     VerificationLevel.BASIC, Optional.of(fixture.payerWallet)), AdmissionBlockStatus.CLEAR);
         });
 
-        assertEquals(original, fixture.pay());
+        var replay = fixture.pay();
+        assertEquals(original.payment(), replay.payment());
+        assertEquals(PayDisposition.REPLAYED, replay.disposition());
         assertEquals(ONE_PAYMENT, fixture.effects());
     }
 
@@ -221,8 +231,9 @@ class PaymentIdempotencyTests {
 
         var result = fixture.pay();
 
-        assertEquals(PaymentState.REJECTED, result.state());
-        assertEquals(Optional.of("VELOCITY_LIMIT_EXCEEDED"), result.resultCode());
+        assertEquals(PaymentState.REJECTED, result.payment().state());
+        assertEquals(Optional.of("VELOCITY_LIMIT_EXCEEDED"), result.payment().resultCode());
+        assertEquals(PayDisposition.CREATED, result.disposition());
         var command = ArgumentCaptor.forClass(VelocityBlockCommand.class);
         verify(fixture.velocityBlocks).createVelocityBlock(command.capture());
         assertEquals(fixture.payer.accountId(), command.getValue().accountId());
@@ -255,7 +266,7 @@ class PaymentIdempotencyTests {
         private final WalletId payerWallet = new WalletId(UUID.randomUUID());
         private final Authenticated payer;
         private final PayCommand command;
-        private final PaymentUseCases application;
+        private final PaymentApplication application;
         private int quoteReads;
 
         Fixture() {
@@ -320,7 +331,7 @@ class PaymentIdempotencyTests {
             return new Held(new HoldId(movementId), new MovementRef(movementId));
         }
 
-        private PaymentView pay() {
+        private PayResult pay() {
             return application.pay(command, payer);
         }
 

@@ -2405,6 +2405,298 @@ Final local verification:
 - Workflow YAML/structure validation passed using lockfile-installed `js-yaml`. `actionlint` is unavailable on PATH; no actionlint success is claimed. `git diff --check` passed.
 
 The workflow was not pushed, so no hosted AH-CI-02 run or hosted success is claimed. AH-CI-03 deployment and other provider mock images remain future work. Existing roadmap deliverables remain intact: 20 REST operations, 10 tables, eight hard cases, simple UI, five genuine pattern refactors, maximum 15-page report, eight-minute demo, AI evidence, and approved final tag. Final disposition: F-CI02-02 and F-CI02-03 locally corrected and verified; F-CI02-01 integration and publication are blocked only by PR #34 still being open, as required.
-## AH-014 Notifications · 14 December 2026
+Kept PR #37 (#37) in draft after checking the authoritative `requirements.md`: AQ-10 remains “Open — ask TA” and AQ-14 remains partly unresolved for daily-limit calculation. The 13 December team authorization approves the selected technical behavior but cannot supply instructor answers. Updated the existing PR description with the team choices, verification totals and exact external clarification. PR #37 still targets the unmerged Accounts branch; no retarget or duplicate PR was created. Both PRs remain unmerged.
+| 2026-12-13 | Ahmed | AH-008 Persistent Concurrent Idempotency | OpenAI Codex | [Original implementation prompt](#ah-008-persistent-concurrent-idempotency-prompt) | Implemented transaction-owned persistent admission with payer/key replay and conflict resolution, QuoteId request intent, a public `PayResult` disposition, Account row locking and PostgreSQL concurrency tests. The old synchronous in-memory `PaymentApplication` is now explicitly an unregistered test harness. | Latest `origin/develop` baseline: `97828131a03615025bb93aaf757e2b5f250ad7e6`. RED was demonstrated by the new PostgreSQL test failing on the unimplemented admission stub; GREEN and final `clean verify` passed with 262 Surefire and 133 PostgreSQL Failsafe tests, zero failures/errors/skips, and zero Checkstyle violations. No commit, push or merge. AH-011 composition and full operational `PaymentUseCases` remain required. |
+| 2026-12-13 | Ahmed | AH-008 Final Source Review Corrections (F-008-01–05) | OpenAI Codex | Correct the admission commit guard, preserve new-admission context, inject deterministic time, add PostgreSQL regression tests, document the READ COMMITTED assumption and remove the duplicate AH-008 log entry. | Restricts admission commit to FUNDS_HELD/REJECTED and validates ordered, contiguous, continuous, state-machine-legal history; returns typed new or replay context; captures one injected-clock instant after the payer lock; adds exact-expiry, context, replay-no-lock and commit-guard regressions. | Initial focused attempt exposed one fixed-clock fixture error (1 error, corrected by aligning quote expiry to the fixture clock). Focused rerun: 7 unit and 53 PostgreSQL tests passed, zero failures/errors/skips. Full `clean verify`: 262 Surefire and 140 Failsafe tests, zero failures/errors/skips, Checkstyle 0. JaCoCo aggregate: 5,758/6,253 instructions, 1,175/1,283 lines, 317/382 branches. `git diff --check` passed. HC-01 financial/provider idempotency remains unverified; guard does not prove posting or Audit. No commit, push, merge, migration or dependency change. |
 
-User prompt: implement the full Notifications module in an isolated feature branch/worktree, with true TDD, PostgreSQL integration and migration compatibility, precise decision provenance, and no publication before source review. The work began from freshly fetched origin/develop SHA 2051fa9148a0cec18a85159942f0a303c8bb61a3. The repository’s Student Brief PDF was unavailable; repository requirements/decision documents were used. Implementation includes committed-outcome mapping, safe messages, per-channel Strategy adapters, Spring after-commit observation, leased concurrent dispatch, independent retry state and V11 proposal. Push retry is provisional per D39/AQ-16; Email is optional/off by default. Payment event production wiring and Accounts recipient routing are explicitly pending. Genuine message-factory RED/GREEN was captured before implementation. No commit, push, PR, review or merge was made. Full verification and exact test evidence are in the external AH-014 source-review report.
+## AH-008 Persistent Concurrent Idempotency prompt
+
+<details>
+<summary>Original prompt, 13 December 2026</summary>
+
+````text
+# PayLink — AH-008: Implement Persistent Concurrent Idempotency
+
+Act as a senior Java backend engineer. Implement AH-008 using the existing Spring Boot, JPA, PostgreSQL and modular monolith architecture.
+
+This is an implementation task, not another design or planning task.
+
+## 1. Prepare the repository
+
+Main repository:
+D:/Projects/PayLink
+
+Approved decision documentation worktree:
+D:/Projects/PayLink-payment-api-contracts
+
+Implementation branch:
+feature/payment-concurrent-idempotency
+
+Fetch origin and inspect the latest origin/develop, existing branches, worktrees and working-tree changes.
+
+Use the latest origin/develop as the implementation baseline.
+
+If isolation is needed, use:
+D:/Projects/PayLink-payment-concurrent-idempotency
+
+Never create a worktree inside target or another build-output directory.
+
+Preserve all existing work.
+
+Read Ahmed's eight approved decisions from the documentation branch if they have not yet been merged.
+
+Do not copy unrelated documentation changes into this implementation branch.
+
+## 2. Inspect existing implementation
+
+Inspect:
+
+- PaymentUseCases
+- PaymentApplication
+- PaymentEntity
+- PaymentRepository
+- PaymentQuoteEntity
+- PaymentQuoteRepository
+- PaymentStatusHistoryEntity
+- PaymentStatusHistoryRepository
+- PaymentStateMachine
+- AccountPort and its production implementation
+- ActorContext
+- Existing payment persistence and idempotency tests
+- V5 and V6 migrations
+- D21, D27 and D40
+- Planned Payment OpenAPI contracts
+
+Use the actual current source as the implementation baseline.
+
+Reuse existing classes and mechanisms wherever appropriate.
+
+## 3. Implement persistent idempotency
+
+The idempotency scope is:
+
+(payer_account_id, idempotency_key)
+
+Use the immutable accepted QuoteId as the request-intent discriminator.
+
+Ahmed has approved this approach for the current QuoteId-only PayCommand.
+
+Do not implement SHA-256 request fingerprinting unless an authoritative requirement mandates it.
+
+Preserve existing fingerprint columns and applied migrations.
+
+Required behavior:
+
+- Same payer, same key, same QuoteId: return the existing payment and its current state.
+- Same payer, same key, different QuoteId: IDEMPOTENCY_CONFLICT.
+- Different payers can independently reuse the same key.
+- Different keys represent new requests subject to normal admission rules.
+
+Derive payer identity from trusted ActorContext.
+
+Enforce the existing authorized payer roles.
+
+Never trust client-supplied payer identity or wallet ownership.
+
+## 4. Implement concurrency protection
+
+Use the existing AccountPort admission lock and PostgreSQL unique constraint.
+
+Required sequence:
+
+1. Authenticate and authorize the payer.
+2. Check for an existing payment using payer and idempotency key.
+3. Resolve replay or conflict immediately if found.
+4. For a new request, acquire the payer admission lock inside the caller-owned transaction.
+5. Recheck the idempotency scope after acquiring the lock.
+6. Resolve replay or conflict if another transaction has created the payment.
+7. Reject new admission if the account is actively blocked.
+8. Validate quote existence, ownership and expiration.
+9. Resolve the authoritative payer wallet.
+10. Prepare or persist the new payment and initial status history within the admission transaction.
+
+The existing database unique constraint remains the final invariant.
+
+Do not use synchronized blocks or JVM-local locks as the concurrency guarantee.
+
+Do not use Redis.
+
+Do not continue using a rollback-only transaction after a database constraint violation.
+
+If recovery is necessary, perform it in a valid transaction after rollback.
+
+## 5. Preserve replay semantics
+
+An identical replay must not:
+
+- Revalidate quote expiration.
+- Fail because of a subsequently applied account block.
+- Record another fraud attempt.
+- Create another payment.
+- Hold, capture or release funds.
+- Submit another provider request.
+- Append duplicate payment history or audit facts.
+
+Return the existing payment's current state.
+
+A new request from an actively blocked payer must create no payment, attempt, hold or provider submission.
+
+## 6. Transaction boundaries
+
+Make AH-008 composable with AH-011.
+
+The future admission transaction must include the applicable:
+
+- Payment creation.
+- Fraud attempt recording.
+- Exposure checks.
+- Fraud decisions.
+- Account block effects.
+- Wallet hold.
+- Payment transitions.
+- Audit facts.
+
+Do not implement these additional modules in AH-008.
+
+Do not introduce a standalone committed INITIATED payment that can become stranded before financial admission.
+
+A technical failure must allow the caller to roll back the entire new admission.
+
+Never perform provider HTTP calls while account or wallet locks are held.
+
+Do not expose an incomplete admission flow as a fully operational PaymentUseCases implementation.
+
+## 7. Creation-versus-replay disposition
+
+Expose a reliable distinction between:
+
+- Newly created logical payment.
+- Identical replay.
+
+The REST layer will later use this distinction for HTTP 201 versus HTTP 200.
+
+Prefer the smallest internal contract necessary.
+
+If a public PaymentUseCases signature change is necessary, report the exact proposed signature and consumer impact for approval before changing that shared contract.
+
+Continue independent implementation work where safe.
+
+## 8. Test-driven development
+
+Use genuine RED, GREEN and REFACTOR stages.
+
+Add tests covering:
+
+1. Valid new admission.
+2. Sequential identical replay.
+3. Same payer and key with a different quote.
+4. Different payers reusing the same key.
+5. Concurrent identical requests converging on one payment.
+6. Concurrent conflicting requests.
+7. Replay after quote expiration.
+8. Replay after account block.
+9. New request from an actively blocked account.
+10. Missing quote.
+11. Quote owned by another payer.
+12. Expired quote.
+13. Missing authoritative wallet.
+14. Rollback leaving no orphan payment or initial history.
+15. Successful retry after rollback.
+16. Creation-versus-replay disposition.
+17. No repeated side effects on replay.
+18. Database uniqueness enforcement.
+19. Preservation of existing payment state-machine behavior.
+
+Use real PostgreSQL integration tests for persistence and concurrency.
+
+Use independent transactions and controlled thread synchronization.
+
+Do not rely on timing sleeps alone to prove concurrency.
+
+Verify that concurrent test failures cannot be silently swallowed.
+
+Record actual RED failures and GREEN results.
+
+## 9. Scope restrictions
+
+Do not implement:
+
+- FraudService.
+- Wallet ledger posting.
+- Provider submission.
+- REST controllers.
+- Notifications.
+- Reconciliation.
+- RabbitMQ.
+- Outbox.
+- Redis.
+- A new idempotency table.
+
+Do not modify applied V1–V6 migrations.
+
+Do not access Accounts-owned repositories or tables directly from Payments production code.
+
+Do not add unnecessary dependencies or abstractions.
+
+## 10. Validation
+
+Run:
+
+- Focused AH-008 tests.
+- Existing payment tests.
+- PostgreSQL persistence and concurrency tests.
+- Architecture tests.
+- Contract tests.
+- Full Maven clean verify from a safe worktree.
+- Checkstyle.
+- JaCoCo.
+- git diff --check.
+
+Report actual test counts, failures, errors, skips and coverage.
+
+Report Docker or Testcontainers blockers explicitly.
+
+Do not claim successful integration verification if the tests were not executed.
+
+## 11. Documentation
+
+Update only relevant implementation status, traceability, contract and prompt-log entries.
+
+Preserve all approved decisions.
+
+The original Student Brief PDF was unavailable during the latest documentation review. Preserve this limitation and stop if available authoritative evidence contradicts the approved request identity strategy.
+
+Do not claim teammate or instructor approval.
+
+## 12. Deliverables
+
+Create the review report outside the repository:
+
+D:/Projects/PayLink-AH-008-Implementation-Review.md
+
+Include:
+
+- Exact baseline SHA and branch.
+- Files inspected.
+- Complete changed production source.
+- Complete changed tests.
+- Transaction and locking behavior.
+- Replay and conflict behavior.
+- RED/GREEN/REFACTOR evidence.
+- Full validation results.
+- Coverage.
+- Complete Git diff.
+- Remaining limitations.
+- Integration requirements for AH-010E and AH-011.
+- Final Git status.
+
+Do not commit, push or merge until the implementation is reviewed.
+
+Implement now. Do not return another roadmap instead of implementation.
+
+Finish with:
+
+AH-008 — READY FOR SOURCE REVIEW
+````
+
+</details>

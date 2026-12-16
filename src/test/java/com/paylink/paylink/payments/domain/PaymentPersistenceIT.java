@@ -10,9 +10,12 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.fail;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verifyNoInteractions;
 
 import java.math.BigDecimal;
 import java.sql.SQLException;
+import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
@@ -23,10 +26,25 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.Consumer;
 
+import com.paylink.paylink.accounts.api.AccountPort;
 import com.paylink.paylink.shared.Money;
+import com.paylink.paylink.auth.api.ActorContext.Authenticated;
+import com.paylink.paylink.auth.api.ActorContext.SystemActor;
+import com.paylink.paylink.payments.api.PaymentUseCases.Error;
+import com.paylink.paylink.payments.api.PaymentUseCases.PayCommand;
+import com.paylink.paylink.payments.api.PaymentUseCases.PayDisposition;
+import com.paylink.paylink.payments.api.PaymentUseCases.PaymentFailure;
+import com.paylink.paylink.payments.api.PaymentUseCases.QuoteId;
+import com.paylink.paylink.shared.AccountIdentity.AccountId;
+import com.paylink.paylink.shared.AccountIdentity.AccountRole;
+import com.paylink.paylink.shared.ContractIds.CorrelationId;
+import com.paylink.paylink.shared.ContractIds.WalletId;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.EntityManagerFactory;
 import org.hibernate.SessionFactory;
@@ -73,6 +91,11 @@ class PaymentPersistenceIT {
     @Autowired
     private PaymentStatusHistoryRepository history;
 
+    private PersistentPaymentAdmission admission;
+
+    @Autowired
+    private AccountPort accounts;
+
     @Autowired
     private JdbcTemplate jdbc;
 
@@ -89,6 +112,7 @@ class PaymentPersistenceIT {
     private PlatformTransactionManager transactionManager;
 
     private TransactionTemplate transactions;
+    private Clock admissionClock;
 
     @DynamicPropertySource
     static void database(DynamicPropertyRegistry registry) {
@@ -100,6 +124,8 @@ class PaymentPersistenceIT {
     @BeforeEach
     void caller() {
         transactions = new TransactionTemplate(transactionManager);
+        admissionClock = Clock.systemUTC();
+        admission = new PersistentPaymentAdmission(payments, quotes, history, accounts, admissionClock);
     }
 
     @Test
@@ -362,6 +388,404 @@ class PaymentPersistenceIT {
     }
 
     @Test
+    void persistentAdmissionCreatesOnePaymentAndInitialHistoryInTheCallerTransaction() {
+        var owner = payer();
+        var accepted = freshQuote(owner, catalog());
+        storeQuote(accepted);
+        var actor = actor(owner, AccountRole.CUSTOMER);
+        var command = new PayCommand(new QuoteId(accepted.id()), "admission-key");
+
+        var prepared = transactions.execute(status -> {
+            var result = admission.prepare(command, actor);
+            assertEquals(PayDisposition.CREATED, result.disposition());
+            assertTrue(result instanceof PersistentPaymentAdmission.CreatedAdmission);
+            var created = (PersistentPaymentAdmission.CreatedAdmission) result;
+            assertEquals(accepted.id(), result.payment().quoteId());
+            assertEquals(owner.accountId(), result.payment().payerAccountId());
+            assertEquals(owner.walletId(), result.payment().payerWalletId());
+            assertEquals(owner.accountId(), created.accountSnapshot().account().accountId().value());
+            assertEquals(owner.walletId(), created.accountSnapshot().account().personalWalletId().orElseThrow().value());
+            assertEquals(AccountPort.AdmissionBlockStatus.CLEAR, created.accountSnapshot().blockStatus());
+            assertEquals(created.admittedAt(), result.payment().createdAt());
+            assertEquals(PaymentStatus.INITIATED, result.payment().status());
+            var initial = history.findByIdPaymentIdOrderByIdSequenceNoAsc(result.payment().id());
+            assertEquals(List.of(PaymentStatus.INITIATED), initial.stream()
+                    .map(PaymentStatusHistoryEntity::toStatus).toList());
+            assertEquals(created.admittedAt(), initial.getFirst().occurredAt());
+
+            result.payment().transitionTo(PaymentStatus.REJECTED, "TEST_REJECTED", null);
+            history.insert(new PaymentStatusHistoryEntity(result.payment().id(), 2, PaymentStatus.INITIATED,
+                    PaymentStatus.REJECTED, "TEST_REJECTED", null, Instant.now()));
+            return result.payment().id();
+        });
+
+        assertEquals(1, payments.findByPayerAccountIdAndIdempotencyKey(owner.accountId(), "admission-key").stream()
+                .count());
+        assertEquals(PaymentStatus.REJECTED, payments.findById(prepared).orElseThrow().status());
+        assertEquals(2, history.findByIdPaymentIdOrderByIdSequenceNoAsc(prepared).size());
+    }
+
+    @Test
+    void validFundsHeldAdmissionCommitsWithContiguousStateHistoryAndSharedAdmissionInstant() {
+        var owner = payer();
+        var admittedAt = Instant.parse("2026-12-13T12:00:00Z");
+        var quote = quoteExpiringAt(owner, catalog(), admittedAt.plusSeconds(300));
+        storeQuote(quote);
+        admissionClock = Clock.fixed(admittedAt, ZoneOffset.UTC);
+        admission = new PersistentPaymentAdmission(payments, quotes, history, accounts, admissionClock);
+        var command = new PayCommand(new QuoteId(quote.id()), "funds-held-admission-key");
+
+        var prepared = transactions.execute(status -> {
+            var result = (PersistentPaymentAdmission.CreatedAdmission) admission.prepare(command,
+                    actor(owner, AccountRole.CUSTOMER));
+            result.payment().transitionTo(PaymentStatus.FUNDS_HELD, null, null);
+            history.insert(new PaymentStatusHistoryEntity(result.payment().id(), 2, PaymentStatus.INITIATED,
+                    PaymentStatus.FUNDS_HELD, "HELD", null, admittedAt));
+            return result;
+        });
+
+        assertEquals(PaymentStatus.FUNDS_HELD, payments.findById(prepared.payment().id()).orElseThrow().status());
+        assertEquals(admittedAt, prepared.admittedAt());
+        assertEquals(admittedAt, prepared.payment().createdAt());
+        assertEquals(admittedAt, history.findByIdPaymentIdOrderByIdSequenceNoAsc(prepared.payment().id())
+                .getFirst().occurredAt());
+    }
+
+    @Test
+    void replayReturnsReplayContextWithoutRequiringAnotherAccountSnapshotOrLock() {
+        var owner = payer();
+        var quote = freshQuote(owner, catalog());
+        storeQuote(quote);
+        var payment = payment(owner, quote, "replay-context-key");
+        payment.transitionTo(PaymentStatus.REJECTED, "TEST_REJECTED", null);
+        storePayment(payment);
+        var noAccountAccess = mock(AccountPort.class);
+        admission = new PersistentPaymentAdmission(payments, quotes, history, noAccountAccess, admissionClock);
+
+        var result = transactions.execute(status -> admission.prepare(
+                new PayCommand(new QuoteId(quote.id()), payment.idempotencyKey()), actor(owner, AccountRole.CUSTOMER)));
+
+        assertTrue(result instanceof PersistentPaymentAdmission.ReplayedAdmission);
+        assertEquals(PayDisposition.REPLAYED, result.disposition());
+        verifyNoInteractions(noAccountAccess);
+    }
+
+    @Test
+    void quoteExpiringAtTheCapturedAdmissionInstantIsRejected() {
+        var owner = payer();
+        var admittedAt = Instant.parse("2026-12-13T12:00:00Z");
+        admissionClock = Clock.fixed(admittedAt, ZoneOffset.UTC);
+        admission = new PersistentPaymentAdmission(payments, quotes, history, accounts, admissionClock);
+        var quote = quoteExpiringAt(owner, catalog(), admittedAt);
+        storeQuote(quote);
+        var command = new PayCommand(new QuoteId(quote.id()), "exact-expiry-boundary-key");
+
+        var failure = assertThrows(PaymentFailure.class, () -> transactions.execute(status ->
+                admission.prepare(command, actor(owner, AccountRole.CUSTOMER))));
+
+        assertEquals(Error.QUOTE_EXPIRED, failure.error());
+        assertEquals(0, paymentCount(owner, command.idempotencyKey()));
+    }
+
+    @Test
+    void transitionedPaymentWithoutMatchingHistoryCannotCommit() {
+        assertAdmissionCommitRejected("missing-transition-history", created ->
+                created.payment().transitionTo(PaymentStatus.REJECTED, "TEST_REJECTED", null));
+    }
+
+    @Test
+    void discontinuousOrNoncontiguousHistoryCannotCommit() {
+        assertAdmissionCommitRejected("discontinuous-history", created -> {
+            created.payment().transitionTo(PaymentStatus.REJECTED, "TEST_REJECTED", null);
+            history.insert(new PaymentStatusHistoryEntity(created.payment().id(), 3, PaymentStatus.INITIATED,
+                    PaymentStatus.REJECTED, "TEST_REJECTED", null, Instant.now()));
+        });
+        assertAdmissionCommitRejected("discontinuous-status-history", created -> {
+            created.payment().transitionTo(PaymentStatus.REJECTED, "TEST_REJECTED", null);
+            history.insert(new PaymentStatusHistoryEntity(created.payment().id(), 2, PaymentStatus.FUNDS_HELD,
+                    PaymentStatus.REJECTED, "TEST_REJECTED", null, Instant.now()));
+        });
+    }
+
+    @Test
+    void stateMachineInvalidHistoryCannotCommit() {
+        assertAdmissionCommitRejected("invalid-state-history", created -> {
+            created.payment().transitionTo(PaymentStatus.REJECTED, "TEST_REJECTED", null);
+            history.insert(new PaymentStatusHistoryEntity(created.payment().id(), 2, PaymentStatus.INITIATED,
+                    PaymentStatus.UNKNOWN, "INVALID_TEST_EDGE", null, Instant.now()));
+            history.insert(new PaymentStatusHistoryEntity(created.payment().id(), 3, PaymentStatus.UNKNOWN,
+                    PaymentStatus.REJECTED, "INVALID_TEST_EDGE", null, Instant.now()));
+        });
+    }
+
+    @Test
+    void otherwiseValidAdmissionHistoryCannotEndInSentToBiller() {
+        assertAdmissionCommitRejected("invalid-admission-final-state", created -> {
+            created.payment().transitionTo(PaymentStatus.FUNDS_HELD, null, null);
+            history.insert(new PaymentStatusHistoryEntity(created.payment().id(), 2, PaymentStatus.INITIATED,
+                    PaymentStatus.FUNDS_HELD, "HELD", null, Instant.now()));
+            created.payment().transitionTo(PaymentStatus.SENT_TO_BILLER, null, null);
+            history.insert(new PaymentStatusHistoryEntity(created.payment().id(), 3, PaymentStatus.FUNDS_HELD,
+                    PaymentStatus.SENT_TO_BILLER, "DISPATCHED", null, Instant.now()));
+        });
+    }
+
+    @Test
+    void sequentialReplayReturnsThePersistedPaymentWithoutAnotherAdmission() {
+        var owner = payer();
+        var accepted = freshQuote(owner, catalog());
+        storeQuote(accepted);
+        var command = new PayCommand(new QuoteId(accepted.id()), "sequential-key");
+        var first = admitAndReject(owner, command);
+        long paymentsBefore = paymentCount(owner, command.idempotencyKey());
+        long historyBefore = historyCount(first.payment().id());
+
+        var replay = transactions.execute(status -> admission.prepare(command, actor(owner, AccountRole.CUSTOMER)));
+
+        assertEquals(PayDisposition.REPLAYED, replay.disposition());
+        assertEquals(first.payment().id(), replay.payment().id());
+        assertEquals(PaymentStatus.REJECTED, replay.payment().status());
+        assertEquals(paymentsBefore, paymentCount(owner, command.idempotencyKey()));
+        assertEquals(historyBefore, historyCount(first.payment().id()));
+    }
+
+    @Test
+    void samePayerAndKeyWithDifferentQuoteConflictsWithoutNewRows() {
+        var owner = payer();
+        var route = catalog();
+        var firstQuote = freshQuote(owner, route);
+        var secondQuote = freshQuote(owner, route);
+        storeQuote(firstQuote);
+        storeQuote(secondQuote);
+        var command = new PayCommand(new QuoteId(firstQuote.id()), "conflict-key");
+        var first = admitAndReject(owner, command);
+
+        var failure = assertThrows(PaymentFailure.class, () -> transactions.execute(status ->
+                admission.prepare(new PayCommand(new QuoteId(secondQuote.id()), command.idempotencyKey()),
+                        actor(owner, AccountRole.CUSTOMER))));
+
+        assertEquals(Error.IDEMPOTENCY_CONFLICT, failure.error());
+        assertEquals(1, paymentCount(owner, command.idempotencyKey()));
+        assertEquals(2, historyCount(first.payment().id()));
+    }
+
+    @Test
+    void differentPayersCanReuseTheSameKeyWithTheirOwnQuotes() {
+        var firstOwner = payer();
+        var secondOwner = payer();
+        var route = catalog();
+        var firstQuote = freshQuote(firstOwner, route);
+        var secondQuote = freshQuote(secondOwner, route);
+        storeQuote(firstQuote);
+        storeQuote(secondQuote);
+
+        var first = admitAndReject(firstOwner,
+                new PayCommand(new QuoteId(firstQuote.id()), "shared-key"));
+        var second = admitAndReject(secondOwner,
+                new PayCommand(new QuoteId(secondQuote.id()), "shared-key"));
+
+        assertEquals(PayDisposition.CREATED, first.disposition());
+        assertEquals(PayDisposition.CREATED, second.disposition());
+        assertNotEquals(first.payment().id(), second.payment().id());
+        assertEquals(1, paymentCount(firstOwner, "shared-key"));
+        assertEquals(1, paymentCount(secondOwner, "shared-key"));
+    }
+
+    @Test
+    void samePayerWithDifferentKeysCreatesIndependentRequests() {
+        var owner = payer();
+        var route = catalog();
+        var firstQuote = freshQuote(owner, route);
+        var secondQuote = freshQuote(owner, route);
+        storeQuote(firstQuote);
+        storeQuote(secondQuote);
+
+        var first = admitAndReject(owner, new PayCommand(new QuoteId(firstQuote.id()), "first-independent-key"));
+        var second = admitAndReject(owner, new PayCommand(new QuoteId(secondQuote.id()), "second-independent-key"));
+
+        assertEquals(PayDisposition.CREATED, first.disposition());
+        assertEquals(PayDisposition.CREATED, second.disposition());
+        assertNotEquals(first.payment().id(), second.payment().id());
+        assertEquals(2, jdbc.queryForObject("SELECT count(*) FROM payments WHERE payer_account_id = ?",
+                Long.class, owner.accountId()));
+    }
+
+    @Test
+    void concurrentIdenticalRequestsConvergeThroughThePostgresPayerLock() throws InterruptedException {
+        var owner = payer();
+        var accepted = freshQuote(owner, catalog());
+        storeQuote(accepted);
+        var command = new PayCommand(new QuoteId(accepted.id()), "concurrent-same-key");
+
+        var results = runConcurrent(owner, command, command);
+
+        assertEquals(PayDisposition.CREATED, results.first().disposition());
+        assertEquals(PayDisposition.REPLAYED, results.second().disposition());
+        assertEquals(results.first().payment().id(), results.second().payment().id());
+        assertEquals(1, paymentCount(owner, command.idempotencyKey()));
+        assertEquals(2, historyCount(results.first().payment().id()));
+    }
+
+    @Test
+    void concurrentDifferentQuotesForOneKeyProduceOnePaymentAndOneConflict() throws InterruptedException {
+        var owner = payer();
+        var route = catalog();
+        var firstQuote = freshQuote(owner, route);
+        var secondQuote = freshQuote(owner, route);
+        storeQuote(firstQuote);
+        storeQuote(secondQuote);
+        var firstCommand = new PayCommand(new QuoteId(firstQuote.id()), "concurrent-conflict-key");
+        var secondCommand = new PayCommand(new QuoteId(secondQuote.id()), firstCommand.idempotencyKey());
+
+        var results = runConcurrentConflict(owner, firstCommand, secondCommand);
+
+        assertEquals(PayDisposition.CREATED, results.first().disposition());
+        assertEquals(Error.IDEMPOTENCY_CONFLICT, results.secondError());
+        assertEquals(1, paymentCount(owner, firstCommand.idempotencyKey()));
+        assertEquals(2, historyCount(results.first().payment().id()));
+    }
+
+    @Test
+    void replayBypassesExpiredQuoteValidation() {
+        var owner = payer();
+        var route = catalog();
+        var quote = expiredQuote(owner, route);
+        storeQuote(quote);
+        var payment = payment(owner, quote, "expired-replay-key");
+        payment.transitionTo(PaymentStatus.REJECTED, "TEST_REJECTED", null);
+        storePayment(payment);
+        var command = new PayCommand(new QuoteId(quote.id()), payment.idempotencyKey());
+
+        var replay = transactions.execute(status -> admission.prepare(command, actor(owner, AccountRole.CUSTOMER)));
+
+        assertEquals(PayDisposition.REPLAYED, replay.disposition());
+        assertEquals(payment.id(), replay.payment().id());
+        assertEquals(PaymentStatus.REJECTED, replay.payment().status());
+    }
+
+    @Test
+    void replayBypassesAnActiveAccountBlockButNewAdmissionDoesNot() {
+        var owner = payer();
+        var route = catalog();
+        var quote = freshQuote(owner, route);
+        storeQuote(quote);
+        var payment = payment(owner, quote, "blocked-replay-key");
+        payment.transitionTo(PaymentStatus.REJECTED, "TEST_REJECTED", null);
+        storePayment(payment);
+        insertActiveBlock(owner);
+
+        var replay = transactions.execute(status -> admission.prepare(
+                new PayCommand(new QuoteId(quote.id()), payment.idempotencyKey()), actor(owner, AccountRole.CUSTOMER)));
+        var blockedCommand = new PayCommand(new QuoteId(quote.id()), "blocked-new-key");
+        var failure = assertThrows(PaymentFailure.class, () -> transactions.execute(status ->
+                admission.prepare(blockedCommand, actor(owner, AccountRole.CUSTOMER))));
+
+        assertEquals(PayDisposition.REPLAYED, replay.disposition());
+        assertEquals(payment.id(), replay.payment().id());
+        assertEquals(Error.ACCOUNT_BLOCKED, failure.error());
+        assertEquals(1, paymentCount(owner, payment.idempotencyKey()));
+        assertEquals(0, paymentCount(owner, blockedCommand.idempotencyKey()));
+    }
+
+    @Test
+    void missingOrOutOfScopeQuoteAndExpiredQuoteAreRejectedBeforePaymentCreation() {
+        var owner = payer();
+        var other = payer();
+        var route = catalog();
+        var owned = freshQuote(owner, route);
+        var foreign = freshQuote(other, route);
+        var expired = expiredQuote(owner, route);
+        storeQuote(owned);
+        storeQuote(foreign);
+        storeQuote(expired);
+
+        var missing = assertThrows(PaymentFailure.class, () -> prepare(owner,
+                new PayCommand(new QuoteId(UUID.randomUUID()), "missing-quote-key")));
+        var outsideScope = assertThrows(PaymentFailure.class, () -> prepare(owner,
+                new PayCommand(new QuoteId(foreign.id()), "foreign-quote-key")));
+        var expiredFailure = assertThrows(PaymentFailure.class, () -> prepare(owner,
+                new PayCommand(new QuoteId(expired.id()), "expired-quote-key")));
+
+        assertEquals(Error.NOT_FOUND, missing.error());
+        assertEquals(Error.NOT_FOUND, outsideScope.error());
+        assertEquals(Error.QUOTE_EXPIRED, expiredFailure.error());
+        assertEquals(0, paymentCount(owner, "missing-quote-key"));
+        assertEquals(0, paymentCount(owner, "foreign-quote-key"));
+        assertEquals(0, paymentCount(owner, "expired-quote-key"));
+    }
+
+    @Test
+    void missingAuthoritativeWalletAndUnauthorizedRoleCreateNoPayment() {
+        var ownerWithoutWallet = payerWithoutWallet();
+        var quoteWithoutWallet = freshQuote(ownerWithoutWallet, catalog());
+        storeQuote(quoteWithoutWallet);
+        var missingWallet = assertThrows(PaymentFailure.class, () -> prepare(ownerWithoutWallet,
+                new PayCommand(new QuoteId(quoteWithoutWallet.id()), "no-wallet-key")));
+
+        var normalOwner = payer();
+        var quote = freshQuote(normalOwner, catalog());
+        storeQuote(quote);
+        var unauthorized = assertThrows(PaymentFailure.class, () -> transactions.execute(status ->
+                admission.prepare(new PayCommand(new QuoteId(quote.id()), "admin-key"),
+                        new Authenticated(new AccountId(normalOwner.accountId()), AccountRole.ADMIN,
+                                new CorrelationId(UUID.randomUUID())))));
+
+        assertEquals(Error.PAYER_WALLET_MISSING, missingWallet.error());
+        assertEquals(Error.FORBIDDEN, unauthorized.error());
+        assertEquals(0, paymentCount(ownerWithoutWallet, "no-wallet-key"));
+        assertEquals(0, paymentCount(normalOwner, "admin-key"));
+    }
+
+    @Test
+    void agentRoleIsAuthorizedFromTrustedAccountFacts() {
+        var agent = payer(AccountRole.AGENT);
+        var quote = freshQuote(agent, catalog());
+        storeQuote(quote);
+
+        var result = admitAndReject(agent, new PayCommand(new QuoteId(quote.id()), "agent-key"), AccountRole.AGENT);
+
+        assertEquals(PayDisposition.CREATED, result.disposition());
+        assertEquals(agent.accountId(), result.payment().payerAccountId());
+        assertEquals(agent.walletId(), result.payment().payerWalletId());
+    }
+
+    @Test
+    void rollbackLeavesNoPaymentOrHistoryAndRetryCanCreate() {
+        var owner = payer();
+        var quote = freshQuote(owner, catalog());
+        storeQuote(quote);
+        var command = new PayCommand(new QuoteId(quote.id()), "rollback-retry-key");
+        var rolledBackId = transactions.execute(status -> {
+            var result = admission.prepare(command, actor(owner, AccountRole.CUSTOMER));
+            var id = result.payment().id();
+            status.setRollbackOnly();
+            return id;
+        });
+
+        assertEquals(0, paymentCount(owner, command.idempotencyKey()));
+        assertEquals(0, historyCount(rolledBackId));
+        var retry = admitAndReject(owner, command);
+        assertEquals(PayDisposition.CREATED, retry.disposition());
+        assertNotEquals(rolledBackId, retry.payment().id());
+        assertEquals(1, paymentCount(owner, command.idempotencyKey()));
+    }
+
+    @Test
+    void callerCannotCommitANewPaymentThatRemainsInitiated() {
+        var owner = payer();
+        var quote = freshQuote(owner, catalog());
+        storeQuote(quote);
+        var command = new PayCommand(new QuoteId(quote.id()), "unfinished-admission-key");
+
+        assertThrows(RuntimeException.class, () -> transactions.execute(status ->
+                admission.prepare(command, actor(owner, AccountRole.CUSTOMER))));
+
+        assertEquals(0, paymentCount(owner, command.idempotencyKey()));
+        assertEquals(0, jdbc.queryForObject("SELECT count(*) FROM payment_status_history WHERE payment_id IN "
+                + "(SELECT payment_id FROM payments WHERE payer_account_id = ?)", Integer.class, owner.accountId()));
+    }
+
+    @Test
     void dirtyCheckingPersistsDispatchResultAndOpaqueFingerprintThroughValidStatusEdges() {
         var payment = storedPayment();
         var fingerprint = new byte[] {0, 37, -1};
@@ -517,6 +941,17 @@ class PaymentPersistenceIT {
     }
 
     @Test
+    void admissionRequiresTheCallerOwnedTransaction() {
+        var owner = payer();
+        var quote = freshQuote(owner, catalog());
+        storeQuote(quote);
+
+        assertThrows(IllegalTransactionStateException.class, () -> admission.prepare(
+                new PayCommand(new QuoteId(quote.id()), "outside-transaction-key"),
+                actor(owner, AccountRole.CUSTOMER)));
+    }
+
+    @Test
     @Timeout(20)
     void pessimisticWriteBlocksASecondPostgresTransactionUntilCommit() throws InterruptedException {
         var payment = storedPayment();
@@ -567,13 +1002,249 @@ class PaymentPersistenceIT {
     }
 
     private Payer payer() {
+        return payer(AccountRole.CUSTOMER, true);
+    }
+
+    private Payer payer(AccountRole role) {
+        return payer(role, true);
+    }
+
+    private Payer payerWithoutWallet() {
+        return payer(AccountRole.CUSTOMER, false);
+    }
+
+    private Payer payer(AccountRole role, boolean withWallet) {
         var account = UUID.randomUUID();
-        var wallet = UUID.randomUUID();
+        var wallet = withWallet ? UUID.randomUUID() : null;
         jdbc.update("""
-                INSERT INTO accounts (account_id, normalized_phone, full_name, role) VALUES (?, ?, ?, 'CUSTOMER')
-                """, account, "+201002" + PHONE_SUFFIX.incrementAndGet(), "Payment Persistence Fixture");
-        jdbc.update("INSERT INTO wallets (wallet_id, account_id) VALUES (?, ?)", wallet, account);
+                INSERT INTO accounts (account_id, normalized_phone, full_name, role) VALUES (?, ?, ?, ?)
+                """, account, "+201002" + PHONE_SUFFIX.incrementAndGet(), "Payment Persistence Fixture",
+                role.name());
+        if (wallet != null) {
+            jdbc.update("INSERT INTO wallets (wallet_id, account_id) VALUES (?, ?)", wallet, account);
+        }
         return new Payer(account, wallet);
+    }
+
+    private static Authenticated actor(Payer payer, AccountRole role) {
+        return new Authenticated(new AccountId(payer.accountId()), role,
+                new CorrelationId(UUID.randomUUID()));
+    }
+
+    private PersistentPaymentAdmission.Admission prepare(Payer owner, PayCommand command) {
+        return transactions.execute(status -> admission.prepare(command, actor(owner, AccountRole.CUSTOMER)));
+    }
+
+    private PersistentPaymentAdmission.Admission admitAndReject(Payer owner, PayCommand command) {
+        return admitAndReject(owner, command, AccountRole.CUSTOMER);
+    }
+
+    private PersistentPaymentAdmission.Admission admitAndReject(Payer owner, PayCommand command, AccountRole role) {
+        return transactions.execute(status -> {
+            var result = admission.prepare(command, actor(owner, role));
+            if (result.disposition() == PayDisposition.CREATED) {
+                result.payment().transitionTo(PaymentStatus.REJECTED, "TEST_REJECTED", null);
+                history.insert(new PaymentStatusHistoryEntity(result.payment().id(), 2, PaymentStatus.INITIATED,
+                        PaymentStatus.REJECTED, "TEST_REJECTED", null, Instant.now()));
+            }
+            return result;
+        });
+    }
+
+    private long paymentCount(Payer owner, String key) {
+        return jdbc.queryForObject("SELECT count(*) FROM payments WHERE payer_account_id = ? AND idempotency_key = ?",
+                Long.class, owner.accountId(), key);
+    }
+
+    private long historyCount(UUID paymentId) {
+        return jdbc.queryForObject("SELECT count(*) FROM payment_status_history WHERE payment_id = ?", Long.class,
+                paymentId);
+    }
+
+    private void assertAdmissionCommitRejected(String key, Consumer<PersistentPaymentAdmission.CreatedAdmission> change) {
+        var owner = payer();
+        var quote = freshQuote(owner, catalog());
+        storeQuote(quote);
+        var command = new PayCommand(new QuoteId(quote.id()), key);
+
+        assertThrows(RuntimeException.class, () -> transactions.executeWithoutResult(status -> {
+            var created = (PersistentPaymentAdmission.CreatedAdmission) admission.prepare(command,
+                    actor(owner, AccountRole.CUSTOMER));
+            change.accept(created);
+        }));
+        assertEquals(0, paymentCount(owner, key));
+    }
+
+    private void insertActiveBlock(Payer owner) {
+        jdbc.update("""
+                INSERT INTO account_blocks (block_id, account_id, kind, reason_code, starts_at)
+                VALUES (?, ?, 'MANUAL', 'TEST_BLOCK', CURRENT_TIMESTAMP - INTERVAL '1 minute')
+                """, UUID.randomUUID(), owner.accountId());
+    }
+
+    private PersistentPaymentAdmission.Admission admitWithinTransaction(Payer owner, PayCommand command) {
+        var result = admission.prepare(command, actor(owner, AccountRole.CUSTOMER));
+        if (result.disposition() == PayDisposition.CREATED) {
+            result.payment().transitionTo(PaymentStatus.REJECTED, "TEST_REJECTED", null);
+            history.insert(new PaymentStatusHistoryEntity(result.payment().id(), 2, PaymentStatus.INITIATED,
+                    PaymentStatus.REJECTED, "TEST_REJECTED", null, Instant.now()));
+        }
+        return result;
+    }
+
+    private ConcurrentAdmissions runConcurrent(Payer owner, PayCommand firstCommand, PayCommand secondCommand)
+            throws InterruptedException {
+        var firstPrepared = new CountDownLatch(1);
+        var secondEntering = new CountDownLatch(1);
+        var releaseFirst = new CountDownLatch(1);
+        var firstBackend = new AtomicInteger();
+        var secondBackend = new AtomicInteger();
+        var firstResult = new CompletableFuture<PersistentPaymentAdmission.Admission>();
+        var secondResult = new CompletableFuture<PersistentPaymentAdmission.Admission>();
+        var executor = Executors.newFixedThreadPool(2);
+        try {
+            executor.submit(() -> {
+                try {
+                    var result = transactions.execute(status -> {
+                        firstBackend.set(backend());
+                        var prepared = admission.prepare(firstCommand, actor(owner, AccountRole.CUSTOMER));
+                        if (prepared.disposition() == PayDisposition.CREATED) {
+                            prepared.payment().transitionTo(PaymentStatus.REJECTED, "TEST_REJECTED", null);
+                            history.insert(new PaymentStatusHistoryEntity(prepared.payment().id(), 2,
+                                    PaymentStatus.INITIATED, PaymentStatus.REJECTED, "TEST_REJECTED", null,
+                                    Instant.now()));
+                        }
+                        entities.flush();
+                        firstPrepared.countDown();
+                        awaitLatch(releaseFirst);
+                        return prepared;
+                    });
+                    firstResult.complete(result);
+                } catch (Throwable failure) {
+                    firstResult.completeExceptionally(failure);
+                    firstPrepared.countDown();
+                }
+            });
+            assertTrue(firstPrepared.await(8, SECONDS), "first transaction prepared and holds payer lock");
+            executor.submit(() -> {
+                try {
+                    var result = transactions.execute(status -> {
+                        jdbc.execute("SET LOCAL lock_timeout = '10s'");
+                        jdbc.execute("SET LOCAL statement_timeout = '12s'");
+                        secondBackend.set(backend());
+                        secondEntering.countDown();
+                        return admitWithinTransaction(owner, secondCommand);
+                    });
+                    secondResult.complete(result);
+                } catch (Throwable failure) {
+                    secondResult.completeExceptionally(failure);
+                    secondEntering.countDown();
+                }
+            });
+            assertTrue(secondEntering.await(8, SECONDS), "second transaction started");
+            awaitBlocking(secondBackend.get(), firstBackend.get());
+            assertFalse(secondResult.isDone(), "second transaction waits on PostgreSQL payer row lock");
+            releaseFirst.countDown();
+            return new ConcurrentAdmissions(firstResult.get(8, SECONDS), secondResult.get(8, SECONDS), null);
+        } catch (java.util.concurrent.TimeoutException failure) {
+            throw new AssertionError("Concurrent admission did not finish within the test timeout", failure);
+        } catch (java.util.concurrent.ExecutionException failure) {
+            throw new AssertionError("Concurrent admission unexpectedly failed", failure.getCause());
+        } finally {
+            releaseFirst.countDown();
+            executor.shutdownNow();
+            assertTrue(executor.awaitTermination(5, SECONDS));
+        }
+    }
+
+    private ConcurrentAdmissions runConcurrentConflict(Payer owner, PayCommand firstCommand, PayCommand secondCommand)
+            throws InterruptedException {
+        var firstPrepared = new CountDownLatch(1);
+        var secondEntering = new CountDownLatch(1);
+        var releaseFirst = new CountDownLatch(1);
+        var firstBackend = new AtomicInteger();
+        var secondBackend = new AtomicInteger();
+        var firstResult = new CompletableFuture<PersistentPaymentAdmission.Admission>();
+        var secondResult = new CompletableFuture<Error>();
+        var executor = Executors.newFixedThreadPool(2);
+        try {
+            executor.submit(() -> {
+                try {
+                    var result = transactions.execute(status -> {
+                        firstBackend.set(backend());
+                        var prepared = admission.prepare(firstCommand, actor(owner, AccountRole.CUSTOMER));
+                        prepared.payment().transitionTo(PaymentStatus.REJECTED, "TEST_REJECTED", null);
+                        history.insert(new PaymentStatusHistoryEntity(prepared.payment().id(), 2,
+                                PaymentStatus.INITIATED, PaymentStatus.REJECTED, "TEST_REJECTED", null, Instant.now()));
+                        entities.flush();
+                        firstPrepared.countDown();
+                        awaitLatch(releaseFirst);
+                        return prepared;
+                    });
+                    firstResult.complete(result);
+                } catch (Throwable failure) {
+                    firstResult.completeExceptionally(failure);
+                    firstPrepared.countDown();
+                }
+            });
+            assertTrue(firstPrepared.await(8, SECONDS), "first transaction prepared and holds payer lock");
+            executor.submit(() -> {
+                try {
+                    transactions.executeWithoutResult(status -> {
+                        jdbc.execute("SET LOCAL lock_timeout = '10s'");
+                        jdbc.execute("SET LOCAL statement_timeout = '12s'");
+                        secondBackend.set(backend());
+                        secondEntering.countDown();
+                        admission.prepare(secondCommand, actor(owner, AccountRole.CUSTOMER));
+                    });
+                    secondResult.complete(null);
+                } catch (PaymentFailure failure) {
+                    secondResult.complete(failure.error());
+                } catch (Throwable failure) {
+                    secondResult.completeExceptionally(failure);
+                } finally {
+                    secondEntering.countDown();
+                }
+            });
+            assertTrue(secondEntering.await(8, SECONDS), "second transaction started");
+            awaitBlocking(secondBackend.get(), firstBackend.get());
+            assertFalse(secondResult.isDone(), "second transaction waits on PostgreSQL payer row lock");
+            releaseFirst.countDown();
+            var first = firstResult.get(8, SECONDS);
+            var secondError = secondResult.get(8, SECONDS);
+            return new ConcurrentAdmissions(first, null, secondError);
+        } catch (java.util.concurrent.TimeoutException failure) {
+            throw new AssertionError("Concurrent conflict did not finish within the test timeout", failure);
+        } catch (java.util.concurrent.ExecutionException failure) {
+            throw new AssertionError("Concurrent conflict unexpectedly failed", failure.getCause());
+        } finally {
+            releaseFirst.countDown();
+            executor.shutdownNow();
+            assertTrue(executor.awaitTermination(5, SECONDS));
+        }
+    }
+
+    private static PaymentQuoteEntity expiredQuote(Payer owner, Catalog catalog) {
+        var now = Instant.now().minusSeconds(120);
+        var principal = egp("350.00");
+        var fee = egp("2.50");
+        return new PaymentQuoteEntity(UUID.randomUUID(), owner.accountId(), catalog.serviceId(), catalog.billerId(),
+                catalog.billerCode(), "ELECTRICITY", SUBSCRIBER, principal, fee, principal.add(fee),
+                LocalDate.ofInstant(now, ZoneId.of("Africa/Cairo")), "pricing-accepted", "inquiry-accepted", now,
+                now.plusSeconds(60));
+    }
+
+    private static void awaitLatch(CountDownLatch latch) {
+        try {
+            assertTrue(latch.await(8, SECONDS), "timed out waiting for the controlled transaction gate");
+        } catch (InterruptedException failure) {
+            Thread.currentThread().interrupt();
+            throw new AssertionError("Interrupted while waiting for the controlled transaction gate", failure);
+        }
+    }
+
+    private record ConcurrentAdmissions(PersistentPaymentAdmission.Admission first,
+            PersistentPaymentAdmission.Admission second, Error secondError) {
     }
 
     private Catalog catalog() {
@@ -597,6 +1268,21 @@ class PaymentPersistenceIT {
         return new PaymentQuoteEntity(id, owner.accountId(), catalog.serviceId(), catalog.billerId(),
                 catalog.billerCode(), "ELECTRICITY", fields, principal, fee, principal.add(fee), BUSINESS_DATE,
                 "pricing-accepted", "inquiry-accepted", CREATED, CREATED.plusSeconds(300));
+    }
+
+    private static PaymentQuoteEntity freshQuote(Payer owner, Catalog catalog) {
+        var now = Instant.now();
+        return quoteExpiringAt(owner, catalog, now.plusSeconds(300));
+    }
+
+    private static PaymentQuoteEntity quoteExpiringAt(Payer owner, Catalog catalog, Instant expiresAt) {
+        var now = expiresAt.minusSeconds(300);
+        var principal = egp("350.00");
+        var fee = egp("2.50");
+        return new PaymentQuoteEntity(UUID.randomUUID(), owner.accountId(), catalog.serviceId(), catalog.billerId(),
+                catalog.billerCode(), "ELECTRICITY", SUBSCRIBER, principal, fee, principal.add(fee),
+                LocalDate.ofInstant(now, ZoneId.of("Africa/Cairo")), "pricing-accepted", "inquiry-accepted", now,
+                expiresAt);
     }
 
     private PaymentQuoteEntity storedQuote(Payer payer, Catalog catalog) {

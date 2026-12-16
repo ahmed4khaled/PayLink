@@ -26,7 +26,7 @@ The APIs do not accept a client-supplied payer account, wallet, amount, fee, tot
 | Execute payment | `201 Created` only after a new logical payment is persisted, with current `PaymentView` and `Location` | `200 OK` for an identical payer/key/request replay | A persisted business rejection is represented by `PaymentView.state=REJECTED`; uncertainty by `UNKNOWN` | Admission failures return Problem Details and never claim `201` or a `PaymentView` |
 | Get payment | `200 OK` with current `PaymentView` | Same | Any of the eight persisted states may be returned | Validation/auth/not-found/server problems |
 
-The current `PaymentUseCases.pay` returns only `PaymentView`. AH-008 must expose a reliable admission disposition so the controller can distinguish a newly persisted payment (201) from a replay (200). Payment state, timestamps and a controller-side existence check cannot establish that disposition under concurrency.
+The public `PaymentUseCases.pay` signature returns `PayResult(PaymentView, PayDisposition)` with `CREATED` or `REPLAYED`. AH-008 implements that disposition in the persistent admission seam. No complete `PaymentUseCases` Spring bean exists yet: AH-011 must compose fraud, exposure, wallet, status-history and audit effects before the caller-owned transaction commits. Payment state, timestamps and a controller-side existence check cannot establish disposition under concurrency.
 
 ### Business outcomes are not all HTTP failures
 
@@ -49,7 +49,7 @@ The server enforces these rules.
 
 - The authentication layer resolves `ActorContext.Authenticated`; clients never send account ID or role.
 - Inquiry, execution and owned lookup permit authenticated `CUSTOMER` and `AGENT` payers under D18/D19. Each uses only that payer's personal wallet and owned resources.
-- The current prototype `PaymentApplication.pay` checks `CUSTOMER` only. That conflicts with accepted D19 and is a required AH-008 integration correction before the planned controller is exposed; this documentation task does not change Java.
+- The earlier `PaymentApplication` remains an unregistered in-memory test harness, not a production `PaymentUseCases` implementation. The persistent AH-008 admission service authorizes trusted `CUSTOMER` and `AGENT` actor roles against the locked Accounts snapshot.
 - `GET /payments/{reference}` permits only the authenticated payer who owns the payment.
 - This contract does not silently grant Support or Admin read access. FR-20 support search needs a separate endpoint and authorization decision.
 - Missing/invalid/expired/revoked session: `401`.
@@ -141,22 +141,22 @@ Replay resolution must occur before quote expiry and before any new-admission ru
 |---|---|---|---|
 | Authentication missing, invalid, expired or revoked | No new resource | `401 AUTHENTICATION_REQUIRED`, with Bearer challenge | D16 opaque database session. Coordinate implementation with Sama. |
 | `PaymentFailure.FORBIDDEN` caused by a disallowed role | No new resource | `403 FORBIDDEN` Problem Details | Enforce the role before scoped lookup. |
-| `PaymentFailure.FORBIDDEN` caused by quote ownership mismatch | No new resource | `404 NOT_FOUND` Problem Details | Required non-disclosure translation; the current enum does not distinguish the two causes, so AH-008/controller integration needs trustworthy context rather than a blind enum-to-status map |
-| `PaymentFailure.NOT_FOUND` | No new resource | `404 NOT_FOUND` Problem Details | Use the same response for absent and out-of-scope resources. |
+| `PaymentFailure.NOT_FOUND` | No new resource | `404 NOT_FOUND` Problem Details | Payer-scoped quote lookup gives the same response for absent and out-of-scope resources. |
+| `PaymentFailure.ACCOUNT_BLOCKED` | No new resource | `403 ACCOUNT_BLOCKED` Problem Details | Rejected under the locked Accounts snapshot before quote lookup or payment creation. |
 | `PaymentFailure.QUOTE_EXPIRED` | No new resource | `410 QUOTE_EXPIRED` Problem Details | Identical replay resolves before expiry is checked. |
 | `PaymentFailure.RECONFIRMATION_REQUIRED` | No new resource | `409 RECONFIRMATION_REQUIRED` Problem Details | Exact trigger needs owner coordination under D30. |
 | `PaymentFailure.PAYER_WALLET_MISSING` | No new resource | `409 PAYER_WALLET_MISSING` Problem Details | Applicable payer-state conflict. |
 | `PaymentFailure.IDEMPOTENCY_CONFLICT` | Existing key for a different quote, no new resource | `409 IDEMPOTENCY_CONFLICT` Problem Details | No new attempt or financial, provider, commission or audit effects. |
-| Active admission block before payment creation | No new resource | `403 ACCOUNT_BLOCKED` Problem Details | Active-block admission outcome. `ACCOUNT_BLOCKED` is not an existing `PaymentUseCases.Error` member. Replay, owned lookup and safe outcome resolution remain available. |
+| Active admission block before payment creation | No new resource | `403 ACCOUNT_BLOCKED` Problem Details | Maps from `PaymentFailure.ACCOUNT_BLOCKED`. Replay, owned lookup and safe outcome resolution remain available. |
 | Single-payment, daily-exposure or velocity rejection of a valid new request | New resource exists | `201 PaymentView`, `state=REJECTED`, with the D49-selected safe result code | Commit required attempt, history, audit and applicable block effects. |
 | Insufficient funds for a valid newly admitted request | New resource exists | `201 PaymentView`, `state=REJECTED`, with `resultCode=INSUFFICIENT_FUNDS` | Preserve the attempt and rejection records. The provider is never called. |
-| Identical payer/key/intent replay | Existing resource exists | `200 PaymentView` and original `Location` | Requires the new-versus-replay disposition absent from current `pay` return type |
+| Identical payer/key/intent replay | Existing resource exists | `200 PaymentView` and original `Location` | Uses `PayResult.disposition=REPLAYED`; no new side effects |
 | Definitive provider failure after hold | New resource exists | `201 PaymentView` for a new request, normally current `state=REFUNDED` after guarded `FAILED -> REFUNDED`; `200` on replay | Release exactly once; never expose raw provider reason or evidence |
 | Provider pending, timeout or ambiguous outcome | New resource exists | `201 PaymentView`, current `state=UNKNOWN`; `200` on replay | Funds remain held; polling GET performs no provider action |
 | Confirmed provider success | New resource exists | `201 PaymentView`, `state=COMPLETED`, optional customer-safe receipt; `200` on replay | Receipt remains optional and is forbidden in every other state |
 | Unexpected internal failure | Depends on committed state | `500 INTERNAL_ERROR` Problem Details, no internal detail | Must not mislabel an uncreated request as `201` |
 
-`PaymentUseCases.Error` currently contains exactly the six values shown above; no additional Payment failure codes were discovered. Wallet and provider contracts contain internal failures, but orchestration must translate them into the approved Payment outcome/error surface rather than leaking their enums or raw messages. Every public `reasonCode` and `resultCode` must pass the token constraints and an approved customer-safe allowlist.
+`PaymentUseCases.Error` currently contains seven values, including the distinct `ACCOUNT_BLOCKED` admission failure. Wallet and provider contracts contain internal failures, but orchestration must translate them into the approved Payment outcome/error surface rather than leaking their enums or raw messages. Every public `reasonCode` and `resultCode` must pass the token constraints and an approved customer-safe allowlist.
 
 ### Customer-safe code policy
 
@@ -227,7 +227,7 @@ It must be side-effect free:
 | Inquiry refusal/unavailability | `InquiryProblem`, `InquiryFailure` | Exact `failure` and `reasonCode`. D40 maps refusal to 422 and unavailability to 503. |
 | `PayRequest` | `PayCommand` | Exact `quoteId` and `idempotencyKey`; no server-owned fields |
 | `PaymentView` | `PaymentView` | Exact reference/state/money/result/receipt fields |
-| Execute admission disposition | `PaymentUseCases.pay → PaymentView` | Gap: no created-versus-replayed disposition; AH-008 must add a reliable orchestration result before HTTP implementation |
+| Execute admission disposition | `PaymentUseCases.pay → PayResult` | `CREATED`/`REPLAYED` is available; AH-011 must return it only after complete admission composition commits |
 | State enum | `PaymentState` | All eight values preserved verbatim |
 | Reference/reason tokens | `ContractValues.token` | Same grammar and maximum lengths |
 | Money | `Money`, `ContractValues.egp/total` | String wire amount prevents floating point; EGP and scale constraints retained |
@@ -235,7 +235,9 @@ It must be side-effect free:
 | Correlation | `ActorContext.correlationId` | D40 requires validation, generation when absent, propagation and response header. |
 | Provider uncertainty | `BillerAdapter.ResultKind.PENDING/UNCERTAIN` | Public state UNKNOWN; no evidence/raw response exposed |
 | Customer-safe receipt | `PaymentView.receiptReference` | Optional and legal only for COMPLETED |
-| Payment errors | `PaymentUseCases.Error` | All six mapped above. Contextual role/ownership handling and active-block translation remain integration work. |
+| Payment errors | `PaymentUseCases.Error` | All seven mapped above. The current admission service enforces role and payer-owned quote scope; full HTTP translation remains future work. |
+
+The persistent admission seam is internal and unregistered pending AH-011 composition. It returns distinct `CreatedAdmission` context (the locked Accounts snapshot and one `admittedAt` instant) or `ReplayedAdmission` context (no new-admission snapshot or timestamp). The commit guard permits only `FUNDS_HELD` or `REJECTED` and checks ordered, contiguous, legal status-history transitions ending at the persisted status. It does not prove that a Wallet posting or Audit record exists. The concurrent payer/key recheck relies on PostgreSQL `READ COMMITTED` statement snapshots after a payer-lock wait.
 
 ## First-payment dependencies owned by teammates
 
@@ -339,7 +341,7 @@ meaningful lint rules are disabled to suppress them.
 ## Recommended implementation sequence after approval
 
 1. Sama finalizes authentication/session transport; Basmala finalizes discovery response and ElectroCo service fixture.
-2. Ahmed completes AH-008 persistent/concurrent idempotency, returns a durable created-versus-replayed disposition, aligns CUSTOMER/AGENT admission with D19, preserves replay-first ordering, and completes AH-010E Fraud composition.
+2. Ahmed integrates persistent AH-008 with AH-010E Fraud and AH-011 Wallet/Audit composition, preserving replay-first ordering and returning `PayResult` only after transaction completion.
 3. Sama supplies real Wallet hold/capture/release and funding/balance capabilities.
 4. Ahmed implements inquiry/quote composition behind `PaymentUseCases.inquire`.
 5. Ahmed implements payment orchestration with provider I/O outside locks and guarded outcomes.
