@@ -79,8 +79,9 @@ class AuthenticationLockoutIT {
 
         assertGenericFailure(account.phone(), "correct-password");
         assertEquals(5, failures.findById(account.id().value()).orElseThrow().failedAttempts());
-        jdbc.update("UPDATE login_failures SET locked_until = CURRENT_TIMESTAMP - INTERVAL '1 second' "
-                + "WHERE account_id = ?", account.id().value());
+        jdbc.update("UPDATE login_failures SET updated_at = CURRENT_TIMESTAMP - INTERVAL '2 seconds', "
+                + "locked_until = CURRENT_TIMESTAMP - INTERVAL '1 second' WHERE account_id = ?",
+                account.id().value());
         assertGenericFailure(account.phone(), "wrong");
         state = failures.findById(account.id().value()).orElseThrow();
         assertEquals(1, state.failedAttempts());
