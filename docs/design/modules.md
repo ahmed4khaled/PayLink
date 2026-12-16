@@ -49,18 +49,18 @@ Describes the internal authentication capability and database-backed login-sessi
 
 - Obtain phone and password verification through the Accounts-owned `AccountCredentialVerifier`; its adapter uses the existing `CredentialService` and Argon2id encoder.
 - Own `login_sessions`; store session-token digests only. The existing `account_credentials` table and password hashing remain Accounts-owned under ADR-001.
-- Treat unknown phone, missing credential and incorrect password as the same public failure. E06 lockout remains pending policy confirmation and is not enabled.
+- Treat unknown phone, missing credential, incorrect password and active lockout as the same public failure. E06's five-attempt/15-minute proposal is persisted and tested but disabled by default pending instructor confirmation.
 - Create sessions using cryptographically secure random tokens and persist only their secure hashes.
 - Validate opaque bearer tokens against persisted sessions and reject idle, absolute-expired or revoked sessions.
 - Revoke the current session on logout. Multiple concurrent sessions are allowed by the current technical default.
-- Provide authentication to protected requests and establish account identity and authorities for authorization.
-- Initiate password changes and reset workflows without assuming unspecified verification or expiry rules.
+- Expose session validation for a future trusted request adapter. This repository currently has no bearer filter, `SecurityFilterChain`, authentication controller, or protected HTTP routes.
+- Password reset remains deferred until identity verification and delivery are approved; no phone-only recovery is provided.
 
 **Ownership Boundary:**
 
 Authentication may depend on Accounts for account identity and status, but it does not own wallet, ledger, payment, or biller operations. Accounts owns current credential persistence and hashing; session records belong to Authentication when implemented. No roles table is added; the account's role remains part of the account record.
 
-The team selected normalized phone as the login identifier in D14. Authentication uses the same Accounts-owned E.164 normalization as registration. E02 privileged demo provisioning and E05 password reset remain unspecified.
+The team selected normalized phone as the login identifier in D14. Authentication uses the same Accounts-owned E.164 normalization as registration. E02 demo provisioning is implemented only under the `demo` profile with an explicit enable flag and external credentials. E05 password reset remains deferred.
 
 ### 2.3 Biller Catalog Module
 
