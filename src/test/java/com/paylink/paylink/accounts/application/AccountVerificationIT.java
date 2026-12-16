@@ -11,6 +11,7 @@ import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import com.paylink.paylink.accounts.api.AccountPort.VerificationLevel;
 import com.paylink.paylink.accounts.infrastructure.AccountBlockEntity;
@@ -35,6 +36,7 @@ import org.testcontainers.postgresql.PostgreSQLContainer;
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.NONE,
         properties = "paylink.accounts.verification.admin-approval-enabled=true")
 class AccountVerificationIT {
+    private static final AtomicInteger PHONE_SUFFIX = new AtomicInteger(100_000_000);
     @Container
     private static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer("postgres:17");
 
@@ -173,7 +175,7 @@ class AccountVerificationIT {
 
     private AccountId account(AccountRole role, String label) {
         var id = new AccountId(UUID.randomUUID());
-        var phone = "+201" + UUID.randomUUID().toString().replace("-", "").substring(0, 9);
+        var phone = "+201" + PHONE_SUFFIX.getAndIncrement();
         accounts.saveAndFlush(new AccountEntity(id, phone, label, role, VerificationLevel.BASIC));
         return id;
     }
