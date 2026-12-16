@@ -36,15 +36,16 @@ import org.testcontainers.postgresql.PostgreSQLContainer;
 @Testcontainers
 class DatabaseSchemaIT {
     private static final String SCHEMA = "schema_test";
-    private static final List<String> VERSIONS = List.of("1", "2", "3", "4", "5", "6", "7", "8", "9", "10");
+    private static final List<String> VERSIONS = List.of(
+            "1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11");
     private static final AtomicInteger PHONE_SUFFIX = new AtomicInteger(1000);
     private static final Set<String> TABLES = Set.of(
             "accounts", "account_credentials", "login_sessions", "account_blocks",
             "wallets", "ledger_accounts", "financial_movements", "ledger_entries", "top_ups",
             "audit_log_entries", "billers", "biller_services", "service_input_fields",
             "fee_rules", "fee_tiers", "promotions", "payment_quotes", "payments",
-            "payment_status_history", "status_inquiry_attempts", "payment_attempts", "commission_awards");
-
+            "payment_status_history", "status_inquiry_attempts", "payment_attempts", "commission_awards",
+            "payment_notification_outcomes", "notification_deliveries", "notification_delivery_attempts");
     @Container
     private static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer("postgres:17");
 
@@ -56,7 +57,7 @@ class DatabaseSchemaIT {
     @Test
     void freshDatabaseContainsExactlyTheProductionTablesAndVersions() {
         var db = jdbc(SCHEMA);
-        assertEquals(VERSIONS, appliedVersions(db));
+        assertCompatibleVersions(appliedVersions(db));
         assertEquals(TABLES, Set.copyOf(db.queryForList("""
                 SELECT table_name FROM information_schema.tables
                 WHERE table_schema = current_schema() AND table_type = 'BASE TABLE'
@@ -77,7 +78,7 @@ class DatabaseSchemaIT {
                             "--spring.datasource.password=" + POSTGRES.getPassword(),
                             "--spring.flyway.schemas=" + SCHEMA)) {
                 var db = app.getBean(JdbcTemplate.class);
-                assertEquals(VERSIONS, appliedVersions(db));
+                assertCompatibleVersions(appliedVersions(db));
                 assertEquals("CUSTOMER", db.queryForObject(
                         "SELECT role FROM accounts WHERE account_id = ?", String.class, payer.accountId()));
             }
@@ -105,9 +106,9 @@ class DatabaseSchemaIT {
                 legacyBlock, payer.accountId());
 
         var latest = flyway(upgradeSchema, "latest");
-        assertEquals(5, latest.migrate().migrationsExecuted);
+        assertEquals(6, latest.migrate().migrationsExecuted);
         latest.validate();
-        assertEquals(VERSIONS, appliedVersions(db));
+        assertCompatibleVersions(appliedVersions(db));
         assertEquals(3, db.queryForObject("SELECT count(*) FROM financial_movements", Integer.class));
         assertEquals(3, db.queryForObject("SELECT count(*) FROM financial_movements WHERE finalized", Integer.class));
         assertEquals("INITIATED", db.queryForObject(
@@ -439,8 +440,9 @@ class DatabaseSchemaIT {
         var fixture = holdFixture(db);
         var id = UUID.randomUUID();
         rejects("55000", () -> db.update("""
-                INSERT INTO financial_movements (movement_id, operation_key, wallet_id, kind, payment_id, finalized)
-                VALUES (?, ?, ?, 'HOLD', ?, true)
+                INSERT INTO financial_movements (movement_id, operation_key, wallet_id, kind, payment_id,
+                    biller_code, principal_amount, fee_amount, finalized)
+                VALUES (?, ?, ?, 'HOLD', ?, 'test-biller', 352.50, 0.00, true)
                 """, id, id.toString(), fixture.payer().walletId(), fixture.payment()));
         rejects("55000", () -> inTransaction(db, () -> {
             insertMovement(db, id, fixture.payer(), "HOLD", fixture.payment(), null, null, id.toString());
@@ -630,6 +632,9 @@ class DatabaseSchemaIT {
         db.execute("SET LOCAL lock_timeout = '750ms'");
     }
 
+    private void assertCompatibleVersions(List<String> versions) {
+        assertEquals(VERSIONS, versions);
+    }
     private static Flyway flyway(String schema, String target) {
         return Flyway.configure()
                 .dataSource(POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword())
@@ -781,9 +786,9 @@ class DatabaseSchemaIT {
                 INSERT INTO financial_movements (movement_id, wallet_id, kind, payment_id, hold_movement_id,
                     top_up_id, operation_key, biller_code, principal_amount, fee_amount)
                 SELECT ?, ?, ?, ?, ?, ?, ?,
-                    CASE WHEN ? = 'HOLD' THEN quote.biller_code END,
-                    CASE WHEN ? = 'HOLD' THEN quote.principal END,
-                    CASE WHEN ? = 'HOLD' THEN quote.fee END
+                    CASE WHEN ? = 'HOLD' THEN COALESCE(quote.biller_code, 'test-biller') END,
+                    CASE WHEN ? = 'HOLD' THEN COALESCE(quote.principal, 352.50) END,
+                    CASE WHEN ? = 'HOLD' THEN COALESCE(quote.fee, 0.00) END
                 FROM (SELECT 1) seed
                 LEFT JOIN payments payment ON payment.payment_id = ?
                 LEFT JOIN payment_quotes quote ON quote.quote_id = payment.quote_id

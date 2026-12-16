@@ -245,28 +245,55 @@ entity "commissions" as commissions {
     credited_at : timestamp
 }
 
-entity "notifications" as notifications {
+entity "payment_notification_outcomes" as payment_notification_outcomes {
+    * payment_id : UUID <<PK>>
+    --
+    event_id : UUID
+    payment_reference : String
+    recipient_account_id : UUID
+    outcome : Outcome
+    confirmed_total : Decimal
+    currency : String
+    message : String
+    occurred_at : timestamp
+    correlation_id : UUID
+}
+
+entity "notification_deliveries" as notification_deliveries {
     * notification_id : UUID <<PK>>
     --
-    payment_id : UUID <<FK>>
-    recipient_account_id : UUID <<FK>>
+    event_id : UUID
+    payment_id : UUID
+    payment_reference : String
+    recipient_account_id : UUID
+    outcome : Outcome
+    confirmed_total : Decimal
+    currency : String
     channel : NotificationChannel
-    template_code : String
-    message : Text
-    status : NotificationStatus
-    attempts : Integer
-    last_attempt_at : timestamp?
+    message : String
+    delivery_state : DeliveryState
+    attempt_count : Integer
     created_at : timestamp
+    next_attempt_at : timestamp
+    sent_at : timestamp?
+    failure_class : String?
+    lease_token : UUID?
+    lease_until : timestamp?
+    correlation_id : UUID
 }
 
-entity "notification_templates" as notification_templates {
-    * template_code : String <<PK>>
+entity "notification_delivery_attempts" as notification_delivery_attempts {
+    * attempt_id : UUID <<PK>>
     --
-    event_type : PaymentEventType
-    channel : NotificationChannel
-    body : Text
+    notification_id : UUID <<FK notification_deliveries.notification_id>>
+    attempt_number : Integer
+    started_at : timestamp
+    completed_at : timestamp?
+    result : DeliveryAttemptResult?
+    failure_class : String?
 }
-
+notification_deliveries ||--o{ notification_delivery_attempts : records
+payment_notification_outcomes ||--o{ notification_deliveries : channels
 entity "settlement_files" as settlement_files {
     * file_id : UUID <<PK>>
     --
@@ -365,9 +392,6 @@ fee_rules ||--o{ fee_tiers : tiers
 billers ||--o{ promotions : promotions
 payments ||--o| commissions : may earn
 accounts ||--o{ commissions : agent receives
-payments ||--o{ notifications : triggers
-accounts ||--o{ notifications : receives
-notification_templates ||--o{ notifications : template
 settlement_files ||--o{ settlement_records : contains
 reconciliation_reports ||--o{ reconciliation_differences : reports
 payments |o--o{ reconciliation_differences : matched payment

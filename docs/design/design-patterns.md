@@ -162,17 +162,21 @@ The Observer Pattern allows interested components to be notified when an importa
 
 Payment completion and confirmed failure notifications are required by FR-22. Notifications for Rejected outcomes or separate refund events are optional proposals and require team approval before becoming mandatory.
 
-The Notifications Module receives the relevant event and sends the appropriate message through the configured notification provider.
+The Payment owner publishes a typed PaymentOutcomeEvent inside the active authoritative financial transaction. NotificationOutcomeListener observes it only after a successful commit using AFTER_COMMIT, then stores one logical delivery per payment outcome and channel in REQUIRES_NEW. Publishing outside an active transaction is unsupported and the listener does not run. This Spring event is in-memory and does not provide durable publication; a process crash after commit and before listener persistence can lose it.
 
 Notification delivery is handled independently from the payment result.
 
 If a notification provider is unavailable, the payment outcome remains unchanged. Notification delivery is retried independently.
 
-SMS and email notifications support three additional delivery retries before being marked as Undelivered.
+SMS and email require three additional retries. D39 proposes, but does not yet have TA confirmation for, the same retry scope on Push; AH-014 uses that configurable provisional default. See the AH-014 design notes.
 
 **Benefit:**
 
 Payment processing does not need to depend directly on notification delivery. Notification failures can be retried without changing the payment outcome.
+
+### 2.6.1 Strategy for Notification Delivery
+
+AH-014 uses Strategy for channel delivery: DeliveryPort is the strategy contract, SMS / Push / Email simulation adapters are the strategies, and NotificationDeliveryRegistry routes by channel while rejecting duplicate registrations. This isolates delivery behavior from message construction and retry policy. The tradeoff is another adapter boundary; the current adapters only simulate delivery and do not resolve customer addresses. A stored SENT state means the selected adapter returned delivery confirmation; for these local adapters it does not mean a customer received a real message. The implementation is new work, not a before/after refactoring.
 
 ### 2.7 Command Pattern
 

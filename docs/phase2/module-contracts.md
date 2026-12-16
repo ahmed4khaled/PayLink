@@ -143,3 +143,9 @@ ElectroCo V1 adapter and mock tests exercise this PayLink-owned contract; they d
 > **PR #23 F-23-02 contract correction (9 December 2026):** Wallet payment command DTOs were corrected to remove the direct Wallet-to-Accounts identifier dependency. The subsequent F-23-01 correction moves `AccountId` and `AccountRole` into shared `AccountIdentity`, restoring strong `AccountId` usage in Wallet commands, provisioning and lookup.
 
 > **PR #23 F-23-01 architecture correction (10 December 2026):** `AccountIdentity.AccountId` and `AccountIdentity.AccountRole` are shared across Accounts, Auth, Wallet, Payment and Fraud. Auth no longer depends on `AccountPort`; Wallet continues to consume trusted `ActorContext`. Registration and wallet lookup retain typed `AccountId` at public boundaries and unwrap only in Wallet persistence. The architecture regression test scans production imports and rejects module cycles.
+
+## AH-014 Notifications implementation contract
+
+Payment owns PaymentOutcomeEvent and PaymentOutcomeEventMapper in payments.api. The mapper accepts only COMPLETED success and final REFUNDED failure after release. Payment must publish inside its active financial transaction; Notifications observes after commit and persists using REQUIRES_NEW. Per-channel records and attempt history live in V11 notification_deliveries and notification_delivery_attempts. Claims and result persistence use separate local transactions; channel calls run outside them. Database uniqueness is payment/channel, independent of event UUID, and prevents contradictory final outcomes.
+
+This is a local review baseline, not a cross-owner contract approval. Payment has not yet published the event in production, and Accounts currently has no customer phone/email/device-routing port. Email is optional and disabled by default. Push retry scope is still D39/AQ-16 pending TA confirmation. See [AH-014](ah-014-notifications.md).

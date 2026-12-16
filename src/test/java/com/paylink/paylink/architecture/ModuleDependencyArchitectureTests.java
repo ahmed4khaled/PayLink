@@ -1,6 +1,7 @@
 package com.paylink.paylink.architecture;
 
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 
 import java.io.IOException;
 import java.nio.file.Files;
@@ -31,6 +32,35 @@ class ModuleDependencyArchitectureTests {
         var cycles = findCycles(graph);
 
         assertTrue(cycles.isEmpty(), () -> "Production module dependency cycles found: " + cycles);
+    }
+
+    @Test
+    void paymentOwnsOutcomeEventAndNotificationsConsumesOnlyPaymentApi() throws IOException {
+        var paymentSource = readSources(SOURCE_ROOT.resolve("payments"));
+        var notificationSource = readSources(SOURCE_ROOT.resolve("notifications"));
+        assertTrue(Files.exists(SOURCE_ROOT.resolve("payments/api/PaymentOutcomeEvent.java")));
+        assertTrue(Files.exists(SOURCE_ROOT.resolve("payments/api/PaymentOutcomeEventMapper.java")));
+        assertFalse(paymentSource.contains("com.paylink.paylink.notifications."),
+                "Payment must not depend on Notifications");
+        assertFalse(notificationSource.contains("com.paylink.paylink.payments.domain."));
+        assertFalse(notificationSource.contains("com.paylink.paylink.payments.application."));
+        assertFalse(notificationSource.contains("com.paylink.paylink.payments.infrastructure."));
+        assertTrue(notificationSource.contains("com.paylink.paylink.payments.api.PaymentOutcomeEvent"));
+    }
+
+    private static String readSources(Path root) throws IOException {
+        try (Stream<Path> paths = Files.walk(root)) {
+            return paths.filter(Files::isRegularFile).filter(path -> path.toString().endsWith(".java"))
+                    .map(path -> {
+                        try {
+                            return Files.readString(path);
+                        } catch (IOException exception) {
+                            throw new java.io.UncheckedIOException(exception);
+                        }
+                    }).collect(Collectors.joining("\n"));
+        } catch (java.io.UncheckedIOException exception) {
+            throw exception.getCause();
+        }
     }
 
     private static Map<String, Set<String>> dependencyGraph() throws IOException {
