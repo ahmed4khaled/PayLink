@@ -165,7 +165,7 @@ Manages payment-related notifications to customers and other relevant users.
 **Main Functions:**
 
 - Send payment completion notifications.
-- Notify customers when a payment reaches `Failed`, as required by FR-22.
+- Notify after a definitive failure has committed its required fund release (the final Refunded state), as required by FR-22 and D29.
 - Rejected-payment and refund-related notifications are optional proposals, not mandatory requirements; obtain team approval before treating them as required outcomes.
 - Support SMS and push notification delivery.
 - Support email notification delivery where required.
@@ -173,7 +173,9 @@ Manages payment-related notifications to customers and other relevant users.
 - Track notification delivery status.
 - Mark notifications as Undelivered after the allowed retry attempts.
 
-SMS and email notifications support three additional delivery retries. Notification failures must not change the payment result or interrupt payment processing.
+SMS and email require three additional retries. D39 proposes the same retry count for Push, awaiting TA confirmation (AQ-16); AH-014 exposes the count as configuration and uses three additional retries provisionally. Notification failures must not change the payment result or interrupt payment processing. Email is optional and disabled by default.
+
+AH-014 implements per-channel PENDING / PROCESSING / SENT / FAILED delivery states, attempt history, database-enforced uniqueness, leased PostgreSQL claims and deterministic local SMS/Push/Email simulators. FAILED denotes exhausted/permanent delivery failure (Undelivered), not a Payment state. See [AH-014 Notifications](../phase2/ah-014-notifications.md) for configuration, contracts, guarantees and the pending Payment/Accounts integration work.
 
 ## 3. Supporting Modules
 

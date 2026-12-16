@@ -34,7 +34,10 @@ import org.testcontainers.postgresql.PostgreSQLContainer;
 @SpringBootTest(
         classes = JpaProbeConfiguration.class,
         webEnvironment = SpringBootTest.WebEnvironment.NONE,
-        properties = "spring.flyway.locations=classpath:db/jpa-foundation-test")
+        properties = {
+                "spring.flyway.locations=classpath:db/jpa-foundation-test",
+                "paylink.notifications.persistence-enabled=false"
+        })
 class JpaFoundationIT {
 
     @Container

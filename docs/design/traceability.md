@@ -171,3 +171,7 @@ The class-diagram `loginIdentifier` is only a generic request placeholder. The u
 - The root Student Brief PDF is user-provided and untracked. Confirm the submission package contains the authoritative source document.
 
 Cookie deployment settings must include `HttpOnly`, `Secure`, an appropriate `SameSite` value, and CSRF protection for cookie-authenticated state changes. Passwords and raw session tokens are never persisted; only the password hash and session-token hash are stored. Session validation rejects expired or revoked sessions. These are technical design constraints, not new Student Brief requirement IDs.
+
+### AH-014 implementation status
+
+AH-014 implements Notifications-owned persistence, safe messages, channel strategies, after-commit event consumption, retry scheduling, and independent channel state. FR-22 requires SMS and Push for completed and definitive failed payment outcomes; this implementation maps only committed COMPLETED and post-release REFUNDED states. Rejected, Unknown and intermediate states do not notify. Email is available but optional/off by default. FR-23 retry count for SMS/email is three additional retries; Push uses the configurable D39 proposal pending TA confirmation. The production Payment publisher, Accounts recipient routing, and full integrated V1–V11 migration run remain pending. See [AH-014](../phase2/ah-014-notifications.md).
