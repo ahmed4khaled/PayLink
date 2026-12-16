@@ -85,6 +85,14 @@ class JpaWalletPort implements WalletPort {
     }
 
     @Override
+    @Transactional(readOnly = true)
+    public Optional<HoldId> findHoldByPaymentId(PaymentId paymentId) {
+        Objects.requireNonNull(paymentId);
+        return movements.findByPaymentIdAndKind(paymentId.value(), FinancialMovementEntity.Kind.HOLD)
+                .map(movement -> new HoldId(movement.id()));
+    }
+
+    @Override
     @Transactional(propagation = Propagation.MANDATORY)
     public HoldResult hold(HoldCommand command) {
         Objects.requireNonNull(command);
