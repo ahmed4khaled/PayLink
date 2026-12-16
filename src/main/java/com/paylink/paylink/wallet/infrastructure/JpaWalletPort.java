@@ -27,6 +27,9 @@ import com.paylink.paylink.wallet.api.WalletPort;
 import com.paylink.paylink.wallet.api.WalletPort.BalanceView;
 import com.paylink.paylink.wallet.api.WalletPort.CashTopUpCommand;
 import com.paylink.paylink.wallet.api.WalletPort.CashTopUpResult;
+import com.paylink.paylink.wallet.api.WalletPort.CardFundingReservation;
+import com.paylink.paylink.wallet.api.WalletPort.CardFundingStatus;
+import com.paylink.paylink.wallet.api.WalletPort.CardTopUpCommand;
 import com.paylink.paylink.wallet.api.WalletPort.CaptureCommand;
 import com.paylink.paylink.wallet.api.WalletPort.CommissionPosting;
 import com.paylink.paylink.wallet.api.WalletPort.ConfirmedCardTopUpCommand;
@@ -293,9 +296,27 @@ class JpaWalletPort implements WalletPort {
         requireOwner(wallet, command.customerAccountId());
         var clearing = ledgerAccounts.lockSystemAccount("CARD_CLEARING")
                 .orElseThrow(() -> new IllegalStateException("Required CARD_CLEARING account is missing"));
-        var prior = topUps.findByMerchantReference(command.merchantReference());
+        var prior = topUps.lockByMerchantReference(command.merchantReference());
         if (prior.isPresent()) {
-            return replayCardTopUp(prior.orElseThrow(), wallet, command);
+            var existing = prior.orElseThrow();
+            requireMatchingCardTopUp(existing, wallet, command);
+            if (existing.status() == TopUpEntity.Status.CONFIRMED) {
+                return replayCardTopUp(existing, wallet, command);
+            }
+            if (existing.status() == TopUpEntity.Status.DECLINED) {
+                throw failure(WalletPort.Error.OPERATION_CONFLICT);
+            }
+            var savedProviderReference = existing.providerTransactionReference();
+            if (savedProviderReference != null && command.providerTransactionReference() != null
+                    && !savedProviderReference.equals(command.providerTransactionReference())) {
+                throw failure(WalletPort.Error.OPERATION_CONFLICT);
+            }
+            if (savedProviderReference == null) {
+                existing.setProviderTransactionReference(command.providerTransactionReference());
+            }
+            existing.setStatus(TopUpEntity.Status.CONFIRMED);
+            topUps.saveAndFlush(existing);
+            return postCardCredit(existing, wallet, command, clearing);
         }
 
         var topUpId = UUID.randomUUID();
@@ -303,15 +324,101 @@ class JpaWalletPort implements WalletPort {
         var topUp = new TopUpEntity(topUpId, wallet.id(), null, TopUpEntity.Kind.CARD_TOP_UP,
                 command.merchantReference(), null, command.amount().amount(), TopUpEntity.Status.CONFIRMED,
                 occurredAt);
+        topUp.setProviderTransactionReference(command.providerTransactionReference());
         topUps.saveAndFlush(topUp);
+        return postCardCredit(topUp, wallet, command, clearing);
+    }
+
+    @Override
+    public CardFundingReservation reserveCardTopUp(CardTopUpCommand command) {
+        Objects.requireNonNull(command);
+        if (command.actor().role() != AccountRole.CUSTOMER) {
+            throw failure(WalletPort.Error.ACCOUNT_ROLE_MISMATCH);
+        }
+        var found = wallets.findByAccountId(command.customerAccountId().value())
+                .orElseThrow(() -> failure(WalletPort.Error.WALLET_NOT_FOUND));
+        var wallet = lockWallet(found.id());
+        requireOwner(wallet, command.customerAccountId());
+        var prior = topUps.findByDestinationWalletIdAndIdempotencyKey(wallet.id(), command.idempotencyKey());
+        if (prior.isPresent()) {
+            var existing = prior.orElseThrow();
+            if (existing.kind() != TopUpEntity.Kind.CARD_TOP_UP
+                    || existing.amount().compareTo(command.amount().amount()) != 0
+                    || !Objects.equals(existing.cardReferenceFingerprint(), command.cardReferenceFingerprint())) {
+                throw failure(WalletPort.Error.OPERATION_CONFLICT);
+            }
+            return reservation(existing, wallet, false);
+        }
+        var record = new TopUpEntity(UUID.randomUUID(), wallet.id(), TopUpEntity.Kind.CARD_TOP_UP,
+                command.merchantReference(), command.idempotencyKey(), command.cardReferenceFingerprint(),
+                command.amount().amount(),
+                TopUpEntity.Status.PENDING, now());
+        topUps.saveAndFlush(record);
+        return reservation(record, wallet, true);
+    }
+
+    @Override
+    public void recordCardTopUpOutcome(String merchantReference, CardFundingStatus status, Authenticated actor) {
+        Objects.requireNonNull(merchantReference);
+        Objects.requireNonNull(status);
+        Objects.requireNonNull(actor);
+        if (actor.role() != AccountRole.CUSTOMER) {
+            throw failure(WalletPort.Error.ACCOUNT_ROLE_MISMATCH);
+        }
+        if (status != CardFundingStatus.UNKNOWN && status != CardFundingStatus.DECLINED) {
+            throw new IllegalArgumentException("Only non-credit provider outcomes can be recorded here");
+        }
+        var topUp = topUps.lockByMerchantReference(merchantReference)
+                .orElseThrow(() -> failure(WalletPort.Error.WALLET_NOT_FOUND));
+        if (topUp.kind() != TopUpEntity.Kind.CARD_TOP_UP) {
+            throw failure(WalletPort.Error.OPERATION_CONFLICT);
+        }
+        var destination = requireWallet(topUp.destinationWalletId());
+        requireOwner(destination, actor.accountId());
+        if (topUp.status() == TopUpEntity.Status.CONFIRMED) {
+            if (status == CardFundingStatus.UNKNOWN) {
+                return;
+            }
+            throw failure(WalletPort.Error.OPERATION_CONFLICT);
+        }
+        if (topUp.status() == TopUpEntity.Status.DECLINED) {
+            return;
+        }
+        var nextStatus = status == CardFundingStatus.UNKNOWN ? TopUpEntity.Status.UNKNOWN : TopUpEntity.Status.DECLINED;
+        if (topUp.status() == nextStatus) {
+            return;
+        }
+        topUp.setStatus(nextStatus);
+        topUps.saveAndFlush(topUp);
+        appendTopUpAudit(topUp, actor, status == CardFundingStatus.UNKNOWN
+                ? "CARD_TOP_UP_OUTCOME_UNKNOWN" : "CARD_TOP_UP_DECLINED");
+    }
+
+    private TopUpResult postCardCredit(TopUpEntity topUp, WalletEntity wallet, ConfirmedCardTopUpCommand command,
+            LedgerAccountEntity clearing) {
         var movement = new FinancialMovementEntity(UUID.randomUUID(), cardOperationKey(command.merchantReference()),
-                wallet.id(), FinancialMovementEntity.Kind.CARD_TOP_UP, topUpId, null, null, occurredAt);
+                wallet.id(), FinancialMovementEntity.Kind.CARD_TOP_UP, topUp.id(), null, null, now());
         var available = walletAccount(wallet.id(), LedgerAccountEntity.Kind.AVAILABLE);
         persistMovement(movement, List.of(
                 line(movement, 1, clearing.id(), command.amount().amount().negate()),
                 line(movement, 2, available.id(), command.amount().amount())));
         appendAudit(movement, command.actor(), "CARD_TOP_UP_CONFIRMED");
-        return new TopUpResult(topUpId, new WalletId(wallet.id()), new MovementRef(movement.id()), false);
+        return new TopUpResult(topUp.id(), new WalletId(wallet.id()), new MovementRef(movement.id()), false);
+    }
+
+    private static void requireMatchingCardTopUp(TopUpEntity topUp, WalletEntity wallet,
+            ConfirmedCardTopUpCommand command) {
+        if (topUp.kind() != TopUpEntity.Kind.CARD_TOP_UP
+                || !topUp.destinationWalletId().equals(wallet.id())
+                || !topUp.merchantReference().equals(command.merchantReference())
+                || topUp.amount().compareTo(command.amount().amount()) != 0) {
+            throw failure(WalletPort.Error.OPERATION_CONFLICT);
+        }
+    }
+
+    private static CardFundingReservation reservation(TopUpEntity topUp, WalletEntity wallet, boolean created) {
+        return new CardFundingReservation(topUp.id(), new WalletId(wallet.id()), topUp.merchantReference(),
+                CardFundingStatus.valueOf(topUp.status().name()), created);
     }
 
     private TopUpResult replayCardTopUp(TopUpEntity prior, WalletEntity wallet,
@@ -434,6 +541,11 @@ class JpaWalletPort implements WalletPort {
     private void appendAudit(FinancialMovementEntity movement, ActorContext actor, String action) {
         audit.append(new AuditFact(UUID.randomUUID(), actor, action, action, movement.occurredAt(), "WALLET",
                 movement.id().toString(), Optional.of(movement.id())));
+    }
+
+    private void appendTopUpAudit(TopUpEntity topUp, Authenticated actor, String action) {
+        audit.append(new AuditFact(UUID.randomUUID(), actor, action, action, now(), "WALLET",
+                topUp.id().toString(), Optional.empty()));
     }
 
     private Instant now() {

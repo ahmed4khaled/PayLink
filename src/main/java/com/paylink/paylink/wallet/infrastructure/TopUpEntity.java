@@ -31,6 +31,15 @@ class TopUpEntity {
     @Column(name = "merchant_reference", updatable = false, length = 128)
     private String merchantReference;
 
+    @Column(name = "idempotency_key", updatable = false, length = 128)
+    private String idempotencyKey;
+
+    @Column(name = "card_reference_fingerprint", updatable = false, length = 64)
+    private String cardReferenceFingerprint;
+
+    @Column(name = "provider_transaction_reference", length = 128)
+    private String providerTransactionReference;
+
     @Column(name = "transfer_key", updatable = false, length = 128)
     private String transferKey;
 
@@ -59,6 +68,14 @@ class TopUpEntity {
         this.createdAt = createdAt;
     }
 
+    TopUpEntity(UUID id, UUID destinationWalletId, Kind kind, String merchantReference,
+            String idempotencyKey, String cardReferenceFingerprint, BigDecimal amount, Status status,
+            Instant createdAt) {
+        this(id, destinationWalletId, null, kind, merchantReference, null, amount, status, createdAt);
+        this.idempotencyKey = idempotencyKey;
+        this.cardReferenceFingerprint = cardReferenceFingerprint;
+    }
+
     UUID id() { return id; }
 
     UUID destinationWalletId() { return destinationWalletId; }
@@ -69,9 +86,21 @@ class TopUpEntity {
 
     String transferKey() { return transferKey; }
 
+    String merchantReference() { return merchantReference; }
+
+    String idempotencyKey() { return idempotencyKey; }
+
+    String cardReferenceFingerprint() { return cardReferenceFingerprint; }
+
+    String providerTransactionReference() { return providerTransactionReference; }
+
+    void setProviderTransactionReference(String reference) { this.providerTransactionReference = reference; }
+
     BigDecimal amount() { return amount; }
 
     Status status() { return status; }
+
+    void setStatus(Status status) { this.status = status; }
 
     enum Kind { CARD_TOP_UP, CASH_TOP_UP }
 

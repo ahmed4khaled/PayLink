@@ -54,17 +54,61 @@ public interface WalletPort {
     /** Credits the Customer wallet after the card provider has confirmed funding. */
     TopUpResult creditConfirmedCardTopUp(ConfirmedCardTopUpCommand command);
 
+    /** Durably reserves a customer card top-up before any provider call. */
+    CardFundingReservation reserveCardTopUp(CardTopUpCommand command);
+
+    /** Records an uncertain or declined provider result without creating a ledger movement. */
+    void recordCardTopUpOutcome(String merchantReference, CardFundingStatus status,
+            ActorContext.Authenticated actor);
+
+    record CardTopUpCommand(AccountId customerAccountId, Money amount, String idempotencyKey,
+            String merchantReference, String cardReferenceFingerprint, ActorContext.Authenticated actor) {
+        public CardTopUpCommand {
+            Objects.requireNonNull(customerAccountId);
+            ContractValues.positiveEgp(amount);
+            ContractValues.token(idempotencyKey, 128);
+            ContractValues.token(merchantReference, 128);
+            if (cardReferenceFingerprint == null || !cardReferenceFingerprint.matches("[0-9a-f]{64}")) {
+                throw new IllegalArgumentException("Card reference fingerprint must be SHA-256 hex");
+            }
+            Objects.requireNonNull(actor);
+            if (!customerAccountId.equals(actor.accountId())) {
+                throw new IllegalArgumentException("Card top-up customer must match the authenticated actor");
+            }
+        }
+    }
+
+    record CardFundingReservation(UUID topUpId, WalletId walletId, String merchantReference,
+            CardFundingStatus status, boolean created) {
+        public CardFundingReservation {
+            ContractValues.id(topUpId);
+            Objects.requireNonNull(walletId);
+            ContractValues.token(merchantReference, 128);
+            Objects.requireNonNull(status);
+        }
+    }
+
+    enum CardFundingStatus { PENDING, CONFIRMED, DECLINED, UNKNOWN }
+
     record ConfirmedCardTopUpCommand(AccountId customerAccountId, WalletId walletId, Money amount,
-            String merchantReference, ActorContext.Authenticated actor) {
+            String merchantReference, String providerTransactionReference, ActorContext.Authenticated actor) {
         public ConfirmedCardTopUpCommand {
             Objects.requireNonNull(customerAccountId);
             Objects.requireNonNull(walletId);
             ContractValues.positiveEgp(amount);
             ContractValues.token(merchantReference, 128);
+            if (providerTransactionReference != null) {
+                ContractValues.token(providerTransactionReference, 128);
+            }
             Objects.requireNonNull(actor);
             if (!customerAccountId.equals(actor.accountId())) {
                 throw new IllegalArgumentException("Card top-up customer must match the authenticated actor");
             }
+        }
+
+        public ConfirmedCardTopUpCommand(AccountId customerAccountId, WalletId walletId, Money amount,
+                String merchantReference, ActorContext.Authenticated actor) {
+            this(customerAccountId, walletId, amount, merchantReference, null, actor);
         }
     }
 
