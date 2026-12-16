@@ -1,6 +1,7 @@
 package com.paylink.paylink.wallet.api;
 
 import java.util.Objects;
+import java.util.Optional;
 import java.util.UUID;
 
 import com.paylink.paylink.auth.api.ActorContext;
@@ -18,6 +19,9 @@ import com.paylink.paylink.shared.Money;
 public interface WalletPort {
     /** Returns ledger-derived balances. The caller checks read authorization. */
     BalanceView balance(WalletId walletId);
+
+    /** Returns the original HOLD identity for a payment, including after capture or release. */
+    Optional<HoldId> findHoldByPaymentId(PaymentId paymentId);
 
     /**
      * Holds principal plus fee from the payer's own wallet. Insufficient funds produces no posting.
