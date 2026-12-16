@@ -127,6 +127,49 @@ class WalletLedgerPostingIT {
                         .error());
     }
 
+    @Test
+    void findsOriginalHoldAfterCommitCaptureAndReleaseWithoutSideEffects() {
+        var payer = account(AccountRole.CUSTOMER);
+        var walletId = wallet(payer);
+        seedFunds(walletId, "200.00");
+        var actor = actor(payer, AccountRole.CUSTOMER);
+        var capturedPayment = payment(payer, walletId, "lookup-captured");
+        var releasedPayment = payment(payer, walletId, "lookup-released");
+        var missingPayment = payment(payer, walletId, "lookup-missing");
+
+        var capturedHold = assertInstanceOf(Held.class,
+                inTransaction(() -> wallet.hold(hold(payer, walletId, capturedPayment, actor, "lookup-hold-1"))));
+        var releasedHold = assertInstanceOf(Held.class,
+                inTransaction(() -> wallet.hold(hold(payer, walletId, releasedPayment, actor, "lookup-hold-2"))));
+
+        assertEquals(java.util.Optional.empty(), wallet.findHoldByPaymentId(missingPayment));
+        assertEquals(java.util.Optional.of(capturedHold.holdId()), wallet.findHoldByPaymentId(capturedPayment));
+        assertEquals(java.util.Optional.of(releasedHold.holdId()), inTransaction(
+                () -> wallet.findHoldByPaymentId(releasedPayment)));
+        var movementsBeforeRead = jdbc.queryForObject("SELECT count(*) FROM financial_movements", Integer.class);
+        var entriesBeforeRead = jdbc.queryForObject("SELECT count(*) FROM ledger_entries", Integer.class);
+        var auditsBeforeRead = jdbc.queryForObject("SELECT count(*) FROM audit_log_entries WHERE source_module = 'WALLET'",
+                Integer.class);
+        var balancesBeforeRead = wallet.balance(walletId);
+
+        assertEquals(java.util.Optional.of(capturedHold.holdId()), inTransaction(
+                () -> wallet.findHoldByPaymentId(capturedPayment)));
+        assertEquals(java.util.Optional.of(releasedHold.holdId()), wallet.findHoldByPaymentId(releasedPayment));
+        assertEquals(movementsBeforeRead,
+                jdbc.queryForObject("SELECT count(*) FROM financial_movements", Integer.class));
+        assertEquals(entriesBeforeRead, jdbc.queryForObject("SELECT count(*) FROM ledger_entries", Integer.class));
+        assertEquals(auditsBeforeRead, jdbc.queryForObject(
+                "SELECT count(*) FROM audit_log_entries WHERE source_module = 'WALLET'", Integer.class));
+        assertEquals(balancesBeforeRead, wallet.balance(walletId));
+
+        inTransaction(() -> wallet.capture(new CaptureCommand(capturedPayment, capturedHold.holdId(),
+                new OperationKey("lookup-capture"), actor)));
+        inTransaction(() -> wallet.release(new ReleaseCommand(releasedPayment, releasedHold.holdId(),
+                new OperationKey("lookup-release"), actor)));
+        assertEquals(java.util.Optional.of(capturedHold.holdId()), wallet.findHoldByPaymentId(capturedPayment));
+        assertEquals(java.util.Optional.of(releasedHold.holdId()), wallet.findHoldByPaymentId(releasedPayment));
+    }
+
     private AccountId account(AccountRole role) {
         var id = new AccountId(UUID.randomUUID());
         accounts.saveAndFlush(new AccountEntity(id, "+2010000" + PHONE_SUFFIX.incrementAndGet(), "Wallet Test",
