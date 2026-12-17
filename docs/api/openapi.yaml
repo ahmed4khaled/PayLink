@@ -1,24 +1,34 @@
 openapi: 3.1.0
 jsonSchemaDialect: https://json-schema.org/draft/2020-12/schema
 info:
-  title: PayLink Payment API
-  version: 0.1.0-planned
-  summary: Planned first-payment REST contract
+  title: PayLink API
+  version: 0.2.0
+  summary: Partial authentication, accounts, wallet, and planned payment contracts
   description: |
-    API-first contract for the first ElectroCo V1 payment journey.
+    Authentication, Accounts, Wallet balance/history, D47 Agent cash transfer, and
+    first-payment API contracts. Sama-owned paths documented as implemented are backed
+    by the security and REST adapter layer on the current security-rest-apis branch.
 
-    All operations in this document are planned and are not implemented on the
-    inspected develop baseline. The contract maps the current PaymentUseCases
-    DTOs to HTTP without exposing provider evidence, raw provider responses,
-    payer account IDs, wallet IDs, or other server-owned payment material.
+    Payment operations remain planned and are not exposed by this implementation.
+    Card funding and Admin verification depend on open PRs #46 and #43 respectively;
+    those operations are intentionally absent until their application contracts merge.
+    Responses avoid persistence entities, wallet IDs, credential hashes, token digests,
+    and provider payloads.
 
-    Ahmed approved the Payment REST implementation baseline on 2026-12-13.
-    See the API README for remaining instructor and cross-owner decisions.
-  x-implementation-status: planned
+    See the API README and the Phase 2 security REST implementation note for status.
+  x-implementation-status: partial
 servers:
   - url: http://localhost:8080
-    description: Local development server; planned operations are not currently available
+    description: Local development server
 tags:
+  - name: Authentication
+    description: Opaque session login and logout
+  - name: Accounts
+    description: Customer registration, safe lookup, and Support block management
+  - name: Wallet
+    description: Owner-scoped balance and ledger movement history
+  - name: Agent Wallet
+    description: D47 Agent-funded cash transfer to a Customer
   - name: Payments
     description: Planned bill inquiry, payment execution, and owned payment retrieval
 paths:
@@ -27,6 +37,7 @@ paths:
       tags: [Payments]
       operationId: inquireBill
       summary: Create an immutable payment quote from one bill inquiry
+      x-implementation-status: planned
       description: |
         Permitted roles are CUSTOMER and AGENT.
 
@@ -38,7 +49,6 @@ paths:
         Timeout returns 503 and creates no accepted quote, payment, or hold.
         E19 instructor confirmation remains pending. D31 adds no retry policy.
         Payment submission retains its separate ten-second deadline.
-      x-implementation-status: planned
       x-permitted-roles: [CUSTOMER, AGENT]
       security:
         - bearerAuth: []
@@ -122,6 +132,7 @@ paths:
       tags: [Payments]
       operationId: executePayment
       summary: Execute or replay a payment for an accepted quote
+      x-implementation-status: planned
       description: |
         Permitted roles are CUSTOMER and AGENT; each payer spends only from that
         authenticated payer's personal wallet. The current prototype admits CUSTOMER
@@ -154,7 +165,6 @@ paths:
         replay disposition before a controller can select 201 versus 200. A controller
         must not infer it from state, timestamps, or an existence check. A 201 response
         is legal only after a new logical payment has actually been persisted.
-      x-implementation-status: planned
       x-permitted-roles: [CUSTOMER, AGENT]
       security:
         - bearerAuth: []
@@ -376,6 +386,7 @@ paths:
       tags: [Payments]
       operationId: getPayment
       summary: Retrieve the current persisted payment state
+      x-implementation-status: planned
       description: |
         Permitted roles are CUSTOMER and AGENT. The resource is returned only when it
         belongs to the authenticated payer.
@@ -386,7 +397,6 @@ paths:
 
         Support or administrator access is not granted by this contract. Any future
         operational access requires a separately approved authorization rule and API.
-      x-implementation-status: planned
       x-permitted-roles: [CUSTOMER, AGENT]
       security:
         - bearerAuth: []
@@ -424,6 +434,538 @@ paths:
         '500':
           $ref: '#/components/responses/InternalError'
 
+  /api/v1/auth/login:
+    post:
+      tags: [Authentication]
+      operationId: login
+      summary: Create an opaque authenticated session
+      description: |
+        Validates a phone number and password using the existing Accounts and
+        Authentication services. A raw bearer token is returned only for successful
+        login. Unknown accounts, incomplete credentials, and incorrect passwords use
+        the same 401 response. Client-supplied role and account identity fields are
+        rejected.
+      x-implementation-status: implemented
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/CorrelationId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LoginRequest'
+      responses:
+        '200':
+          description: Credentials were accepted and a new opaque session was created
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+                const: no-store
+            Pragma:
+              schema:
+                type: string
+                const: no-cache
+            X-Correlation-Id:
+              $ref: '#/components/headers/CorrelationId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LoginResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/InvalidCredentials'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /api/v1/auth/logout:
+    post:
+      tags: [Authentication]
+      operationId: logout
+      summary: Revoke the presented session
+      description: Revokes only the opaque bearer session used by this request.
+      x-implementation-status: implemented
+      x-permitted-roles: [CUSTOMER, AGENT, SUPPORT, ADMIN]
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/CorrelationId'
+      responses:
+        '204':
+          description: The presented session was revoked
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+                const: no-store
+            X-Correlation-Id:
+              $ref: '#/components/headers/CorrelationId'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /api/v1/accounts:
+    post:
+      tags: [Accounts]
+      operationId: registerCustomer
+      summary: Register a Customer account
+      description: |
+        Public self-registration creates a CUSTOMER with BASIC verification and its
+        personal wallet through the existing Accounts service. The request cannot set
+        a role, verification level, account ID, wallet, or credential hash.
+      x-implementation-status: implemented
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/CorrelationId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RegistrationRequest'
+      responses:
+        '201':
+          description: Customer account was created
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+                const: no-store
+            X-Correlation-Id:
+              $ref: '#/components/headers/CorrelationId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AccountResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '409':
+          description: An account already exists for the normalized phone number
+          headers:
+            X-Correlation-Id:
+              $ref: '#/components/headers/CorrelationId'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /api/v1/accounts/me:
+    get:
+      tags: [Accounts]
+      operationId: getCurrentAccount
+      summary: Read the authenticated account's safe profile
+      description: |
+        The account ID and role come from the current persisted session identity. Full
+        name and normalized phone are returned only for the authenticated account itself.
+      x-implementation-status: implemented
+      x-permitted-roles: [CUSTOMER, AGENT, SUPPORT, ADMIN]
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/CorrelationId'
+      responses:
+        '200':
+          description: Safe account profile
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+                const: no-store
+            X-Correlation-Id:
+              $ref: '#/components/headers/CorrelationId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AccountProfileResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /api/v1/accounts/{accountId}:
+    get:
+      tags: [Accounts]
+      operationId: getAccount
+      summary: Look up an account for Support or Admin
+      description: |
+        Support/Admin lookup returns the account's full name, normalized phone, persisted
+        role, and verification level. Wallet IDs, credential hashes, and session data are omitted.
+      x-implementation-status: implemented
+      x-permitted-roles: [SUPPORT, ADMIN]
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/CorrelationId'
+        - name: accountId
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/NonNilUuid'
+      responses:
+        '200':
+          description: Safe account lookup
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+                const: no-store
+            X-Correlation-Id:
+              $ref: '#/components/headers/CorrelationId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AccountProfileResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /api/v1/accounts/{accountId}/blocks:
+    get:
+      tags: [Accounts]
+      operationId: getAccountBlockHistory
+      summary: Read account block history
+      x-implementation-status: implemented
+      x-permitted-roles: [SUPPORT]
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/CorrelationId'
+        - name: accountId
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/NonNilUuid'
+      responses:
+        '200':
+          description: Account block history, newest first
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+                const: no-store
+            X-Correlation-Id:
+              $ref: '#/components/headers/CorrelationId'
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/BlockResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+    post:
+      tags: [Accounts]
+      operationId: blockAccount
+      summary: Create a manual account block
+      description: |
+        Requires Support. The server supplies the effective start time. The reason is
+        required; optional expiry must be later than the start. A source reference can
+        carry an approved support case or evidence reference. Audit is written by the
+        existing Accounts service in the block transaction.
+      x-implementation-status: implemented
+      x-permitted-roles: [SUPPORT]
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/CorrelationId'
+        - name: accountId
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/NonNilUuid'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BlockRequest'
+      responses:
+        '201':
+          description: Manual block created
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+                const: no-store
+            X-Correlation-Id:
+              $ref: '#/components/headers/CorrelationId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BlockResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /api/v1/accounts/{accountId}/blocks/{blockId}/lift:
+    post:
+      tags: [Accounts]
+      operationId: liftManualAccountBlock
+      summary: Lift one selected manual account block
+      description: Only a started manual block can be lifted. The lift reason and audit fact are required.
+      x-implementation-status: implemented
+      x-permitted-roles: [SUPPORT]
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/CorrelationId'
+        - name: accountId
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/NonNilUuid'
+        - name: blockId
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/NonNilUuid'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LiftBlockRequest'
+      responses:
+        '200':
+          description: Manual block lifted
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+                const: no-store
+            X-Correlation-Id:
+              $ref: '#/components/headers/CorrelationId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BlockResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: Block was already lifted, has not started, or is not manual
+          headers:
+            X-Correlation-Id:
+              $ref: '#/components/headers/CorrelationId'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /api/v1/wallet/balance:
+    get:
+      tags: [Wallet]
+      operationId: getWalletBalance
+      summary: Read the authenticated Customer or Agent wallet balance
+      description: The server resolves the actor's own wallet; available and held amounts are ledger-derived.
+      x-implementation-status: implemented
+      x-permitted-roles: [CUSTOMER, AGENT]
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/CorrelationId'
+      responses:
+        '200':
+          description: Exact EGP available and held balances
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+                const: no-store
+            X-Correlation-Id:
+              $ref: '#/components/headers/CorrelationId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WalletBalance'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /api/v1/wallet/movements:
+    get:
+      tags: [Wallet]
+      operationId: getWalletMovementHistory
+      summary: Read a paginated owner-scoped ledger movement history
+      description: |
+        The server resolves only the authenticated Customer or Agent wallet. Entries
+        are ordered by occurrence time and movement UUID, newest first. The opaque
+        cursor is server-generated and does not accept a wallet or account identifier.
+      x-implementation-status: implemented
+      x-permitted-roles: [CUSTOMER, AGENT]
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/CorrelationId'
+        - name: cursor
+          in: query
+          required: false
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 256
+            pattern: '^[A-Za-z0-9_-]+$'
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 50
+      responses:
+        '200':
+          description: One stable history page; no shared-cache storage
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+                const: no-store
+            X-Correlation-Id:
+              $ref: '#/components/headers/CorrelationId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MovementHistoryPage'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /api/v1/agents/cash-top-ups:
+    post:
+      tags: [Agent Wallet]
+      operationId: createAgentCashTopUp
+      summary: Transfer the authenticated Agent's available funds to a Customer wallet
+      description: |
+        Implements D47 through the existing Accounts and Wallet application contracts.
+        Both wallet postings, the transfer record, and audit are atomic. Requests use
+        exact positive decimal EGP and the required idempotency key. No financial limit
+        is added by this API. A matching replay returns the original transfer without
+        another posting; changed material under the key returns 409.
+      x-implementation-status: implemented
+      x-permitted-roles: [AGENT]
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/CorrelationId'
+        - name: Idempotency-Key
+          in: header
+          required: true
+          description: Agent-scoped stable transfer key, maximum 128 characters
+          schema:
+            $ref: '#/components/schemas/ContractToken128'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CashTopUpRequest'
+      responses:
+        '201':
+          description: A new atomic transfer was posted
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+                const: no-store
+            X-Correlation-Id:
+              $ref: '#/components/headers/CorrelationId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CashTopUpResponse'
+        '200':
+          description: Matching idempotent replay returned the original transfer
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+                const: no-store
+            X-Correlation-Id:
+              $ref: '#/components/headers/CorrelationId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CashTopUpResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: Idempotency key conflicts with a prior transfer
+          headers:
+            X-Correlation-Id:
+              $ref: '#/components/headers/CorrelationId'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '422':
+          description: The Agent wallet has insufficient available funds
+          headers:
+            X-Correlation-Id:
+              $ref: '#/components/headers/CorrelationId'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
 components:
   securitySchemes:
     bearerAuth:
@@ -433,7 +975,10 @@ components:
       description: |
         D16 uses database-backed opaque sessions with cryptographically secure random
         tokens, digest-only storage, expiration, and revocation. The server derives
-        ActorContext from the validated session. Sama owns implementation.
+        ActorContext from the validated session. The security and REST adapters are
+        implemented on the current branch; the session-policy defaults remain subject
+        to the recorded instructor questions. Spring Boot's generated in-memory user
+        authentication is excluded.
 
   parameters:
     CorrelationId:
@@ -499,6 +1044,30 @@ components:
             detail: A valid authenticated session is required.
             code: AUTHENTICATION_REQUIRED
             correlationId: 33333333-3333-4333-8333-333333333333
+    InvalidCredentials:
+      description: Login failed with a generic phone/password message; no bearer challenge is issued
+      headers:
+        Cache-Control:
+          schema:
+            type: string
+            const: no-store
+        Pragma:
+          schema:
+            type: string
+            const: no-cache
+        X-Correlation-Id:
+          $ref: '#/components/headers/CorrelationId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ProblemDetails'
+          example:
+            type: about:blank
+            title: Authentication failed
+            status: 401
+            detail: Invalid phone number or password.
+            code: INVALID_CREDENTIALS
+            correlationId: 33333333-3333-4333-8333-333333333333
     Forbidden:
       description: Authenticated actor lacks a role permitted for the operation
       headers:
@@ -517,9 +1086,9 @@ components:
             correlationId: 33333333-3333-4333-8333-333333333333
     NotFound:
       description: |
-        Requested service, quote, or payment was not found in the authenticated payer's
-        authorized scope. The same response is used when a quote or payment exists for
-        another payer, so the API does not disclose cross-payer resource existence.
+        The requested account, wallet, block, service, quote, or payment was not found
+        in the caller's authorized scope. The same response is used when a payer-scoped
+        quote or payment exists for another payer, so the API does not disclose its existence.
       headers:
         X-Correlation-Id:
           $ref: '#/components/headers/CorrelationId'
@@ -759,3 +1328,257 @@ components:
           maxItems: 32
           items:
             $ref: '#/components/schemas/ValidationViolation'
+
+    AccountRole:
+      type: string
+      enum: [CUSTOMER, AGENT, SUPPORT, ADMIN]
+
+    VerificationLevel:
+      type: string
+      enum: [BASIC, VERIFIED]
+
+    LoginRequest:
+      type: object
+      additionalProperties: false
+      required: [phoneNumber, password]
+      properties:
+        phoneNumber:
+          type: string
+          minLength: 1
+          maxLength: 256
+          description: Phone number accepted by the existing Egypt-aware normalizer
+        password:
+          type: string
+          minLength: 1
+          maxLength: 256
+          format: password
+          writeOnly: true
+
+    LoginResponse:
+      type: object
+      additionalProperties: false
+      required: [accessToken, tokenType, accountId, role, expiresAt]
+      properties:
+        accessToken:
+          type: string
+          pattern: '^[A-Za-z0-9_-]{43}$'
+          description: Raw opaque token is returned only by successful login
+        tokenType:
+          type: string
+          const: Bearer
+        accountId:
+          $ref: '#/components/schemas/NonNilUuid'
+        role:
+          $ref: '#/components/schemas/AccountRole'
+        expiresAt:
+          type: string
+          format: date-time
+
+    RegistrationRequest:
+      type: object
+      additionalProperties: false
+      required: [fullName, phoneNumber, password]
+      properties:
+        fullName:
+          type: string
+          minLength: 1
+          maxLength: 200
+        phoneNumber:
+          type: string
+          minLength: 1
+          maxLength: 32
+          description: Normalized by the Accounts phone-number policy before persistence
+        password:
+          type: string
+          minLength: 1
+          maxLength: 256
+          format: password
+          writeOnly: true
+
+    AccountResponse:
+      type: object
+      additionalProperties: false
+      required: [accountId, role, verificationLevel]
+      properties:
+        accountId:
+          $ref: '#/components/schemas/NonNilUuid'
+        role:
+          $ref: '#/components/schemas/AccountRole'
+        verificationLevel:
+          $ref: '#/components/schemas/VerificationLevel'
+
+    AccountProfileResponse:
+      type: object
+      additionalProperties: false
+      required: [accountId, fullName, phoneNumber, role, verificationLevel]
+      properties:
+        accountId:
+          $ref: '#/components/schemas/NonNilUuid'
+        fullName:
+          type: string
+          minLength: 1
+          maxLength: 200
+        phoneNumber:
+          type: string
+          minLength: 1
+          maxLength: 32
+          description: Normalized E.164 value
+        role:
+          $ref: '#/components/schemas/AccountRole'
+        verificationLevel:
+          $ref: '#/components/schemas/VerificationLevel'
+
+    BlockRequest:
+      type: object
+      additionalProperties: false
+      required: [reasonCode]
+      properties:
+        reasonCode:
+          $ref: '#/components/schemas/ContractToken64'
+        expiresAt:
+          type: string
+          format: date-time
+          description: Optional expiry strictly after the server-supplied start time
+        sourceReference:
+          $ref: '#/components/schemas/ContractToken128'
+
+    LiftBlockRequest:
+      type: object
+      additionalProperties: false
+      required: [reasonCode]
+      properties:
+        reasonCode:
+          $ref: '#/components/schemas/ContractToken64'
+
+    BlockResponse:
+      type: object
+      additionalProperties: false
+      required: [blockId, accountId, kind, reasonCode, startsAt, expiresAt, createdAt, createdByAccountId,
+        liftedAt, liftedByAccountId, liftReasonCode, sourceReference]
+      properties:
+        blockId:
+          $ref: '#/components/schemas/NonNilUuid'
+        accountId:
+          $ref: '#/components/schemas/NonNilUuid'
+        kind:
+          type: string
+          enum: [MANUAL, VELOCITY]
+        reasonCode:
+          $ref: '#/components/schemas/ContractToken64'
+        startsAt:
+          type: string
+          format: date-time
+        expiresAt:
+          anyOf:
+            - type: string
+              format: date-time
+            - type: 'null'
+        createdAt:
+          type: string
+          format: date-time
+        createdByAccountId:
+          anyOf:
+            - $ref: '#/components/schemas/NonNilUuid'
+            - type: 'null'
+        liftedAt:
+          anyOf:
+            - type: string
+              format: date-time
+            - type: 'null'
+        liftedByAccountId:
+          anyOf:
+            - $ref: '#/components/schemas/NonNilUuid'
+            - type: 'null'
+        liftReasonCode:
+          anyOf:
+            - $ref: '#/components/schemas/ContractToken64'
+            - type: 'null'
+        sourceReference:
+          anyOf:
+            - $ref: '#/components/schemas/ContractToken128'
+            - type: 'null'
+
+    WalletBalance:
+      type: object
+      additionalProperties: false
+      required: [available, held]
+      properties:
+        available:
+          $ref: '#/components/schemas/Money'
+        held:
+          $ref: '#/components/schemas/Money'
+
+    SignedMoney:
+      type: object
+      additionalProperties: false
+      required: [amount, currency]
+      properties:
+        amount:
+          type: string
+          pattern: '^-?(0|[1-9][0-9]{0,15})(\.[0-9]{1,2})?$'
+          description: Exact signed decimal string within PostgreSQL NUMERIC(18,2)
+        currency:
+          type: string
+          const: EGP
+
+    MovementHistoryItem:
+      type: object
+      additionalProperties: false
+      required: [movementId, type, availableChange, heldChange, occurredAt]
+      properties:
+        movementId:
+          $ref: '#/components/schemas/NonNilUuid'
+        type:
+          type: string
+          enum: [CARD_TOP_UP, CASH_TOP_UP, HOLD, CAPTURE, RELEASE, COMMISSION]
+        availableChange:
+          $ref: '#/components/schemas/SignedMoney'
+        heldChange:
+          $ref: '#/components/schemas/SignedMoney'
+        occurredAt:
+          type: string
+          format: date-time
+
+    MovementHistoryPage:
+      type: object
+      additionalProperties: false
+      required: [items]
+      properties:
+        items:
+          type: array
+          maxItems: 100
+          items:
+            $ref: '#/components/schemas/MovementHistoryItem'
+        nextCursor:
+          type: string
+          minLength: 1
+          maxLength: 256
+          pattern: '^[A-Za-z0-9_-]+$'
+
+    CashTopUpRequest:
+      type: object
+      additionalProperties: false
+      required: [customerAccountId, amount]
+      properties:
+        customerAccountId:
+          $ref: '#/components/schemas/NonNilUuid'
+        amount:
+          type: string
+          pattern: '^(?!0+(?:\.0{1,2})?$)(0|[1-9][0-9]{0,15})(\.[0-9]{1,2})?$'
+          description: Positive exact EGP amount; no business min/max is introduced
+
+    CashTopUpResponse:
+      type: object
+      additionalProperties: false
+      required: [transferId, sourceAccountId, customerAccountId, amount, replay]
+      properties:
+        transferId:
+          $ref: '#/components/schemas/NonNilUuid'
+        sourceAccountId:
+          $ref: '#/components/schemas/NonNilUuid'
+        customerAccountId:
+          $ref: '#/components/schemas/NonNilUuid'
+        amount:
+          $ref: '#/components/schemas/Money'
+        replay:
+          type: boolean

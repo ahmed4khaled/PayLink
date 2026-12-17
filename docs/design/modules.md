@@ -58,7 +58,7 @@ Describes the internal authentication capability and database-backed login-sessi
 
 **Ownership Boundary:**
 
-Authentication may depend on Accounts for account identity and status, but it does not own wallet, ledger, payment, or biller operations. Accounts owns current credential persistence and hashing; session records belong to Authentication when implemented. No roles table is added; the account's role remains part of the account record.
+Authentication may depend on Accounts for account identity and status, but it does not own wallet, ledger, payment, or biller operations. Accounts owns credential persistence and hashing; Authentication owns the implemented opaque session records. No roles table is added; the account's persisted role remains part of the account record.
 
 The team selected normalized phone as the login identifier in D14. Authentication uses the same Accounts-owned E.164 normalization as registration. E02 demo provisioning is implemented only under the `demo` profile with an explicit enable flag and external credentials. E05 password reset remains deferred.
 
@@ -277,7 +277,7 @@ The modules cooperate to complete the main PayLink payment workflow.
 ### Authentication Interactions
 
 - A login request is verified by Authentication against account and credential data; successful authentication creates a persisted login session.
-- For protected requests, the future Authentication Filter passes the opaque bearer token to the session use case, which validates it before constructing trusted request identity. HTTP composition is outside the current implementation.
+- For protected requests, the Spring Security Bearer filter passes the opaque token to the session use case, which validates it before constructing a trusted principal. The HTTP layer exposes the validated `ActorContext.Authenticated` through `AuthenticatedSessionContext.actor()` for synchronous controller calls; asynchronous work carries the actor explicitly.
 - Authentication obtains account identity, status, and role from Accounts; it does not accept client-supplied authorities.
 - Credential persistence and hashing belong to Accounts under ADR-001. Authentication owns session persistence. Wallet, payment, biller, and ledger responsibilities remain in their existing modules.
 
@@ -286,7 +286,7 @@ The modules cooperate to complete the main PayLink payment workflow.
 To maintain separation between modules, the following rules apply:
 
 - Each module owns its business responsibilities.
-- Accounts owns the existing credential entity, repository, and hashing implementation; Authentication owns login sessions when implemented. Accounts also owns account business data, status, role, and verification.
+- Accounts owns the existing credential entity, repository, hashing implementation, and account business data; Authentication owns the persisted opaque login sessions. Accounts remains authoritative for status, role, and verification.
 - Modules communicate through defined interfaces and application services.
 - A module should not directly modify another module's internal data.
 - Payment Processing coordinates the payment workflow but does not implement external biller protocols.

@@ -86,8 +86,8 @@ def run_smoke(api_base_url: str, provider_base_url: str, card_provider_base_url:
         wait_for_health(f"{card_provider_base_url}/health", "Card provider mock", timeout, request_timeout)
         print("PASS: Card provider mock health UP", flush=True)
     print(
-        "LIMITATION: no public PayLink business controller exists in this baseline; "
-        "the smoke check does not claim application-to-provider or payment-flow coverage.",
+        "LIMITATION: this deployment smoke verifies health and generated OpenAPI only; "
+        "it does not exercise authenticated business flows, provider calls, or bill payment.",
         flush=True,
     )
 

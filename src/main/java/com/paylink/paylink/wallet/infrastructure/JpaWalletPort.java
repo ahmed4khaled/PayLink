@@ -39,6 +39,10 @@ import com.paylink.paylink.wallet.api.WalletPort.HoldId;
 import com.paylink.paylink.wallet.api.WalletPort.HoldResult;
 import com.paylink.paylink.wallet.api.WalletPort.InsufficientFunds;
 import com.paylink.paylink.wallet.api.WalletPort.MovementRef;
+import com.paylink.paylink.wallet.api.WalletPort.MovementCursor;
+import com.paylink.paylink.wallet.api.WalletPort.MovementHistoryPage;
+import com.paylink.paylink.wallet.api.WalletPort.MovementKind;
+import com.paylink.paylink.wallet.api.WalletPort.WalletMovement;
 import com.paylink.paylink.wallet.api.WalletPort.ReleaseCommand;
 import com.paylink.paylink.wallet.api.WalletPort.TopUpResult;
 import org.springframework.context.annotation.Lazy;
@@ -63,10 +67,11 @@ class JpaWalletPort implements WalletPort {
     private final CommissionAwardRepository awards;
     private final AuditPort audit;
     private final Clock clock;
+    private final WalletHistoryRepository history;
 
     JpaWalletPort(WalletRepository wallets, LedgerAccountRepository ledgerAccounts,
             FinancialMovementRepository movements, LedgerEntryRepository entries, TopUpRepository topUps,
-            CommissionAwardRepository awards, AuditPort audit, Clock clock) {
+            CommissionAwardRepository awards, AuditPort audit, Clock clock, WalletHistoryRepository history) {
         this.wallets = wallets;
         this.ledgerAccounts = ledgerAccounts;
         this.movements = movements;
@@ -75,6 +80,7 @@ class JpaWalletPort implements WalletPort {
         this.awards = awards;
         this.audit = audit;
         this.clock = clock;
+        this.history = history;
     }
 
     @Override
@@ -85,6 +91,42 @@ class JpaWalletPort implements WalletPort {
         var available = amount(entries.balance(walletId.value(), LedgerAccountEntity.Kind.AVAILABLE));
         var held = amount(entries.balance(walletId.value(), LedgerAccountEntity.Kind.HELD));
         return new BalanceView(walletId, new Money(available, EGP), new Money(held, EGP));
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public BalanceView balanceForActor(Authenticated actor) {
+        var wallet = walletForActor(actor);
+        return balance(new WalletId(wallet.id()));
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public MovementHistoryPage movementHistory(Authenticated actor, Optional<MovementCursor> before, int limit) {
+        Objects.requireNonNull(before);
+        if (limit < 1 || limit > 100) {
+            throw new IllegalArgumentException("History page size must be from 1 through 100");
+        }
+        var wallet = walletForActor(actor);
+        var rows = history.findPage(wallet.id(), before, limit + 1);
+        boolean hasMore = rows.size() > limit;
+        var pageRows = hasMore ? rows.subList(0, limit) : rows;
+        var movements = pageRows.stream().map(row -> new WalletMovement(row.movementId(),
+                MovementKind.valueOf(row.kind()), new Money(row.availableChange(), EGP),
+                new Money(row.heldChange(), EGP), row.occurredAt())).toList();
+        Optional<MovementCursor> next = hasMore && !pageRows.isEmpty()
+                ? Optional.of(new MovementCursor(pageRows.getLast().occurredAt(), pageRows.getLast().movementId()))
+                : Optional.empty();
+        return new MovementHistoryPage(movements, next);
+    }
+
+    private WalletEntity walletForActor(Authenticated actor) {
+        Objects.requireNonNull(actor);
+        if (actor.role() != AccountRole.CUSTOMER && actor.role() != AccountRole.AGENT) {
+            throw failure(WalletPort.Error.ACCOUNT_ROLE_MISMATCH);
+        }
+        return wallets.findByAccountId(actor.accountId().value())
+                .orElseThrow(() -> failure(WalletPort.Error.WALLET_NOT_FOUND));
     }
 
     @Override
