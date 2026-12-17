@@ -185,7 +185,7 @@ class Handler(BaseHTTPRequestHandler):
                             "reasonCode": outcome.lower().replace("_", "-"),
                             "operationData": operation_data,
                         }
-                        if outcome in ("CONFIRMED", "DEFINITIVELY_FAILED"):
+                        if outcome in ("CONFIRMED", "DEFINITIVELY_FAILED", "PENDING"):
                             record = make_evidence_record("PAYMENT", correlation, outcome, operation_data)
                             evidence_records[record["reference"]] = record
                             response["evidence"] = record

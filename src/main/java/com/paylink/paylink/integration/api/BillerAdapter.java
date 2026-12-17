@@ -17,10 +17,11 @@ public interface BillerAdapter {
     /**
      * Submits once using a stable provider correlation reference. A dispatch claim is not send
      * evidence. A timeout or ambiguous response does not establish definitive failure or permit blind redispatch.
+     * A PENDING submission establishes acceptance only with adapter-validated evidence bound to the request.
      */
     BillerResult submit(BillerRequest request);
 
-    /** Queries the existing provider correlation reference without submitting another payment. */
+    /** Queries only. PENDING is inconclusive and never confirms acceptance or settlement. */
     BillerResult inquireStatus(ProviderCorrelation correlation);
 
     record ProviderCorrelation(String value) {
