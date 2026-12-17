@@ -34,6 +34,7 @@ public final class ElectroCoV1Adapter implements BillerAdapter {
     private final URI baseUri;
     private final Duration paymentTimeout;
     private final Duration inquiryTimeout;
+    private final Duration statusTimeout;
     private final HttpClient httpClient;
     private final ObjectMapper objectMapper;
 
@@ -41,10 +42,12 @@ public final class ElectroCoV1Adapter implements BillerAdapter {
             @Value("${electroco.v1.base-url:http://localhost:8081}") URI baseUri,
             @Value("${electroco.v1.payment-timeout:PT10S}") Duration paymentTimeout,
             @Value("${electroco.v1.inquiry-timeout:PT5S}") Duration inquiryTimeout,
+            @Value("${electroco.v1.status-timeout:PT5S}") Duration statusTimeout,
             ObjectMapper objectMapper) {
         this.baseUri = baseUri;
         this.paymentTimeout = requirePositiveTimeout(paymentTimeout, "electroco.v1.payment-timeout");
         this.inquiryTimeout = requirePositiveTimeout(inquiryTimeout, "electroco.v1.inquiry-timeout");
+        this.statusTimeout = requirePositiveTimeout(statusTimeout, "electroco.v1.status-timeout");
         this.httpClient = HttpClient.newHttpClient();
         this.objectMapper = objectMapper;
     }
@@ -52,6 +55,16 @@ public final class ElectroCoV1Adapter implements BillerAdapter {
     @Override
     public String code() {
         return "ElectroCo";
+    }
+
+    @Override
+    public Duration paymentSubmissionTimeout() {
+        return paymentTimeout;
+    }
+
+    @Override
+    public Duration statusQueryTimeout() {
+        return statusTimeout;
     }
 
     @Override
@@ -114,7 +127,7 @@ public final class ElectroCoV1Adapter implements BillerAdapter {
     @Override
     public BillerResult inquireStatus(ProviderCorrelation correlation) {
         try {
-            var response = send("GET", "/v1/payments/" + correlation.value(), null, Optional.of(paymentTimeout));
+            var response = send("GET", "/v1/payments/" + correlation.value(), null, Optional.of(statusTimeout));
             if (response.statusCode() != 200) {
                 return uncertain(correlation, "status-unavailable");
             }
