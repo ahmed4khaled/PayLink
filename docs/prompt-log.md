@@ -2700,3 +2700,17 @@ AH-008 — READY FOR SOURCE REVIEW
 ````
 
 </details>
+
+## Finalization PR 3/4 - Spring Security, authorization and REST APIs (2026-12-17)
+
+Implemented in isolated worktree `D:\Projects\PayLink\.worktrees\security-rest-apis` on `feature/security-rest-apis`, based on refreshed `origin/develop` at `20557d0b3c137a5f9d06571b009a1e479e23ce7d`. The primary worktree and other active worktrees were not modified. No schema migration was added.
+
+Added a stateless Spring Security chain, opaque bearer validation through the existing Authentication service, persisted-role principal and trusted ActorContext access, deny-by-default routes, sanitized Problem Details, request correlation, and explicit CORS. Added Authentication login/logout, customer registration/current profile, Support/Admin account lookup, Support block history/create/lift, owner-scoped Wallet balance/history, and the Agent D47 cash top-up HTTP adapter. Updated OpenAPI, traceability, architecture/security/API docs, and deployment smoke wording. No privileged registration or temporary production stubs were added.
+
+Existing D47 cash movement and ledger posting are reused. Card top-up remains dependent on PR #46; verification mutation and the D15 gate remain dependent on PR #43. At the last hosted-state check, #43 and #46 were open, review-required and blocked on approval, with all reported checks passing; #45 was merged. Payment-owned lookup #44 and lifecycle #49 were also open and review-required, so their HTTP APIs are not implemented here. No dependency PR was merged by this work.
+
+Final local verification passed: `mvnw -B clean verify` ran 353 Surefire tests and 229 Failsafe PostgreSQL integration tests, with zero failures/errors/skips; JaCoCo aggregate line coverage was 2,731/2,964 (92.14%) and the configured domain coverage check passed; Checkstyle had zero violations. The first full run exposed an invalid phone number in the new HTTP registration fixture; its generator was corrected and the final clean run passed. Focused `SecurityRestApiIT` rerun also passed all 3 cases.
+
+OpenAPI validation passed 408 contract assertions and 76 request/response examples. Redocly reported two baseline warnings: missing `info.license` and the existing localhost development server. Provider runner regressions passed (6), ElectroCo mock tests passed (6), Docker smoke regressions passed (4), Flyway guard regressions passed (7), and Maven report-guard regressions passed (9). Isolated Docker Compose config, API and ElectroCo image builds, PostgreSQL/API/provider startup, health/OpenAPI smoke, and application-JAR migration verification passed with all 11 packaged migrations applied. `git diff --check` passed.
+
+`SecurityRestApiIT` exercises assembled-app HTTP flows for registration, login/logout, account profile, Wallet balance and movement history, Agent cash top-up and replay, Support block operations, and Admin account lookup against PostgreSQL. Deployment smoke covers health and generated OpenAPI only. No card-funding HTTP flow or full Payment end-to-end flow is claimed. No migrations were changed; the currently available base is V1-V11, while #43 and #46 retain their V12-V14 work on separate unmerged branches.

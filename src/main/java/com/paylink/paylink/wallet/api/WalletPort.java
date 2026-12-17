@@ -1,8 +1,10 @@
 package com.paylink.paylink.wallet.api;
 
 import java.util.Objects;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import java.time.Instant;
 
 import com.paylink.paylink.auth.api.ActorContext;
 import com.paylink.paylink.shared.AccountIdentity.AccountId;
@@ -19,6 +21,13 @@ import com.paylink.paylink.shared.Money;
 public interface WalletPort {
     /** Returns ledger-derived balances. The caller checks read authorization. */
     BalanceView balance(WalletId walletId);
+
+    /** Returns the authenticated customer's or agent's own ledger-derived balance. */
+    BalanceView balanceForActor(ActorContext.Authenticated actor);
+
+    /** Returns one authenticated owner's ordered ledger movement page. */
+    MovementHistoryPage movementHistory(ActorContext.Authenticated actor, Optional<MovementCursor> before,
+            int limit);
 
     /** Returns the original HOLD identity for a payment, including after capture or release. */
     Optional<HoldId> findHoldByPaymentId(PaymentId paymentId);
@@ -127,6 +136,33 @@ public interface WalletPort {
             ContractValues.egp(held);
         }
     }
+
+    record MovementCursor(Instant occurredAt, UUID movementId) {
+        public MovementCursor {
+            Objects.requireNonNull(occurredAt);
+            ContractValues.id(movementId);
+        }
+    }
+
+    record WalletMovement(UUID movementId, MovementKind kind, Money availableChange, Money heldChange,
+            Instant occurredAt) {
+        public WalletMovement {
+            ContractValues.id(movementId);
+            Objects.requireNonNull(kind);
+            Objects.requireNonNull(availableChange);
+            Objects.requireNonNull(heldChange);
+            Objects.requireNonNull(occurredAt);
+        }
+    }
+
+    record MovementHistoryPage(List<WalletMovement> items, Optional<MovementCursor> nextCursor) {
+        public MovementHistoryPage {
+            items = List.copyOf(items);
+            Objects.requireNonNull(nextCursor);
+        }
+    }
+
+    enum MovementKind { CARD_TOP_UP, CASH_TOP_UP, HOLD, CAPTURE, RELEASE, COMMISSION }
 
     /** Uses the shared strong account identifier without depending on the Accounts module. */
     record HoldCommand(AccountId payerId, WalletId walletId, PaymentId paymentId,

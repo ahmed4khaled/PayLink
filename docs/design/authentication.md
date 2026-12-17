@@ -13,7 +13,11 @@
 
 ## Scope and open items
 
-This milestone supplies application use cases and database-backed persistence, not HTTP controllers or a Spring Security request filter. REST composition must translate a validated bearer token to a request-scoped trusted `ActorContext` and reject client identity fields.
+The `feature/security-rest-apis` branch adds the Spring Security and REST adapter around these existing use cases. It validates the exact opaque bearer token through `AuthenticationUseCases.validate`, puts the returned persisted account identity and role in a trusted principal, and builds the request `ActorContext` from that principal. Clients cannot set the caller's identity or role. Authentication is stateless, the security context is cleared after each request, and unknown routes are denied by default. The application services continue to enforce role and ownership rules.
+
+The public allowlist contains `POST /api/v1/auth/login`, `POST /api/v1/accounts`, health, and OpenAPI documentation. All other API routes require bearer authentication and explicit role rules. Login returns the raw token only after success; protected and sensitive responses use no-store caching. Invalid credentials use a generic 401 response. Logout revokes only the presented session. CORS permits configured explicit origins, does not allow credentials, and accepts only the documented methods and headers. Only health is exposed under Actuator, without health details. Spring Boot's generated in-memory user configuration is excluded, so startup creates no default password or alternate default-user login.
+
+Implemented REST roles are: Customer/Agent/Support/Admin for logout and self-profile; Customer/Agent for own-wallet balance and movement history; Agent for D47 cash transfers to Customer accounts; Support/Admin for safe account lookup; Support for manual block creation, history, and lifting. No controller is added for password reset, privileged-account provisioning, account verification mutation, card funding, payment search, or internal ledger posting.
 
 E02 privileged demo provisioning and E05 password reset remain unspecified and are not implemented. E06's proposed five-failure/15-minute lockout is not enabled pending confirmation of the policy and recovery behavior. E03/E04 defaults are implemented but remain pending instructor confirmation. Authentication does not implement logout-all or credential-change invalidation because no credential-change lifecycle exists yet.
 

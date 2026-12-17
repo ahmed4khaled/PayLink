@@ -14,6 +14,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.ApplicationContext;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.security.core.userdetails.UserDetailsService;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
@@ -48,6 +49,8 @@ class PaylinkApplicationTests {
 	@Test
 	void contextLoads() {
 		Assertions.assertNotNull(inquiryService);
+		Assertions.assertTrue(applicationContext.getBeansOfType(UserDetailsService.class).isEmpty(),
+				"No generated in-memory credentials or default user authentication may be configured");
 	}
 
 	@Test

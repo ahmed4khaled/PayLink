@@ -1,10 +1,30 @@
-# Planned first-payment REST API contracts
+# PayLink REST API contracts
 
-Status: **planned, unimplemented. Ahmed approved the Payment and REST baseline on 2026-12-13.**
-Baseline: `origin/develop` at `6ce249b885ffaa92cac687ff433cd3bc1f27587a`
-Machine-readable contract: [openapi.yaml](openapi.yaml)
+Status: **partial implementation.** This branch implements 11 Sama-owned Authentication, Accounts, Wallet, and Agent operations. The three Payment operations remain planned. The current implementation baseline is `origin/develop` at `20557d0b3c137a5f9d06571b009a1e479e23ce7d`; hosted PR #43 (account verification/authentication policies) and PR #46 (card funding) are still dependencies. The API contract is [openapi.yaml](openapi.yaml).
 
-This document explains the HTTP decisions and unresolved points behind the OpenAPI source. It does not claim that any Payment controller, authentication filter, Wallet operation, Fraud coordinator, or end-to-end journey exists. On the inspected baseline, runtime OpenAPI publishes zero business operations.
+This document records both the implemented Sama-owned HTTP surface and the separately approved Payment contract. No Payment, card-funding, account-verification mutation, payment-search, or end-to-end bill-payment controller is claimed here.
+
+## Implemented Sama-owned HTTP operations
+
+| Method and path | Roles | Success | Behavior |
+|---|---|---:|---|
+| `POST /api/v1/auth/login` | Public | 200 | Verify credentials through existing Authentication/Accounts services; return one opaque bearer token only on success. |
+| `POST /api/v1/auth/logout` | Customer, Agent, Support, Admin | 204 | Revoke only the session presented on this request. |
+| `POST /api/v1/accounts` | Public | 201 | Register a Customer with BASIC verification and its personal wallet; reject extra/privileged fields. |
+| `GET /api/v1/accounts/me` | Customer, Agent, Support, Admin | 200 | Read the current persisted actor's safe profile. |
+| `GET /api/v1/accounts/{accountId}` | Support, Admin | 200 | Look up a safe account profile; no wallet, credential, or session data. |
+| `GET /api/v1/accounts/{accountId}/blocks` | Support | 200 | Read newest-first block history. |
+| `POST /api/v1/accounts/{accountId}/blocks` | Support | 201 | Create a reasoned manual block; Accounts writes the audit fact transactionally. |
+| `POST /api/v1/accounts/{accountId}/blocks/{blockId}/lift` | Support | 200 | Lift one selected, started manual block with a reason. |
+| `GET /api/v1/wallet/balance` | Customer, Agent | 200 | Read the authenticated actor's ledger-derived available and held EGP balances. |
+| `GET /api/v1/wallet/movements` | Customer, Agent | 200 | Read owner-scoped ledger history using a stable keyset cursor. |
+| `POST /api/v1/agents/cash-top-ups` | Agent | 201 / 200 replay | Atomically move Agent-owned available funds to a Customer wallet with an idempotency key. |
+
+Resource identity comes from the validated opaque session. Client account IDs are used only where an operation explicitly targets a resource (Support/Admin lookup and block management, or an Agent's Customer recipient); they never select the caller's wallet or role. Health and API documentation are public. Other paths are denied by default.
+
+PR #43 is not merged, so this branch exposes verification level in safe profile reads but does not add a verification mutation or enable D15. PR #46 is not merged, so card top-up is not exposed; no provider stub or unconfirmed top-up limit is introduced. Admin agent provisioning and Ahmed-owned payment search remain outside the available application contracts. E02/E05 remain unspecified and E06 lockout remains disabled; E03/E04 session defaults are still pending instructor confirmation.
+
+## Payment contract scope
 
 ## Scope and authority
 
@@ -43,11 +63,11 @@ Authentication failure, invalid requests, active blocks, missing or out-of-scope
 
 ## Authentication and authorization
 
-D16 uses database-backed opaque sessions over `Authorization: Bearer <opaque-session-token>`. Generate cryptographically secure random tokens, store only token digests, and enforce expiration and revocation. Sama owns the implementation.
+D16 uses database-backed opaque sessions over `Authorization: Bearer <opaque-session-token>`. The existing Authentication module generates cryptographically secure random tokens, stores only token digests, and enforces expiration and revocation. The security and REST adapters listed above validate those sessions and derive the trusted actor.
 
 The server enforces these rules.
 
-- The authentication layer resolves `ActorContext.Authenticated`; clients never send account ID or role.
+- Payment controllers must consume the trusted `ActorContext.Authenticated` provided by the implemented bearer integration; clients never send account ID or role.
 - Inquiry, execution and owned lookup permit authenticated `CUSTOMER` and `AGENT` payers under D18/D19. Each uses only that payer's personal wallet and owned resources.
 - The earlier `PaymentApplication` remains an unregistered in-memory test harness, not a production `PaymentUseCases` implementation. The persistent AH-008 admission service authorizes trusted `CUSTOMER` and `AGENT` actor roles against the locked Accounts snapshot.
 - `GET /payments/{reference}` permits only the authenticated payer who owns the payment.
@@ -55,9 +75,9 @@ The server enforces these rules.
 - Missing/invalid/expired/revoked session: `401`.
 - Valid session with a disallowed role (`ADMIN` or `SUPPORT`): `403`.
 - A nonexistent quote/payment and one outside the authenticated payer's owned scope both return `404`; the response must not reveal another payer's resource.
-- Customer self-registration and Login remain Sama-owned dependency contracts outside this file.
+- Customer self-registration and Login are implemented in this branch and listed above. Payment still depends on the missing orchestration/controller and on a funding flow that provides the required balance.
 
-The reusable `401` response includes `WWW-Authenticate: Bearer realm="PayLink"`. Coordinate token issuance, exact lifetime and inactivity, revocation and logout with Sama. E03–E06 retain their recorded status.
+Protected-route `401` responses include `WWW-Authenticate: Bearer realm="PayLink"`; the generic invalid-login `401` does not advertise an authenticated session challenge. Token issuance, validation, revocation, and single-session logout are implemented. E03/E04 defaults await instructor confirmation, E06 lockout is disabled, and E02/E05 remain unspecified.
 
 ## Common HTTP conventions
 
@@ -231,11 +251,11 @@ It must be side-effect free:
 | State enum | `PaymentState` | All eight values preserved verbatim |
 | Reference/reason tokens | `ContractValues.token` | Same grammar and maximum lengths |
 | Money | `Money`, `ContractValues.egp/total` | String wire amount prevents floating point; EGP and scale constraints retained |
-| Authentication actor | `ActorContext.Authenticated` | Must be server-derived; Bearer/session transport not implemented |
+| Authentication actor | `ActorContext.Authenticated` | Server-derived from the validated persisted opaque session by the implemented Bearer filter |
 | Correlation | `ActorContext.correlationId` | D40 requires validation, generation when absent, propagation and response header. |
 | Provider uncertainty | `BillerAdapter.ResultKind.PENDING/UNCERTAIN` | Public state UNKNOWN; no evidence/raw response exposed |
 | Customer-safe receipt | `PaymentView.receiptReference` | Optional and legal only for COMPLETED |
-| Payment errors | `PaymentUseCases.Error` | All seven mapped above. The current admission service enforces role and payer-owned quote scope; full HTTP translation remains future work. |
+| Payment errors | `PaymentUseCases.Error` | All seven mapped above. The current admission service enforces role and payer-owned quote scope; payment orchestration, HTTP translation, and endpoints remain future work. |
 
 The persistent admission seam is internal and unregistered pending AH-011 composition. It returns distinct `CreatedAdmission` context (the locked Accounts snapshot and one `admittedAt` instant) or `ReplayedAdmission` context (no new-admission snapshot or timestamp). The commit guard permits only `FUNDS_HELD` or `REJECTED` and checks ordered, contiguous, legal status-history transitions ending at the persisted status. It does not prove that a Wallet posting or Audit record exists. The concurrent payer/key recheck relies on PostgreSQL `READ COMMITTED` statement snapshots after a payer-lock wait.
 
@@ -245,17 +265,17 @@ These dependencies are not specified as Payment endpoints and this task does not
 
 | Capability | Owner | Existing endpoint | Existing implementation | Minimum information Payment needs | Auth / decisions remaining |
 |---|---|---|---|---|---|
-| Customer registration | Sama | None | Registration service, Argon2 credentials and personal-wallet provisioning are merged | Internal account ID, Customer role, BASIC verification, personal wallet provisioned | Registration is public; Sama owns DTO/status/error contract |
-| Login/session | Sama | None | Credential hashing/table only; no auth/session service | Opaque authenticated session resolving account ID, role and correlation | D14 phone lookup and D16 bearer transport apply. Sama owns remaining session policies and implementation. |
-| Wallet funding | Sama | None | Schema and `WalletPort` contract only | Successful idempotent funding before payment; no credit on uncertainty | Authenticated own-wallet card top-up; mock-card details and limits remain scoped decisions |
-| Wallet balance | Sama | None | `WalletPort.balance` contract only | Available and held EGP values for pre/post-payment verification | Own-resource authorization; response/API contract owned by Sama |
+| Customer registration | Sama | `POST /api/v1/accounts` | Registration service, Argon2 credentials, personal-wallet provisioning, and public HTTP adapter are implemented | Internal account ID, Customer role, BASIC verification, personal wallet provisioned | Password/session policies and verification mutation remain gated as documented above |
+| Login/session | Sama | `POST /api/v1/auth/login`, `POST /api/v1/auth/logout` | Opaque-session lifecycle, digest-only persistence, validation, revocation, and stateless bearer filter are implemented | Trusted authenticated actor resolving current account ID, persisted role, and correlation | E03/E04 defaults await instructor confirmation; E02/E05 are unspecified and E06 lockout is disabled |
+| Wallet funding | Sama | `POST /api/v1/agents/cash-top-ups` for D47 | Atomic Agent-to-Customer transfer is implemented with paired ledger postings, audit, and idempotency; customer card funding depends on PR #46 | Successful idempotent funding before payment; no credit on uncertainty | Card funding requires the merged CardFundingService; current API does not invent provider calls or limits |
+| Wallet balance/history | Sama | `GET /api/v1/wallet/balance`, `GET /api/v1/wallet/movements` | Ledger-derived balance and owner-scoped history adapters are implemented | Available and held EGP values and stable paginated movement history | Only Customer/Agent own-wallet reads are exposed |
 | Biller/service discovery | Basmala | None | `CatalogService`, persistence and subscriber definitions are merged | Active `serviceId`, biller display/routing data, required subscriber fields | Authenticated Customer/Agent; browse response and seed/admin contract owned by Basmala |
 
 Additional internal dependencies are Sama's real `WalletPort` hold/capture/release and Basmala's biller-code adapter resolver plus executable ElectroCo catalog/fee data.
 
 ## Illustrative first ElectroCo payment
 
-All values below are illustrative and do not claim that the journey currently runs. Registration, Login, funding, discovery and wallet APIs have no approved endpoint paths yet.
+All values below are illustrative and do not claim that the Payment journey currently runs. Registration, Login, and Wallet read paths are implemented on this branch. Card funding is blocked on PR #46; Catalog and Payment operations remain teammate-owned future integration.
 
 Consistent data:
 
@@ -272,15 +292,15 @@ Consistent data:
 
 Sequence:
 
-1. Register a Customer through Sama's future registration API.
-2. Login through Sama's future session API and obtain the approved opaque session credential.
-3. Fund the personal wallet through Sama's future card top-up API with more than EGP 352.50.
+1. Register a Customer through `POST /api/v1/accounts`.
+2. Login through `POST /api/v1/auth/login` and obtain an opaque bearer session.
+3. The customer card top-up step cannot run until PR #46's CardFundingService merges and is integrated. D47 cash top-up is available only to a pre-provisioned Agent and does not substitute for customer card funding.
 4. Discover the active ElectroCo electricity service through Basmala's future Catalog API.
 5. Call `POST /api/v1/payments/inquiries` with the service ID and meter number.
 6. Review the returned EGP 350.00 principal, EGP 2.50 fee, EGP 352.50 total and five-minute expiry.
 7. Call `POST /api/v1/payments` with the quote ID and `demo-payment-001`.
 8. Call `GET /api/v1/payments/PAY-20261213-000001`; this read does not trigger provider work.
-9. Verify the wallet balance/history through Sama's future APIs.
+9. Verify the wallet balance/history through `GET /api/v1/wallet/balance` and `GET /api/v1/wallet/movements`.
 
 ### Identical replay
 
