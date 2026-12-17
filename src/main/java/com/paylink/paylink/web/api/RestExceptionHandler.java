@@ -103,6 +103,18 @@ public class RestExceptionHandler {
                 request, null);
     }
 
+    @ExceptionHandler({org.springframework.web.HttpRequestMethodNotSupportedException.class,
+            org.springframework.web.HttpMediaTypeNotSupportedException.class,
+            org.springframework.web.HttpMediaTypeNotAcceptableException.class})
+    ResponseEntity<ApiProblem> protocolFailure(org.springframework.web.ErrorResponse failure,
+            HttpServletRequest request) {
+        var status = HttpStatus.valueOf(failure.getStatusCode().value());
+        var problem = response(status, status.getReasonPhrase(), "The request cannot be served.",
+                status.name(), request, null);
+        return ResponseEntity.status(status).headers(failure.getHeaders()).headers(problem.getHeaders())
+                .body(problem.getBody());
+    }
+
     @ExceptionHandler(Exception.class)
     ResponseEntity<ApiProblem> unexpected(Exception exception, HttpServletRequest request) {
         return internal(request);
