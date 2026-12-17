@@ -33,7 +33,37 @@ jobs:
         run: java -version
 
       - name: Build, Test with PostgreSQL, and Check Style
-        run: ./mvnw -B clean verify
+        shell: bash
+        run: |
+          attempt=1
+          max_attempts=3
+          log_file="$(mktemp)"
+          trap 'rm -f "$log_file"' EXIT
+
+          while true; do
+            set +e
+            if [ "$attempt" -eq 1 ]; then
+              ./mvnw -B clean verify
+            else
+              ./mvnw -U -B clean verify
+            fi 2>&1 | tee "$log_file"
+            status=${PIPESTATUS[0]}
+            set -e
+
+            if [ "$status" -eq 0 ]; then
+              exit 0
+            fi
+
+            if ! grep -Fq 'Non-resolvable parent POM' "$log_file" \
+                || ! grep -Fq 'spring-boot-starter-parent:pom:' "$log_file" \
+                || [ "$attempt" -ge "$max_attempts" ]; then
+              exit "$status"
+            fi
+
+            attempt=$((attempt + 1))
+            echo "Spring Boot parent POM resolution failed; retrying Maven verification ($attempt/$max_attempts) in 30 seconds."
+            sleep 30
+          done
 
       - name: Verify required test and coverage reports
         run: |
