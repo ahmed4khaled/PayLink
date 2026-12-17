@@ -1,5 +1,7 @@
 """PayLink-owned deterministic ElectroCo V1 HTTP mock; not an ElectroCo product API."""
 
+import hashlib
+import hmac
 import json
 import os
 import re
@@ -14,6 +16,8 @@ from urllib.parse import unquote, urlparse
 lock = threading.Lock()
 evidence_records = {}
 payments = {}
+v2_payments = {}
+v2_quotes = {}
 callback_receipts = {}
 TOKEN = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:-]*")
 
@@ -57,11 +61,15 @@ class Handler(BaseHTTPRequestHandler):
         except (BrokenPipeError, ConnectionResetError):
             pass
 
-    def read_json(self):
+    def read_body(self):
         length = int(self.headers.get("Content-Length", "0"))
         if length <= 0 or length > 16384:
             raise ValueError("invalid body size")
-        value = json.loads(self.rfile.read(length))
+        return self.rfile.read(length)
+
+    @staticmethod
+    def parse_json(raw):
+        value = json.loads(raw)
         if not isinstance(value, dict):
             raise ValueError("JSON object required")
         return value
@@ -72,6 +80,16 @@ class Handler(BaseHTTPRequestHandler):
             self.send_json(200, {"status": "UP"})
             return
         prefix = "/v1/payments/"
+        v2_prefix = "/v2/payments/"
+        if parsed.path.startswith(v2_prefix):
+            correlation = unquote(parsed.path[len(v2_prefix):])
+            with lock:
+                result = v2_payments.get(correlation)
+            if result is None:
+                self.send_json(404, {"reason": "status-not-found"})
+                return
+            self.send_json(200, result)
+            return
         if not parsed.path.startswith(prefix):
             self.send_json(404, {"reasonCode": "not-found"})
             return
@@ -85,18 +103,115 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         try:
-            request = self.read_json()
+            raw = self.read_body()
             scenario = self.headers.get("X-Mock-Scenario", "success")
-            if self.path == "/v1/inquiries":
-                self.inquiry(request, scenario)
-            elif self.path == "/v1/payments":
-                self.submit(request, scenario)
-            elif self.path == "/v1/callbacks/electroco":
-                self.callback(request)
+            if self.path in ("/v2/bills/inquiry", "/v2/payments"):
+                if not self.verify_v2_signature(raw):
+                    self.send_json(401, {"reason": "invalid-signature"})
+                    return
+                request = self.parse_json(raw)
+                if self.path == "/v2/bills/inquiry":
+                    self.v2_inquiry(request, scenario)
+                else:
+                    self.v2_submit(request, scenario)
+            elif self.path in ("/v1/inquiries", "/v1/payments", "/v1/callbacks/electroco"):
+                request = self.parse_json(raw)
+                if self.path == "/v1/inquiries":
+                    self.inquiry(request, scenario)
+                elif self.path == "/v1/payments":
+                    self.submit(request, scenario)
+                else:
+                    self.callback(request)
             else:
                 self.send_json(404, {"reasonCode": "not-found"})
         except (ValueError, KeyError, TypeError, json.JSONDecodeError):
             self.send_json(400, {"reasonCode": "invalid-request"})
+
+    def verify_v2_signature(self, raw):
+        secret = os.environ.get("ELECTROCO_V2_MOCK_SIGNING_SECRET", "")
+        supplied = self.headers.get("X-ElectroCo-Signature", "")
+        if not secret or len(supplied) != 64 or any(char not in "0123456789abcdef" for char in supplied):
+            return False
+        expected = hmac.new(secret.encode("utf-8"), raw, hashlib.sha256).hexdigest()
+        return hmac.compare_digest(expected, supplied)
+
+    def v2_inquiry(self, request, scenario):
+        service = request["serviceCode"]
+        subscriber = request["subscriberId"]
+        request_id = request["requestId"]
+        if not valid_token(service, 64) or not subscriber or not valid_token(request_id, 64):
+            self.send_json(400, {"reason": "invalid-request"})
+            return
+        if scenario == "unavailable":
+            self.send_json(503, {"reason": "provider-unavailable"})
+            return
+        if scenario not in ("success", "refused"):
+            self.send_json(400, {"reason": "unknown-scenario"})
+            return
+        result = "REFUSED" if scenario == "refused" else "QUOTED"
+        operation_data = {"serviceCode": service, "subscriberId": subscriber}
+        response = {"result": result, "reason": "subscriber-not-found" if result == "REFUSED" else "quoted"}
+        if result == "QUOTED":
+            response["amountPiasters"] = 10000
+            operation_data["amountPiasters"] = "10000"
+        response["evidence"] = self.v2_evidence("INQUIRY", request_id, result, operation_data)
+        if result == "QUOTED":
+            with lock:
+                v2_quotes[response["evidence"]["providerReference"]] = operation_data.copy()
+        self.send_json(200, response)
+
+    def v2_evidence(self, operation, correlation, result, operation_data):
+        return {
+            "providerReference": "v2-ev-" + uuid.uuid5(uuid.NAMESPACE_URL,
+                operation + ":" + correlation + ":" + json.dumps(operation_data, sort_keys=True)).hex,
+            "operation": operation,
+            "correlationId": correlation,
+            "result": result,
+            "operationData": operation_data,
+        }
+
+    def v2_submit(self, request, scenario):
+        correlation = request["correlationId"]
+        service = request["serviceCode"]
+        subscriber = request["subscriberId"]
+        piasters = request["amountPiasters"]
+        quote_reference = request["quoteReference"]
+        if (not valid_token(correlation, 64) or not valid_token(service, 64) or not subscriber
+                or not isinstance(piasters, int) or isinstance(piasters, bool) or piasters <= 0
+                or piasters > 9223372036854775807
+                or not valid_token(quote_reference, 128)):
+            self.send_json(400, {"reason": "invalid-request"})
+            return
+        operation_data = {"serviceCode": service, "subscriberId": subscriber,
+                          "amountPiasters": str(piasters), "quoteReference": quote_reference}
+        response_status = 200
+        with lock:
+            quote = v2_quotes.get(quote_reference)
+            if (quote is None or quote["serviceCode"] != service or quote["subscriberId"] != subscriber
+                    or quote.get("amountPiasters") != str(piasters)):
+                response_status = 400
+                response = {"reason": "quoted-evidence-mismatch"}
+            elif (existing := v2_payments.get(correlation)) is not None:
+                if existing["operationData"] != operation_data:
+                    response_status = 409
+                    response = {"reason": "correlation-reused"}
+                else:
+                    response = existing
+            else:
+                result = {"success": "CONFIRMED", "refused": "DEFINITIVELY_FAILED",
+                          "pending": "PENDING", "uncertain": "UNCERTAIN"}.get(scenario)
+                if result is None:
+                    response_status = 400
+                    response = {"reason": "unknown-scenario"}
+                else:
+                    response = {"correlationId": correlation, "result": result,
+                                "reason": result.lower().replace("_", "-"), "operationData": operation_data}
+                    if result in ("CONFIRMED", "DEFINITIVELY_FAILED"):
+                        response["evidence"] = self.v2_evidence("PAYMENT", correlation, result, operation_data)
+                    if result == "CONFIRMED":
+                        response["receiptId"] = "v2-receipt-" + uuid.uuid5(uuid.NAMESPACE_URL, correlation).hex
+                    v2_payments[correlation] = response
+        self.send_json(response_status, response)
 
     def inquiry(self, request, scenario):
         service = request["providerServiceCode"]

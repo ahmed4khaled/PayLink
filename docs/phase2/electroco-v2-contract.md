@@ -1,41 +1,99 @@
-# ElectroCo V2 contract comparison and implementation gate
+# ElectroCo V2 provisional PayLink mock contract
 
-**Status: BLOCKED pending an approved V2 signing and wire contract.** This document records repository evidence for PR5. It does not claim that V2 has been implemented or that these details describe ElectroCo's external API.
+**Status: USER-APPROVED PROVISIONAL MOCK/TEST PROTOCOL.** This is a PayLink-owned fixture authorized for mock and test use. It is not an approved ElectroCo external API specification, instructor approval, or team approval. Production activation remains disabled pending external contract and credential approval.
 
-## Source status
+## Decisions and source
 
-The repository's Phase 2 design documents assign the V2 change to the ElectroCo adapter and identify three differences: renamed fields, amounts represented in piasters, and signed requests. See `docs/design/architecture.md` (ElectroCo integration boundary), `docs/design/modules.md` (provider behavior), `docs/design/design-patterns.md` (Adapter Pattern), and `docs/design/traceability.md` (ElectroCo row). D37 accepts preserving V1 and confining V2 changes to the integration boundary. The currently available internal wire contract is `electroco-v1-contract.md`; it explicitly leaves V2 field names, piaster representation, and signing outside its scope.
+Repository design docs assign ElectroCo V2 renamed fields, piaster amounts, and signed requests to the ElectroCo adapter (`docs/design/architecture.md`, `modules.md`, `design-patterns.md`, and `traceability.md`). The official wire details were absent. The user explicitly approved this provisional protocol: REST/JSON, EGP integer piasters, 1 EGP = 100 piasters, HMAC-SHA256 over exact raw body bytes, lowercase hex, `X-ElectroCo-Signature`, environment-only secret, constant-time mock verification, and mock-profile-only V2 selection.
 
-No approved V2 endpoint paths, exact field names, integer conversion/rounding rules, canonical bytes, signature algorithm, key source/rotation, signed headers, or mock signature fixture were found in the available contract or decision register. The official provider wire specification is not established by the repository. Callback D33 is a separate proposal and must not be reused as an ElectroCo request-signing contract.
+The user approval does not establish provider, instructor, or team approval. It does not resolve callback security (D33/AQ-09), timestamp freshness, replay protection, key rotation, production credential management, or signing method/path authentication.
 
-## V1 versus V2 evidence
+## V1 to V2 mapping
 
-| Concern | ElectroCo V1 | ElectroCo V2 | Source / status |
-|---|---|---|---|
-| Transport | REST/JSON | REST/JSON implied by the provider integration requirement | `docs/requirements.md` §2.4; V2 endpoint/method details are unspecified |
-| Request/response names | Internal fields and paths are specified by `electroco-v1-contract.md` | Field names change; exact names and response schema absent | `docs/design/architecture.md`, `modules.md`, `design-patterns.md`; exact mapping blocked |
-| Amount representation | EGP `Money`, decimal string on V1 wire | Piasters | Design docs; exact integer scale/rounding and range validation absent |
-| Request authentication | V1 internal mock has no request signature | Requests are described as signed | Design docs; signature protocol and key handling absent, so implementation is blocked |
-| Provider-neutral API | `BillerAdapter` and its inquiry/payment/status records | Must remain the same | `docs/phase2/module-contracts.md`, D37 |
-| Correlation/status/evidence | V1 uses stable `ProviderCorrelation`, evidence mapping, and status query | No V2-specific mapping is documented | V1 contract; V2 wire fields and status evidence mapping absent |
-| Selection | V1 is a Spring component with `code() == "ElectroCo"` | Version selection mechanism not documented | Current implementation; no approved runtime version-switch policy found |
+| V1/provider-neutral field | V2 wire field | Rule |
+|---|---|---|
+| `providerServiceCode` | `serviceCode` | Exact token mapping |
+| `meterNumber` | `subscriberId` | Existing subscriber identity |
+| inquiry `traceId` | `requestId` | Stable inquiry correlation |
+| `correlation.value` | `correlationId` | Stable payment/status correlation |
+| `principal` (`Money`, EGP decimal) | `amountPiasters` (JSON integer) | Exact multiply by 100; reject fractional piaster and overflow |
+| `quotedEvidence.reference` | `quoteReference` | Binds submission to inquiry evidence |
+| V1 response `outcome` | V2 response `result` | Same provider-neutral outcome tokens |
+| V1 `reasonCode` | V2 `reason` | Token, no raw provider message |
+| V1 `receiptReference` | V2 `receiptId` | Optional customer-safe receipt on confirmed success |
+| evidence `reference` | `providerReference` | Stable provider evidence reference |
 
-## Safe implementation boundary
+## Endpoints and schemas
 
-Once the V2 wire/signing decision is approved, implement it as a separate adapter strategy selected through an explicit, validated configuration mechanism outside Payment. Preserve the `BillerAdapter` contract and `Money` precision; convert to integer piasters only at the wire boundary using the approved exact conversion rule. Map submit and status results back to the same correlation and provider-neutral outcomes. A transport or malformed-response failure must remain uncertain, and submission must not be retried automatically.
+All JSON bodies are UTF-8. The mock listens on the existing ElectroCo service/container and preserves V1 routes.
 
-Do not ship V2 against a production provider until its contract and credentials are approved. A test-only mock may implement an explicitly approved fixture, but a guessed or unsigned substitute would not satisfy the repository's signed-request design requirement. ElectroCo V1 remains the executable baseline and must continue to be selected without ambiguity.
+### Inquiry
 
-## Decision needed
+`POST /v2/bills/inquiry` requires a body signature. Request:
 
-- **Question:** What exact V2 request/response schema, endpoints, integer piaster conversion constraints, signing algorithm and canonicalization, signed headers, credential source, and deterministic test key/fixture should the adapter and mock use?
-- **Evidence:** V2 field changes, piasters, and signed requests are specified only at a high level in the design docs. The V1 contract explicitly excludes those details. D37 confines the change to ElectroCo integration; D33 concerns callback authentication and does not settle request signing.
-- **Options:** (1) obtain the provider's approved wire specification and test vector; or (2) approve a PayLink-owned, test-only mock protocol and deterministic signing fixture, with production use disabled until provider approval.
-- **Recommendation:** approve option 1 when the official specification is available; otherwise explicitly approve option 2 and identify it as provisional. Do not infer a cryptographic protocol from D33.
-- **Implications:** Without canonicalization and key-management decisions, signatures cannot be securely generated or validated. A guessed implementation risks interoperability and authentication failures.
-- **Owner / approval:** Basmala owns the provider adapter and mock; provider contract details require team approval and external-provider confirmation where applicable. The security and instructor decision authority should confirm the approved fixture and production boundary.
-- **Blocked:** V2 signed request/response adapter, V2 mock, version selection proof, and V2 integration tests. Independent V1 regression, callback receipt behavior, and other provider work can continue on their owning branches.
+```json
+{"serviceCode":"electricity","subscriberId":"0012345678","requestId":"trace-1"}
+```
 
-## Current baseline and security boundary
+Quoted response has integer `amountPiasters` and evidence whose `operationData` contains the same service/subscriber and decimal-string piasters:
 
-`ElectroCoV1Adapter` implements inquiry, submit, and status lookup using the provider-neutral `BillerAdapter`. It does not change Payment state. The V1 contract explicitly maps ambiguous submit failures to `UNCERTAIN` and does not retry. Callback receipt persistence is append-only deduplication, not cryptographic authentication; D33/AQ-09 remain unresolved. No callback receipt may be treated as authenticated Payment outcome evidence.
+```json
+{"result":"QUOTED","reason":"quoted","amountPiasters":10000,"evidence":{"providerReference":"v2-ev-…","operation":"INQUIRY","correlationId":"trace-1","result":"QUOTED","operationData":{"serviceCode":"electricity","subscriberId":"0012345678","amountPiasters":"10000"}}}
+```
+
+`REFUSED` carries no amount and has evidence for service/subscriber. `UNAVAILABLE` maps to provider-neutral `UNAVAILABLE` and needs no evidence. Unknown or malformed results are rejected as unavailable.
+
+### Payment
+
+`POST /v2/payments` requires a body signature. Request:
+
+```json
+{"correlationId":"payment-1","serviceCode":"electricity","subscriberId":"0012345678","amountPiasters":10000,"quoteReference":"v2-ev-…"}
+```
+
+Response fields are `correlationId`, `result`, `reason`, `operationData`, optional `evidence`, and optional confirmed-only `receiptId`. Results map to existing `CONFIRMED`, `DEFINITIVELY_FAILED`, `PENDING`, and `UNCERTAIN`. Definitive results require evidence. Reusing a correlation with different operation data returns HTTP 409; matching replay returns the recorded result. The mock validates the quote reference against its inquiry data.
+
+### Status
+
+`GET /v2/payments/{correlationId}` returns the stored payment response without resubmitting. Missing references return 404. The approved signature covers exact request body bytes; GET has no request body, so this fixture does not claim method/path authentication or replay protection.
+
+## Signing and money
+
+For body-bearing V2 requests, calculate `HMAC-SHA256(secret UTF-8 bytes, exact serialized request body bytes)`, encode lowercase hexadecimal, and send it as `X-ElectroCo-Signature`. The Java adapter serializes once and signs/transmits that same byte array. The mock rejects missing, malformed, wrong, or body-mismatched signatures using constant-time comparison. Secrets are read from `ELECTROCO_V2_MOCK_SIGNING_SECRET`; there is no default/fallback secret and the value must not be committed or logged.
+
+Money conversion uses exact `BigDecimal`: EGP × 100 must produce an integral value and fit a signed Java `long`. Reverse conversion accepts positive integer piasters. No floating-point arithmetic or rounding is used. Existing `BillerRequest` validation continues to govern payment principal.
+
+## Version selection, activation, and compatibility
+
+`ElectroCoAdapterSelection` contributes exactly one adapter with the existing catalog routing code `ElectroCo`. `ELECTROCO_VERSION` selects `v1` (default) or `v2`; unsupported values fail startup. V2 selection additionally requires the explicit Spring profile `electroco-mock` and a nonempty signing secret. V1 remains its existing adapter and wire behavior. Payment and Catalog contracts are unchanged.
+
+Compose keeps the existing `electroco-mock` service and V1 routes. V2 is opt-in by setting the version, mock profile, and a private environment secret. The example environment leaves the secret blank. This body-signing protocol is not production authentication; production V2 activation remains out of scope until the external contract is approved.
+
+## Callback, lifecycle, and integration boundaries
+
+Inbound callback receipt remains receipt-only. Receipt deduplication is not callback-origin authentication, and unverified callbacks cannot mutate Payment. No HMAC callback scheme or freshness window is inferred from request signing. Payment state transitions remain Payment-owned. Adapter HTTP is performed in adapter methods and does not add database transaction behavior. Provider status lookup only queries existing correlation.
+
+The available PR5 base has ElectroCo V1 and the provider-neutral callback receipt contracts. AquaCo/TopUpNet, full Payment outcome orchestration, and settlement/reconciliation implementation are separate dependency branches and must be tested on their integrated base before declaring complete cross-module behavior. E13 settlement finality, E14 file revision semantics, and D35 discovery/scope/authorization detail remain subject to their repository decisions and owner review.
+
+## Implementation files
+
+- `src/main/java/com/paylink/paylink/integration/electroco/ElectroCoV2Adapter.java`
+- `src/main/java/com/paylink/paylink/integration/electroco/ElectroCoV2Money.java`
+- `src/main/java/com/paylink/paylink/integration/electroco/ElectroCoRequestSigner.java`
+- `src/main/java/com/paylink/paylink/integration/electroco/ElectroCoAdapterSelection.java`
+- `mocks/electroco-v1/server.py` and `test_server.py`
+- `docker-compose.yml`, `.env.example`
+
+## Local verification evidence (18 December 2026)
+
+- `python -m unittest -v test_server.py` in `mocks/electroco-v1`: 10 passed, 0 failures/errors/skips, including V1 callback/quote/payment scenarios and V2 signature, amount, inquiry, payment, and status cases.
+- `mvnw.cmd -Dtest=ElectroCoV2AdapterTests,ElectroCoAdapterSelectionTests,ElectroCoV2MoneyTests,ElectroCoRequestSignerTests,ElectroCoV1AdapterTests test`: 17 passed, 0 failures/errors/skips.
+- Docker Compose built `paylink-electroco-v1-mock:local`; the isolated container returned `/health` = `UP`, then accepted a signed V2 inquiry and returned `QUOTED` with `10000` piasters. The temporary Compose project was stopped and removed.
+- `mvnw.cmd checkstyle:check`: 0 violations.
+- Full `mvnw.cmd verify` ran 342 unit tests (all passed) and 203 PostgreSQL/Testcontainers integration tests. Three assertions in the unrelated `AccountPersistenceAdapterIT` failed on this base; no integration test errored or skipped. The complete command therefore failed during Failsafe.
+- `mvnw.cmd -DskipITs verify` then passed packaging, all 342 unit tests, Checkstyle, and the configured JaCoCo gate. Domain line coverage in the report was 96.47% (546 covered / 20 missed). The prior integration-test failures remain reported separately and are not waived.
+- Hosted CI has not run for these changes.
+
+## Outstanding approval and limitations
+
+External ElectroCo endpoint/schema compatibility, production signing details and credential lifecycle are still unapproved. Body-only signing does not authenticate method, path, freshness, or replay. Callback authentication remains unresolved separately. V2 remains disabled unless the explicit mock profile and environment configuration are supplied. Cross-language tests use deterministic test-only secret material and do not establish production security.

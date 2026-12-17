@@ -21,14 +21,12 @@ import com.paylink.paylink.integration.api.BillerAdapter.ProviderEvidence;
 import com.paylink.paylink.integration.api.BillerAdapter.ResultKind;
 import com.paylink.paylink.shared.Money;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.stereotype.Component;
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.node.ObjectNode;
 
 /** ElectroCo V1 REST/JSON adapter. It returns provider observations and never changes payment state. */
-@Component
 public final class ElectroCoV1Adapter implements BillerAdapter {
     private static final Currency EGP = Currency.getInstance("EGP");
     private final URI baseUri;
