@@ -113,6 +113,13 @@ class ElectroCoV1AdapterTests {
     }
 
     @Test
+    void pendingWithoutProofIsOnlyValidAsAnInconclusiveStatus() {
+        responseBody.set(paymentResponse("PENDING", CORRELATION.value(), false));
+        assertEquals(ResultKind.UNCERTAIN, adapter.submit(paymentRequest()).kind());
+        assertEquals(ResultKind.PENDING, adapter.inquireStatus(CORRELATION).kind());
+    }
+
+    @Test
     void statusInquiryUsesTheExistingCorrelationAndMapsPending() {
         responseBody.set(paymentResponse("PENDING", CORRELATION.value(), true));
 
@@ -334,7 +341,8 @@ class ElectroCoV1AdapterTests {
 
     private static String paymentResponse(String outcome, String correlation, boolean matchingEvidence) {
         var evidenceCorrelation = matchingEvidence ? correlation : "other-payment";
-        var hasEvidence = "CONFIRMED".equals(outcome) || "DEFINITIVELY_FAILED".equals(outcome);
+        var hasEvidence = "CONFIRMED".equals(outcome) || "DEFINITIVELY_FAILED".equals(outcome)
+                || ("PENDING".equals(outcome) && matchingEvidence);
         var evidenceJson = hasEvidence ? "\"evidence\":{\"reference\":\"ev-payment-1\","
                 + "\"operation\":\"PAYMENT\",\"correlation\":\"" + evidenceCorrelation + "\","
                 + "\"result\":\"" + outcome + "\",\"operationData\":" + paymentData() + "}," : "";

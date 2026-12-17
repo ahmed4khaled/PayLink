@@ -10,6 +10,10 @@ import com.paylink.paylink.shared.ContractValues;
 
 /** Provider-neutral callback evidence boundary; it never applies a Payment state transition. */
 public interface BillerCallbackPort {
+    /**
+     * Records structurally valid evidence only. Authentication is an ingress responsibility.
+     * Joins an existing transaction. A duplicate receipt does not prove financial processing.
+     */
     CallbackDisposition record(CallbackPayload payload);
 
     enum CallbackKind { CONFIRMED, DEFINITIVELY_FAILED, PENDING, UNCERTAIN }

@@ -183,8 +183,10 @@ public final class ElectroCoV1Adapter implements BillerAdapter {
         if (!correlation.equals(request.correlation())) {
             return uncertain(request.correlation(), "correlation-mismatch");
         }
-        return mapBillerResult(body, correlation, request.providerServiceCode(), meter,
+        var result = mapBillerResult(body, correlation, request.providerServiceCode(), meter,
                 request.principal().amount().toPlainString(), request.quotedEvidence().reference());
+        return result.kind() == ResultKind.PENDING && result.evidence().isEmpty()
+                ? uncertain(correlation, "invalid-provider-evidence") : result;
     }
 
     private BillerResult mapStatus(JsonNode body, ProviderCorrelation correlation) {
