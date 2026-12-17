@@ -150,3 +150,9 @@ The pending rows in `instructor-clarifications.md` remain open as grading questi
 ## Corrections carried forward
 
 Phase 1 PDFs, diagrams and the Phase 1 requirements pack remain historical for Fraud policy. The Phase 2 documents distinguish designed authentication from executable code, record qualifying attempts before later limit or financial rejection, replace wallet-only postings with counterparty accounts, separate mandatory delivery from retry policy, preserve Unknown holds and optional refund deferral, and record JPA, module ownership and migration coordination. The official Student Brief PDF remains outside the worktree. The Phase 2 matrix supersedes older traceability statements for Phase 2 only.
+
+## Card funding implementation decisions — Finalization PR 2 (2026-12-17)
+
+The implementation applies the already accepted D20/E08 technical behavior: deterministic combined charge operation, stable merchant reference, status query, and confirmed-only credit. It uses the existing Customer-only confirmed-card Wallet contract. It accepts only synthetic `test_` references in the mock flow and introduces no instructor-unapproved top-up limits. A 404 status lookup permits replay of the identical request under the same key because the mock atomically guarantees idempotency; known Unknown results are queried and never resubmitted. Provider I/O runs outside Wallet transactions. Durable top-up intent and provider reference are stored using V14, allocated after PR #43's V12/V13.
+
+These choices document implementation mechanics and do not change the pending AQ-03 clarification. Instructor confirmation is still needed for graded top-up eligibility and any business limits.

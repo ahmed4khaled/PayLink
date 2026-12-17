@@ -45,7 +45,7 @@ Primary source: the user-provided `PayLink Year Work Project - Student Brief.pdf
 | FR-1 | Register customer at Basic verification. | `class-diagram.puml`, `use-case.puml` | Partial: registration fields remain AQ-01. |
 | FR-2 | Upgrade customer to Verified and raise limits. | `class-diagram.puml`, `use-case.puml`, `payment-state.puml` | Partial: approval actor/workflow remains AQ-02. |
 | FR-3 | View available/held balance and transaction history. | `class-diagram.puml`, `database-erd.puml`, `use-case.puml` | Full; balances derive from ledger. |
-| FR-4 | Top up using simulated card or agent cash. | `class-diagram.puml`, `database-erd.puml`, `use-case.puml` | Partial: simulated-card limits/failure rules remain AQ-03. |
+| FR-4 | Top up using simulated card or agent cash. | `class-diagram.puml`, `database-erd.puml`, `use-case.puml`, `../phase2/card-provider-contract.md` | Partial: deterministic mock, adapter, durable idempotency/recovery, confirmed-only Wallet credit, and cash transfer are implemented. Public API evidence belongs to PR 3; limits and graded eligibility remain pending AQ-03. |
 | FR-5 | Every balance change has a ledger entry; balances computed from ledger. | `class-diagram.puml`, `database-erd.puml`, `architecture.md` | Full. |
 | FR-6 | Admin adds, edits and disables billers/services. | `modules.md`, `class-diagram.puml`, `use-case.puml` | Full. |
 | FR-7 | Customer sees billers and required inputs. | `class-diagram.puml`, `database-erd.puml`, `use-case.puml` | Full; examples include meter number and phone number. |
@@ -124,7 +124,7 @@ Other Section 4 Phase 1 items: `docs/prompt-log.md`, `docs/requirements.md`, and
 |---|---|---|
 | AQ-01 registration fields | Not specified. | Open; no fields invented. |
 | AQ-02 verification approval | Upgrade required; actor/evidence not specified. | Sama's 17 December proposal is an audited Admin BASIC-to-VERIFIED transition with evidence reference, timestamp and persisted Admin identity. The service/history migration exist but the service is disabled by default. Instructor confirmation of the approval/evidence workflow remains pending. |
-| AQ-03 simulated-card rules | Simulated card top-up required; limits/failure rules not specified. | Open. |
+| AQ-03 simulated-card rules | Simulated card top-up required; limits/failure rules not specified. | D20/E08 mechanics implemented: deterministic charge, decline/timeout/unknown, same-reference lookup, and confirmed-only credit. Limits/provider business details and instructor clarification remain pending. |
 | AQ-04 agent authentication | Internal PayLink authentication is approved. Agent provisioning and credential lifecycle details remain open. | D14 selects normalized phone as the login key; D16 implements internal database-backed bearer sessions. E02 adds a demo-only Admin/Support provisioner behind an external flag and supplied credentials. E05 reset and instructor confirmation of graded scope remain open. |
 | AQ-05 inquiry failure/timeout | Bill inquiry required; failure/timeout behavior not specified. | Open. |
 | AQ-06 bill amount changes after inquiry | Not specified. | Open. |

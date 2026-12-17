@@ -112,6 +112,7 @@ jobs:
       COMPOSE_PROJECT_NAME: paylink-ci-docker-smoke-${{ github.run_id }}-${{ github.run_attempt }}
       PAYLINK_API_IMAGE: paylink-api:ci-${{ github.run_id }}-${{ github.run_attempt }}
       ELECTROCO_MOCK_IMAGE: paylink-electroco-v1-mock:ci-${{ github.run_id }}-${{ github.run_attempt }}
+      CARD_PROVIDER_MOCK_IMAGE: paylink-card-provider-mock:ci-${{ github.run_id }}-${{ github.run_attempt }}
       POSTGRES_DB: paylink_ci
       POSTGRES_USER: paylink_ci
       POSTGRES_PASSWORD: paylink-ci-test-only
@@ -138,6 +139,9 @@ jobs:
       - name: Build implemented ElectroCo V1 mock image
         run: docker build --pull --tag "$ELECTROCO_MOCK_IMAGE" --file mocks/electroco-v1/Dockerfile mocks/electroco-v1
 
+      - name: Build deterministic card provider mock image
+        run: docker build --pull --tag "$CARD_PROVIDER_MOCK_IMAGE" --file mocks/card-provider/Dockerfile mocks/card-provider
+
       - name: Verify Java runtime version
         run: |
           docker run --rm --entrypoint java "$PAYLINK_API_IMAGE" -version 2>&1 | tee runtime-java-version.txt
@@ -146,7 +150,7 @@ jobs:
       - name: Validate effective Compose configuration
         run: docker compose -p "$COMPOSE_PROJECT_NAME" config --quiet
 
-      - name: Start PostgreSQL, application, and provider mock
+      - name: Start PostgreSQL, application, and provider mocks
         run: docker compose -p "$COMPOSE_PROJECT_NAME" up --detach --no-build --wait --wait-timeout 180
 
       - name: Verify every packaged Flyway migration is applied
@@ -157,7 +161,7 @@ jobs:
       - name: Run bounded runtime smoke assertions
         run: |
           python3 scripts/ci/test_docker_smoke.py
-          python3 scripts/ci/docker_smoke.py --api-base-url http://127.0.0.1:8080 --provider-base-url http://127.0.0.1:8081 --timeout 60 --request-timeout 5
+          python3 scripts/ci/docker_smoke.py --api-base-url http://127.0.0.1:8080 --provider-base-url http://127.0.0.1:8081 --card-provider-base-url http://127.0.0.1:8082 --timeout 60 --request-timeout 5
 
       - name: Collect Compose diagnostics on failure
         if: failure()

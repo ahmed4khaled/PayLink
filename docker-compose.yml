@@ -32,12 +32,17 @@ services:
       ELECTROCO_V1_BASE_URL: http://electroco-mock:8081
       ELECTROCO_V1_PAYMENT_TIMEOUT: ${ELECTROCO_V1_PAYMENT_TIMEOUT:-PT10S}
       ELECTROCO_V1_INQUIRY_TIMEOUT: ${ELECTROCO_V1_INQUIRY_TIMEOUT:-PT5S}
+      CARD_PROVIDER_BASE_URL: ${CARD_PROVIDER_BASE_URL:-http://card-provider-mock:8082}
+      CARD_PROVIDER_CONNECT_TIMEOUT: ${CARD_PROVIDER_CONNECT_TIMEOUT:-PT2S}
+      CARD_PROVIDER_RESPONSE_TIMEOUT: ${CARD_PROVIDER_RESPONSE_TIMEOUT:-PT4S}
       MANAGEMENT_ENDPOINT_HEALTH_SHOW_DETAILS: ${MANAGEMENT_ENDPOINT_HEALTH_SHOW_DETAILS:-never}
       MANAGEMENT_ENDPOINT_HEALTH_SHOW_COMPONENTS: ${MANAGEMENT_ENDPOINT_HEALTH_SHOW_COMPONENTS:-never}
     depends_on:
       db:
         condition: service_healthy
       electroco-mock:
+        condition: service_healthy
+      card-provider-mock:
         condition: service_healthy
     healthcheck:
       test: ["CMD-SHELL", "curl -fsS http://localhost:8080/actuator/health || exit 1"]
@@ -56,6 +61,22 @@ services:
       - "${ELECTROCO_MOCK_PORT:-8081}:8081"
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8081/health')"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  card-provider-mock:
+    build:
+      context: ./mocks/card-provider
+      dockerfile: Dockerfile
+    image: ${CARD_PROVIDER_MOCK_IMAGE:-paylink-card-provider-mock:local}
+    restart: unless-stopped
+    ports:
+      - "${CARD_PROVIDER_MOCK_PORT:-8082}:8082"
+    environment:
+      CARD_MOCK_SCENARIO: ${CARD_MOCK_SCENARIO:-success}
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8082/health')"]
       interval: 5s
       timeout: 3s
       retries: 10

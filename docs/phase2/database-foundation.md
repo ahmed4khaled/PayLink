@@ -106,8 +106,16 @@ The six-file AH-003D allocation replaces the older nine-file proposal. Payment r
 | `V4__catalog_and_pricing.sql` | Basmala | Billers, services, input fields, fee rules, tiers and promotions. |
 | `V5__payment_admission_and_fraud.sql` | Ahmed | Quotes, payments, history, inquiries and attempts. References V1, V2 and V4. |
 | `V6__payment_financial_constraints.sql` | Sama and Ahmed | Payment-linked movement constraints and commission awards. References V2 and V5. |
+| `V7__account_block_management.sql` | Sama | Account block lifecycle and audit links. |
+| `V8__wallet_posting_metadata.sql` | Sama | Immutable hold material and shared Wallet posting metadata. |
+| `V9__card_clearing_account.sql` | Sama | Seed the `CARD_CLEARING` counterparty used by confirmed card funding. |
+| `V10__authentication_session_idle_timeout.sql` | Sama | Persisted authentication session idle timeout. |
+| `V11__notifications_module.sql` | Ahmed | Durable notification delivery and attempt history. |
+| `V12__account_verification_evidence.sql` | Sama · active PR #43 | Verification evidence and status history. This branch does not contain or alter the migration. |
+| `V13__authentication_failed_login_lockout.sql` | Sama · active PR #43 | Persisted failed-login lockout state. This branch does not contain or alter the migration. |
+| `V14__card_funding_recovery.sql` | Sama | Per-wallet card idempotency key, synthetic-reference fingerprint, and provider transaction reference with uniqueness and immutable-material guard. Allocated after active PR #43 V12/V13; merge this migration after #43. Does not alter previously applied migrations. |
 
-Later migrations may include production pricing seed data after owner sign-off, runtime roles, payment persistence adjustments and any fingerprint backfill, limits configuration, callback receipts, notifications, outbox, and settlement/reconciliation. Allocate those incrementally on the merged baseline.
+Later migrations may include production pricing seed data after owner sign-off, runtime roles, payment persistence adjustments and any fingerprint backfill, limits configuration, callback receipts, outbox, and settlement/reconciliation. Allocate those incrementally on the merged baseline.
 
 ### Local verification and owner review
 
