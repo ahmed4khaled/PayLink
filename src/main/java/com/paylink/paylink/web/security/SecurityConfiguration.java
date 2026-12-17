@@ -70,7 +70,8 @@ public class SecurityConfiguration {
                         .requestMatchers(HttpMethod.GET, "/api/v1/payments/*", "/api/v1/catalog/**")
                             .hasAnyRole("CUSTOMER", "AGENT")
                         .requestMatchers(HttpMethod.POST, "/api/v1/callbacks/topupnet")
-                            .access((auth, context) -> new org.springframework.security.authorization.AuthorizationDecision(mocks))
+                            .access((auth, context) ->
+                                    new org.springframework.security.authorization.AuthorizationDecision(mocks))
                         .requestMatchers(HttpMethod.POST, "/api/v1/wallet/card-top-ups").hasRole("CUSTOMER")
                         .requestMatchers(HttpMethod.POST, "/api/v1/admin/billers", "/api/v1/admin/billers/*",
                                 "/api/v1/admin/billers/*/promotions", "/api/v1/admin/billers/*/promotions/*",
@@ -78,6 +79,8 @@ public class SecurityConfiguration {
                                 "/api/v1/admin/services/*", "/api/v1/admin/services/*/activation",
                                 "/api/v1/admin/services/*/fee-rules", "/api/v1/admin/accounts/*/verification")
                             .hasRole("ADMIN")
+                        .requestMatchers(HttpMethod.GET, "/api/v1/support/payments/*/history",
+                                "/api/v1/support/reconciliation/*/differences").hasRole("SUPPORT")
                         .anyRequest().denyAll());
         http.addFilterBefore(
                 correlationFilter,

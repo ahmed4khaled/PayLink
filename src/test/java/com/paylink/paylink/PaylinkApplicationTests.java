@@ -53,8 +53,11 @@ class PaylinkApplicationTests {
 	void proposedMockProvidersAreAbsentByDefault() throws Exception {
 		Assertions.assertEquals(List.of("ElectroCo"), applicationContext.getBeansOfType(BillerAdapter.class)
 				.values().stream().map(BillerAdapter::code).toList());
+		Assertions.assertFalse(applicationContext.containsBean("topUpNetCallbackController"));
+		Assertions.assertTrue(applicationContext.getBeansOfType(
+				com.paylink.paylink.integration.api.AuthenticatedCallbackPort.class).isEmpty());
 		mvc.perform(post("/api/v1/callbacks/topupnet").contentType("application/json").content("{}"))
-				.andExpect(status().isNotFound());
+				.andExpect(status().isUnauthorized());
 	}
 
 	@Test
@@ -74,15 +77,18 @@ class PaylinkApplicationTests {
 	void servesOpenApiAndSwaggerUi() throws Exception {
 		mvc.perform(get("/v3/api-docs"))
 				.andExpect(status().isOk())
-				.andExpect(jsonPath("$.openapi").isString());
+				.andExpect(jsonPath("$.openapi").isString())
+				.andExpect(jsonPath("$.paths['/api/v1/payments'].post.security[0].bearerAuth").isArray())
+				.andExpect(jsonPath("$.paths['/api/v1/support/payments/{reference}/history']").exists())
+				.andExpect(jsonPath("$.paths['/api/v1/callbacks/topupnet']").doesNotExist());
 		mvc.perform(get("/swagger-ui/index.html"))
 				.andExpect(status().isOk());
 	}
 
 	@Test
-	void doesNotPublishCatalogRoutesWithoutTheOfficialAuthenticatedHttpBoundary() throws Exception {
+	void catalogDiscoveryRequiresTrustedBearerSession() throws Exception {
 		mvc.perform(get("/api/v1/catalog/billers"))
-				.andExpect(status().isNotFound());
+				.andExpect(status().isUnauthorized());
 	}
 
 }

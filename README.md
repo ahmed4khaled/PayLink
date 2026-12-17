@@ -107,3 +107,17 @@ feature branch with an open PR executes the workflow twice for a commit. `Docker
 ## Team
 
 Developed collaboratively as part of the PayLink year-work project.
+
+## Combined payment demo
+
+Generate local secrets and choose unused loopback ports for a disposable stack.
+Set POSTGRES_DB, POSTGRES_USER, POSTGRES_PASSWORD and TOPUPNET_MOCK_CALLBACK_SECRET.
+Set TOPUPNET_CALLBACK_DELAY_SECONDS=0 for the automated smoke. Build with
+`./mvnw clean verify`, then use
+`docker compose -f docker-compose.yml -f docker-compose.mocks.yml up --build --wait`.
+Set COMPOSE_FILE to these two files (semicolon on Windows, colon on Linux)
+and keep the project name and database environment consistent when running
+`python scripts/ci/unified_payment_smoke.py`. The script creates test customers,
+Catalog fixtures and ledger movements. Use only an isolated demo database.
+The [Postman collection](postman/README.md) and [API contract](docs/api/README.md)
+cover the interactive demo.

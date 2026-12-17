@@ -3,20 +3,9 @@ jsonSchemaDialect: https://json-schema.org/draft/2020-12/schema
 info:
   title: PayLink API
   version: 0.2.0
-  summary: Partial authentication, accounts, wallet, and planned payment contracts
-  description: |
-    Authentication, Accounts, Wallet balance/history, D47 Agent cash transfer, and
-    first-payment API contracts. Sama-owned paths documented as implemented are backed
-    by the security and REST adapter layer on the current security-rest-apis branch.
-
-    Payment operations remain planned and are not exposed by this implementation.
-    Card funding and Admin verification depend on open PRs #46 and #43 respectively;
-    those operations are intentionally absent until their application contracts merge.
-    Responses avoid persistence entities, wallet IDs, credential hashes, token digests,
-    and provider payloads.
-
-    See the API README and the Phase 2 security REST implementation note for status.
-  x-implementation-status: partial
+  summary: PayLink payment, wallet, catalog and operations API
+  description: Academic integration with authenticated sessions, exact EGP amounts and mock-only callbacks.
+  x-implementation-status: integrated
 servers:
   - url: http://localhost:8080
     description: Local development server
@@ -30,14 +19,14 @@ tags:
   - name: Agent Wallet
     description: D47 Agent-funded cash transfer to a Customer
   - name: Payments
-    description: Planned bill inquiry, payment execution, and owned payment retrieval
+    description: Bill inquiry, payment execution, and owned payment retrieval
 paths:
   /api/v1/payments/inquiries:
     post:
       tags: [Payments]
       operationId: inquireBill
       summary: Create an immutable payment quote from one bill inquiry
-      x-implementation-status: planned
+      x-implementation-status: implemented
       description: |
         Permitted roles are CUSTOMER and AGENT.
 
@@ -132,11 +121,10 @@ paths:
       tags: [Payments]
       operationId: executePayment
       summary: Execute or replay a payment for an accepted quote
-      x-implementation-status: planned
+      x-implementation-status: implemented
       description: |
         Permitted roles are CUSTOMER and AGENT; each payer spends only from that
-        authenticated payer's personal wallet. The current prototype admits CUSTOMER
-        only and must be aligned with approved D19 before controller implementation.
+        authenticated payer's personal wallet.
 
         Resolves the payer from the authenticated session and the wallet, amounts,
         quote evidence, payment state, provider correlation, and commission from
@@ -156,15 +144,10 @@ paths:
         or insufficient-funds rules persist as REJECTED with the required history, audit,
         attempt, and applicable block effects. Pre-admission problems have no PaymentView.
 
-        Provider pending or uncertain outcomes map to UNKNOWN; they are not definitive
-        failures and do not authorize release of held funds. A persisted uncertain
-        payment returns its PaymentView with UNKNOWN under 201 or 200.
-
-        PaymentUseCases.pay currently returns PaymentView without an admission
-        disposition. AH-008 and later orchestration must return a reliable new-versus-
-        replay disposition before a controller can select 201 versus 200. A controller
-        must not infer it from state, timestamps, or an existence check. A 201 response
-        is legal only after a new logical payment has actually been persisted.
+        A validated asynchronous acceptance returns SENT_TO_BILLER. Ambiguous submission
+        returns UNKNOWN. The hold remains in place until authoritative evidence arrives.
+        A pending status preserves the current state. Payment supplies an explicit
+        created or replayed disposition for the 201 and 200 responses.
       x-permitted-roles: [CUSTOMER, AGENT]
       security:
         - bearerAuth: []
@@ -386,7 +369,7 @@ paths:
       tags: [Payments]
       operationId: getPayment
       summary: Retrieve the current persisted payment state
-      x-implementation-status: planned
+      x-implementation-status: implemented
       description: |
         Permitted roles are CUSTOMER and AGENT. The resource is returned only when it
         belongs to the authenticated payer.
@@ -966,8 +949,728 @@ paths:
         '500':
           $ref: '#/components/responses/InternalError'
 
+  /api/v1/catalog/billers:
+    get:
+      operationId: discoverBillers
+      summary: Discover billers
+      security:
+        - bearerAuth: []
+      x-permitted-roles:
+        - CUSTOMER
+        - AGENT
+      x-implementation-status: implemented
+      parameters: []
+      responses:
+        '200':
+          description: Successful operation
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/CatalogBiller'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /api/v1/catalog/billers/{billerId}/services:
+    get:
+      operationId: discoverServices
+      summary: Discover services
+      security:
+        - bearerAuth: []
+      x-permitted-roles:
+        - CUSTOMER
+        - AGENT
+      x-implementation-status: implemented
+      parameters:
+        - name: billerId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Successful operation
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  properties:
+                    serviceId:
+                      type: string
+                      format: uuid
+                    billerId:
+                      type: string
+                      format: uuid
+                    displayName:
+                      type: string
+                  required:
+                    - serviceId
+                    - billerId
+                    - displayName
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /api/v1/catalog/services/{serviceId}:
+    get:
+      operationId: discoverService
+      summary: Discover service
+      security:
+        - bearerAuth: []
+      x-permitted-roles:
+        - CUSTOMER
+        - AGENT
+      x-implementation-status: implemented
+      parameters:
+        - name: serviceId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Successful operation
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ServiceDetails'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /api/v1/admin/billers:
+    post:
+      operationId: createBiller
+      summary: Create biller
+      security:
+        - bearerAuth: []
+      x-permitted-roles:
+        - ADMIN
+      x-implementation-status: implemented
+      parameters: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BillerChange'
+      responses:
+        '200':
+          description: Successful operation
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CatalogBiller'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: Operation conflict
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /api/v1/admin/billers/{id}:
+    post:
+      operationId: updateBiller
+      summary: Update biller
+      security:
+        - bearerAuth: []
+      x-permitted-roles:
+        - ADMIN
+      x-implementation-status: implemented
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BillerChange'
+      responses:
+        '200':
+          description: Successful operation
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CatalogBiller'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: Operation conflict
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /api/v1/admin/billers/{id}/activation:
+    post:
+      operationId: activateBiller
+      summary: Activate biller
+      security:
+        - bearerAuth: []
+      x-permitted-roles:
+        - ADMIN
+      x-implementation-status: implemented
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Activation'
+      responses:
+        '200':
+          description: Successful operation
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CatalogBiller'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: Operation conflict
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /api/v1/admin/services:
+    post:
+      operationId: createService
+      summary: Create service
+      security:
+        - bearerAuth: []
+      x-permitted-roles:
+        - ADMIN
+      x-implementation-status: implemented
+      parameters: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ServiceChange'
+      responses:
+        '200':
+          description: Successful operation
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ServiceDetails'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: Operation conflict
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /api/v1/admin/services/{id}:
+    post:
+      operationId: updateService
+      summary: Update service
+      security:
+        - bearerAuth: []
+      x-permitted-roles:
+        - ADMIN
+      x-implementation-status: implemented
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ServiceChange'
+      responses:
+        '200':
+          description: Successful operation
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ServiceDetails'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: Operation conflict
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /api/v1/admin/services/{id}/activation:
+    post:
+      operationId: activateService
+      summary: Activate service
+      security:
+        - bearerAuth: []
+      x-permitted-roles:
+        - ADMIN
+      x-implementation-status: implemented
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Activation'
+      responses:
+        '200':
+          description: Successful operation
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ServiceDetails'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: Operation conflict
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /api/v1/admin/services/{id}/fee-rules:
+    post:
+      operationId: configureFee
+      summary: Configure fee
+      security:
+        - bearerAuth: []
+      x-permitted-roles:
+        - ADMIN
+      x-implementation-status: implemented
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/FeeRuleChange'
+      responses:
+        '200':
+          description: Successful operation
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FeeRuleResult'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: Operation conflict
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /api/v1/admin/billers/{id}/promotions:
+    post:
+      operationId: createPromotion
+      summary: Create promotion
+      security:
+        - bearerAuth: []
+      x-permitted-roles:
+        - ADMIN
+      x-implementation-status: implemented
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PromotionChange'
+      responses:
+        '200':
+          description: Successful operation
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PromotionResult'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: Operation conflict
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /api/v1/admin/billers/{id}/promotions/{promotionId}:
+    post:
+      operationId: editPromotion
+      summary: Edit promotion
+      security:
+        - bearerAuth: []
+      x-permitted-roles:
+        - ADMIN
+      x-implementation-status: implemented
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: promotionId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PromotionChange'
+      responses:
+        '200':
+          description: Successful operation
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PromotionResult'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: Operation conflict
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /api/v1/admin/accounts/{id}/verification:
+    post:
+      operationId: verifyAccount
+      summary: Verify account
+      security:
+        - bearerAuth: []
+      x-permitted-roles:
+        - ADMIN
+      x-implementation-status: implemented
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/VerificationEvidence'
+      responses:
+        '200':
+          description: Successful operation
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VerificationResult'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: Operation conflict
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /api/v1/wallet/card-top-ups:
+    post:
+      operationId: fundByCard
+      summary: Fund by card
+      security:
+        - bearerAuth: []
+      x-permitted-roles:
+        - CUSTOMER
+      x-implementation-status: implemented
+      parameters: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CardRequest'
+      responses:
+        '200':
+          description: Successful operation
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CardResult'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: Operation conflict
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /api/v1/support/payments/{reference}/history:
+    get:
+      operationId: readPaymentHistory
+      summary: Read payment history
+      security:
+        - bearerAuth: []
+      x-permitted-roles:
+        - SUPPORT
+      x-implementation-status: implemented
+      parameters:
+        - name: reference
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Successful operation
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/HistoryTransition'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /api/v1/support/reconciliation/{runId}/differences:
+    get:
+      operationId: readDifferences
+      summary: Read differences
+      security:
+        - bearerAuth: []
+      x-permitted-roles:
+        - SUPPORT
+      x-implementation-status: implemented
+      parameters:
+        - name: runId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Successful operation
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Difference'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /api/v1/callbacks/topupnet:
+    post:
+      operationId: receiveMobileCallback
+      summary: Receive mobile callback
+      security:
+        - mockSignature: []
+      x-permitted-roles:
+        - MOCK_PROVIDER
+      x-implementation-status: implemented
+      parameters:
+        - in: header
+          required: true
+          name: X-PayLink-Mock-Timestamp
+          schema:
+            type: string
+        - in: header
+          required: true
+          name: X-PayLink-Mock-Delivery-Id
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Callback'
+      responses:
+        '200':
+          description: Accepted or duplicate
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CallbackReply'
+        '400':
+          description: Invalid callback
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CallbackReply'
+        '401':
+          description: Unauthenticated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CallbackReply'
+        '409':
+          description: Conflicting evidence
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CallbackReply'
+      description: >-
+        Available in provider-mocks only. See docs/phase2/provider-mocks.md for canonical HMAC framing,
+        freshness and rotation.
 components:
   securitySchemes:
+    mockSignature: {type: apiKey, in: header, name: X-PayLink-Mock-Signature}
     bearerAuth:
       type: http
       scheme: bearer
@@ -1121,6 +1824,302 @@ components:
             correlationId: 33333333-3333-4333-8333-333333333333
 
   schemas:
+    CatalogBiller:
+      type: object
+      properties:
+        billerId:
+          type: string
+          format: uuid
+        code:
+          type: string
+        displayName:
+          type: string
+      required:
+        - billerId
+        - code
+        - displayName
+    BillerChange:
+      type: object
+      properties:
+        code:
+          type: string
+        displayName:
+          type: string
+      required:
+        - code
+        - displayName
+    ServiceChange:
+      type: object
+      properties:
+        billerId:
+          type: string
+          format: uuid
+        providerServiceCode:
+          type: string
+        displayName:
+          type: string
+        subscriberFields:
+          type: array
+          items:
+            type: object
+            properties:
+              name:
+                type: string
+              required:
+                type: boolean
+              maxLength:
+                type: integer
+            required:
+              - name
+              - required
+              - maxLength
+        minimumAmount:
+          type: number
+        maximumAmount:
+          type: number
+      required:
+        - billerId
+        - providerServiceCode
+        - displayName
+        - subscriberFields
+    ServiceDetails:
+      type: object
+      properties:
+        serviceId:
+          type: string
+          format: uuid
+        billerId:
+          type: string
+          format: uuid
+        billerCode:
+          type: string
+        billerName:
+          type: string
+        displayName:
+          type: string
+        subscriberFields:
+          type: array
+          items:
+            type: object
+            properties:
+              name:
+                type: string
+              required:
+                type: boolean
+              maxLength:
+                type: integer
+            required:
+              - name
+              - required
+              - maxLength
+        minimumAmount:
+          type:
+            - string
+            - number
+            - 'null'
+        maximumAmount:
+          type:
+            - string
+            - number
+            - 'null'
+      required:
+        - serviceId
+        - billerId
+        - billerCode
+        - billerName
+        - displayName
+        - subscriberFields
+    Activation:
+      type: object
+      properties:
+        active:
+          type: boolean
+      required:
+        - active
+    FeeRuleChange:
+      type: object
+      properties:
+        kind:
+          type: string
+          enum:
+            - FIXED
+            - PERCENTAGE
+            - TIERED
+        tiers:
+          type: array
+          items:
+            type: object
+            properties:
+              fee:
+                type: number
+              upperBound:
+                type: number
+            required:
+              - fee
+        fixedFee:
+          type: number
+        percentageRate:
+          type: number
+        minimumFee:
+          type: number
+        expectedActiveRuleId:
+          type: string
+          format: uuid
+      required:
+        - kind
+        - tiers
+    FeeRuleResult:
+      type: object
+      properties:
+        ruleId:
+          type: string
+          format: uuid
+        serviceId:
+          type: string
+          format: uuid
+        kind:
+          type: string
+      required:
+        - ruleId
+        - serviceId
+        - kind
+    PromotionChange:
+      type: object
+      properties:
+        startsOn:
+          type: string
+          format: date
+        endsOn:
+          type: string
+          format: date
+        active:
+          type: boolean
+      required:
+        - startsOn
+        - endsOn
+        - active
+    PromotionResult:
+      type: object
+      properties:
+        promotionId:
+          type: string
+          format: uuid
+      required:
+        - promotionId
+    CardRequest:
+      type: object
+      properties:
+        amount:
+          type: string
+        idempotencyKey:
+          type: string
+        syntheticCardReference:
+          type: string
+          pattern: ^test_[A-Za-z0-9._:-]{1,120}$
+      required:
+        - amount
+        - idempotencyKey
+        - syntheticCardReference
+    CardResult:
+      type: object
+      properties:
+        topUpId:
+          type: string
+          format: uuid
+        status:
+          type: string
+        replay:
+          type: boolean
+      required:
+        - topUpId
+        - status
+        - replay
+    VerificationEvidence:
+      type: object
+      properties:
+        evidenceReference:
+          type: string
+      required:
+        - evidenceReference
+    VerificationResult:
+      type: object
+      properties:
+        accountId:
+          type: string
+          format: uuid
+        verificationLevel:
+          type: string
+        changed:
+          type: boolean
+      required:
+        - accountId
+        - verificationLevel
+        - changed
+    HistoryTransition:
+      type: object
+      properties:
+        sequence:
+          type: integer
+        state:
+          type: string
+        reasonCode:
+          type: string
+        occurredAt:
+          type: string
+          format: date-time
+      required:
+        - sequence
+        - state
+        - reasonCode
+        - occurredAt
+    Difference:
+      type: object
+      properties:
+        resultId:
+          type: string
+          format: uuid
+        kind:
+          type: string
+        paymentReference:
+          type:
+            - string
+            - 'null'
+      required:
+        - resultId
+        - kind
+        - paymentReference
+    Callback:
+      type: object
+      properties:
+        correlation:
+          type: string
+        eventId:
+          type: string
+        providerTransactionReference:
+          type: string
+        outcome:
+          enum:
+            - success
+            - failed
+        occurredAt:
+          type: string
+          format: date-time
+        evidenceReference:
+          type: string
+      required:
+        - correlation
+        - eventId
+        - providerTransactionReference
+        - outcome
+        - occurredAt
+        - evidenceReference
+    CallbackReply:
+      type: object
+      properties:
+        disposition:
+          type: string
+      required:
+        - disposition
     NonNilUuid:
       type: string
       format: uuid

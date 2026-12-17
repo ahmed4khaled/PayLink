@@ -32,7 +32,8 @@ public class PaymentController {
     public ResponseEntity<Map<String, Object>> pay(@Valid @RequestBody PaymentRequest request,
             HttpServletRequest httpRequest) {
         var command = new PaymentUseCases.PayCommand(new QuoteId(request.quoteId()), request.idempotencyKey());
-        var result = payments.pay(command, com.paylink.paylink.web.security.AuthenticatedSessionContext.actor());
+        var result = payments.pay(command,
+                com.paylink.paylink.web.security.AuthenticatedSessionContext.actor());
         var status = result.disposition() == PaymentUseCases.PayDisposition.CREATED
                 ? HttpStatus.CREATED : HttpStatus.OK;
         return ResponseEntity.status(status)
@@ -49,7 +50,8 @@ public class PaymentController {
         } catch (IllegalArgumentException invalid) {
             throw new InvalidPaymentReferenceException();
         }
-        var payment = payments.get(paymentReference, com.paylink.paylink.web.security.AuthenticatedSessionContext.actor());
+        var payment = payments.get(paymentReference,
+                com.paylink.paylink.web.security.AuthenticatedSessionContext.actor());
         return ResponseEntity.ok().body(ApiDtos.from(payment));
     }
 

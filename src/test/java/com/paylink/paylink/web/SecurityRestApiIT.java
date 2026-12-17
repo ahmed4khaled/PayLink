@@ -49,7 +49,7 @@ import org.testcontainers.postgresql.PostgreSQLContainer;
 
 /** Real HTTP + PostgreSQL flows for the assembled Sama-owned security and REST boundary. */
 @Testcontainers
-@SpringBootTest
+@SpringBootTest(properties = "paylink.accounts.verification.admin-approval-enabled=true")
 @AutoConfigureMockMvc
 class SecurityRestApiIT {
     private static final Currency EGP = Currency.getInstance("EGP");
@@ -220,6 +220,66 @@ class SecurityRestApiIT {
                 .andExpect(header().string("Cache-Control", org.hamcrest.Matchers.containsString("no-store")))
                 .andExpect(jsonPath("$.code").value("INVALID_CREDENTIALS"))
                 .andExpect(jsonPath("$.detail").value("Invalid phone number or password."));
+    }
+
+    @Test
+    void adminManagesCatalogPricesAndVerificationWithPersistedRoles() throws Exception {
+        var admin = provisionFixtureAccount(AccountRole.ADMIN, phone(), "synthetic-admin-password");
+        var token = field(login(phoneFor(admin), "synthetic-admin-password"), "accessToken");
+        var customer = registerCustomer(phone());
+        var payer = field(login(phoneFor(customer), "synthetic-customer-password"), "accessToken");
+        var path = "/api/v1/admin/billers";
+        var biller = """
+                {"code":"TestWater","displayName":"Water"}
+                """;
+        change(payer, path, biller).andExpect(status().isForbidden());
+        var billerId = field(change(token, path, biller).andExpect(status().isOk()).andReturn(), "billerId");
+        change(token, path + "/" + billerId, biller).andExpect(status().isOk());
+        var service = """
+                {"billerId":"%s","providerServiceCode":"water","displayName":"Water",
+                 "subscriberFields":[{"name":"meterNumber","required":true,"maxLength":16}]}
+                """.formatted(billerId);
+        var services = "/api/v1/admin/services";
+        var id = field(change(token, services, service).andExpect(status().isOk()).andReturn(), "serviceId");
+        change(token, services + "/" + id, service).andExpect(status().isOk());
+        var fixed = """
+                {"kind":"FIXED","fixedFee":2.50,"tiers":[]}
+                """;
+        change(token, services + "/" + id + "/fee-rules", fixed).andExpect(status().isOk());
+        mvc.perform(get("/api/v1/catalog/services/" + id).header("Authorization", "Bearer " + payer))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.billerCode").value("TestWater"));
+        var promotions = path + "/" + billerId + "/promotions";
+        var period = """
+                {"startsOn":"2026-12-01","endsOn":"2026-12-10","active":true}
+                """;
+        String promotionId;
+        try (var pool = java.util.concurrent.Executors.newFixedThreadPool(2)) {
+            var first = pool.submit(() -> change(token, promotions, period).andReturn());
+            var second = pool.submit(() -> change(token, promotions, period).andReturn());
+            var a = first.get();
+            var b = second.get();
+            assertEquals(java.util.Set.of(200, 409), java.util.Set.of(a.getResponse().getStatus(),
+                    b.getResponse().getStatus()));
+            promotionId = field(a.getResponse().getStatus() == 200 ? a : b, "promotionId");
+        }
+        change(token, promotions, period.replace("12-10", "12-15").replace("12-01", "12-10"))
+                .andExpect(status().isOk());
+        change(token, promotions + "/" + promotionId, period.replace("12-10", "12-11"))
+                .andExpect(status().isConflict());
+        change(token, promotions + "/" + promotionId, period.replace("true", "false"))
+                .andExpect(status().isOk());
+        change(token, promotions, period).andExpect(status().isOk());
+        change(token, services + "/" + id + "/activation", "{\"active\":false}").andExpect(status().isOk());
+        change(token, path + "/" + billerId + "/activation", "{\"active\":false}").andExpect(status().isOk());
+        change(token, "/api/v1/admin/accounts/" + customer.value() + "/verification",
+                "{\"evidenceReference\":\"mock-verification-1\"}").andExpect(status().isOk())
+                .andExpect(jsonPath("$.verificationLevel").value("VERIFIED"));
+    }
+
+    private org.springframework.test.web.servlet.ResultActions change(String token, String path, String json)
+            throws Exception {
+        return mvc.perform(post(path).header("Authorization", "Bearer " + token)
+                .contentType("application/json").content(json));
     }
 
     private AccountId registerCustomer(String phone) throws Exception {

@@ -5,8 +5,6 @@ import java.util.UUID;
 
 import com.paylink.paylink.accounts.application.AccountRegistrationService;
 import com.paylink.paylink.accounts.application.RegistrationCommand;
-import com.paylink.paylink.auth.api.AuthenticationUseCases;
-import com.paylink.paylink.shared.ContractIds.CorrelationId;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -22,7 +20,6 @@ import org.springframework.transaction.support.TransactionTemplate;
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.NONE)
 class LocalPostmanFixtureIT {
     @Autowired private AccountRegistrationService registration;
-    @Autowired private AuthenticationUseCases authentication;
     @Autowired private JdbcTemplate jdbc;
     @Autowired private PlatformTransactionManager transactionManager;
 
@@ -43,15 +40,13 @@ class LocalPostmanFixtureIT {
         var password = required("PAYLINK_POSTMAN_PASSWORD");
         if (password.length() < 12) throw new IllegalArgumentException("Fixture password must contain 12 characters");
         var account = registration.register(new RegistrationCommand("Local Postman Customer", phone, password));
-        var session = authentication.login(new AuthenticationUseCases.LoginCommand(phone, password,
-                new CorrelationId(UUID.randomUUID())));
         var serviceId = createService();
         seedLocalFunds(account.personalWalletId().orElseThrow().value());
         System.out.println("PayLink Postman local fixture:");
-        System.out.println("  bearerToken=" + session.token().value());
+        System.out.println("  loginPhone=" + phone);
         System.out.println("  serviceId=" + serviceId);
         System.out.println("  wallet funding: EGP 500.00, scoped to the new local account");
-        System.out.println("Copy the token and serviceId into the PayLink Local Postman environment.");
+        System.out.println("Log in with the fixture password and copy the serviceId into the PayLink Local Postman environment.");
     }
 
     private UUID createService() {

@@ -1,3 +1,5 @@
+> Unified stack update. The signed receiver invokes PaymentCallbackService. For matched payments, its transaction covers the receipt, terminal financial effects and audit. Receipt-only behavior below describes standalone PR #54.
+
 # PR4 · PROPOSED PayLink provider simulations
 
 The requester approved [AquaCo XML](aquaco-contract.md) AQC-01/02 and [TopUpNet JSON](topupnet-contract.md) TUN-01/02 for local simulations. These **PROPOSED PayLink-owned mock contracts** have no external provider approval. The [decision register](team-decisions.md) governs shared and production decisions.

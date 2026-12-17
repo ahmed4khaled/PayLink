@@ -29,6 +29,11 @@ public class FeeConfigurationLock {
         jdbc.execute((ConnectionCallback<Void>) connection -> lock(connection, serviceId));
     }
 
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void lockBiller(UUID billerId) {
+        jdbc.execute((ConnectionCallback<Void>) connection -> lock(connection, billerId));
+    }
+
     private static Void lock(Connection connection, UUID serviceId) throws SQLException {
         try (PreparedStatement statement = connection.prepareStatement(LOCK_SQL)) {
             statement.setString(1, serviceId.toString());

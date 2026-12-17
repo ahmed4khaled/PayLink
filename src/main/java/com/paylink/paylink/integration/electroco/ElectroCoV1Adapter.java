@@ -37,6 +37,12 @@ public final class ElectroCoV1Adapter implements BillerAdapter {
     private final Duration statusTimeout;
     private final HttpClient httpClient;
     private final ObjectMapper objectMapper;
+    private ElectroCoV2Wire v2;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    void configureV2(ElectroCoV2Wire wire) {
+        this.v2 = wire;
+    }
 
     public ElectroCoV1Adapter(
             @Value("${electroco.v1.base-url:http://localhost:8081}") URI baseUri,
@@ -142,8 +148,13 @@ public final class ElectroCoV1Adapter implements BillerAdapter {
         }
     }
 
-    private HttpResponse<String> send(String method, String path, ObjectNode body, Optional<Duration> timeout)
+    record Reply(int statusCode, String body) { }
+
+    private Reply send(String method, String path, ObjectNode body, Optional<Duration> timeout)
             throws IOException, InterruptedException {
+        if (v2 != null) {
+            return v2.send(httpClient, baseUri, path, body, timeout.orElseThrow());
+        }
         var builder = HttpRequest.newBuilder(baseUri.resolve(path))
                 .header("Accept", "application/json");
         timeout.ifPresent(builder::timeout);
@@ -153,7 +164,8 @@ public final class ElectroCoV1Adapter implements BillerAdapter {
             builder.header("Content-Type", "application/json")
                     .method(method, HttpRequest.BodyPublishers.ofString(objectMapper.writeValueAsString(body)));
         }
-        return httpClient.send(builder.build(), HttpResponse.BodyHandlers.ofString());
+        var reply = httpClient.send(builder.build(), HttpResponse.BodyHandlers.ofString());
+        return new Reply(reply.statusCode(), reply.body());
     }
 
     private InquiryResult mapInquiry(JsonNode body, BillInquiry inquiry, String meter) {

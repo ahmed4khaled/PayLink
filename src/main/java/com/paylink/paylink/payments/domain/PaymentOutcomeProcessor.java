@@ -88,7 +88,8 @@ public class PaymentOutcomeProcessor {
         return applyLocked(evidence, Optional.empty());
     }
 
-    private OutcomeResult applyLocked(OutcomeEvidence evidence, Optional<StatusInquiryAttemptEntity.Id> recoveryAttempt) {
+    private OutcomeResult applyLocked(OutcomeEvidence evidence,
+            Optional<StatusInquiryAttemptEntity.Id> recoveryAttempt) {
         var payment = payments.findByPublicReferenceForUpdate(evidence.reference().value())
                 .orElseThrow(() -> new IllegalArgumentException("Unknown payment reference"));
         var quote = quotes.findByIdAndPayerAccountId(payment.quoteId(), payment.payerAccountId())

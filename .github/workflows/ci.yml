@@ -204,6 +204,7 @@ jobs:
         run: |
           python3 scripts/ci/test_docker_smoke.py
           python3 scripts/ci/provider_smoke.py
+          python3 scripts/ci/unified_payment_smoke.py
           python3 scripts/ci/docker_smoke.py --api-base-url http://127.0.0.1:8080 --provider-base-url http://127.0.0.1:8081 --card-provider-base-url http://127.0.0.1:8082 --timeout 60 --request-timeout 5
 
       - name: Collect Compose diagnostics on failure

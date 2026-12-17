@@ -65,7 +65,8 @@ public class PaymentCallbackService implements AuthenticatedCallbackPort {
                 || payload.eventId().isEmpty() || payload.evidence().isEmpty()
                 || (payload.kind() != CallbackKind.CONFIRMED && payload.kind() != CallbackKind.DEFINITIVELY_FAILED)
                 || !matchesOriginal.test(new BillerRequest(payload.correlation(), quote.providerServiceCode(),
-                        quote.subscriberFields(), quote.principal(), new ProviderEvidence(quote.inquiryEvidenceRef())))) {
+                        quote.subscriberFields(), quote.principal(),
+                        new ProviderEvidence(quote.inquiryEvidenceRef())))) {
             return record(actor, payload, "CALLBACK_BINDING_REJECTED", CallbackDisposition.CONFLICT);
         }
         var receipt = receipts.record(payload);

@@ -1,4 +1,4 @@
-package com.paylink.paylink.rest;
+package com.paylink.paylink.payments.domain;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -19,6 +19,7 @@ import java.time.Instant;
 import java.math.BigDecimal;
 import java.net.InetSocketAddress;
 import java.util.UUID;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.Executors;
@@ -103,13 +104,16 @@ class PaymentRestJourneyIT {
                 .withCopyFileToContainer(MountableFile.forHostPath("mocks/mock_support.py"), "/app/mock_support.py")
                 .withCopyFileToContainer(MountableFile.forHostPath("mocks/" + name + "-v1/server.py"),
                         "/app/mock/server.py")
-                .withCommand("python", "/app/mock/server.py")
+                .withCopyFileToContainer(MountableFile.forHostPath("src/test/resources/provider_journey_fixture.py"),
+                        "/app/mock/fixture.py")
+                .withCommand("python", "/app/mock/fixture.py", name)
                 .withExposedPorts(port).waitingFor(Wait.forHttp("/health"));
     }
 
     @DynamicPropertySource
     static void properties(DynamicPropertyRegistry registry) {
         ensureProvider();
+        registry.add("aquaco.payment-timeout", () -> "PT4S");
         registry.add("aquaco.base-url", () -> "http://" + WATER.getHost() + ":" + WATER.getFirstMappedPort());
         registry.add("topupnet.base-url", () -> "http://" + MOBILE.getHost() + ":" + MOBILE.getFirstMappedPort());
         registry.add("topupnet.mock-callback-secret", () -> CALLBACK_SECRET);
@@ -498,6 +502,70 @@ class PaymentRestJourneyIT {
         assertEquals(409, deliver(ref, callback(ref, "failed")));
         assertEquals(1, count("SELECT count(*) FROM financial_movements WHERE payment_id=? AND kind='CAPTURE'",
                 paymentId(ref)));
+    }
+
+    @Test
+    void earlyCallbackSettlesCommittedDispatchBeforeAcceptanceArrives() throws Exception {
+        var owner = actor("Early Customer", true);
+        var quote = inquire(owner.token(), createService("TopUpNet"), "1234567890");
+        var caller = new com.paylink.paylink.auth.api.ActorContext.Authenticated(
+                new com.paylink.paylink.shared.AccountIdentity.AccountId(owner.accountId()),
+                com.paylink.paylink.shared.AccountIdentity.AccountRole.CUSTOMER, new CorrelationId(UUID.randomUUID()));
+        var command = new com.paylink.paylink.payments.api.PaymentUseCases.PayCommand(
+                new com.paylink.paylink.payments.api.PaymentUseCases.QuoteId(UUID.fromString(quote)), "early");
+        var ref = admission.admit(command, caller).payment().reference();
+        var claim = dispatch.claim(ref, caller).orElseThrow();
+        var accepted = adapters.stream().filter(a -> a.code().equals("TopUpNet")).findFirst().orElseThrow().submit(claim.request());
+        assertEquals("PENDING", accepted.kind().name());
+        assertEquals(200, deliver(ref.value(), callback(ref.value(), "success")));
+        var late = outcomes.apply(new com.paylink.paylink.payments.api.PaymentUseCases.OutcomeEvidence(ref, "TopUpNet",
+                com.paylink.paylink.payments.api.PaymentUseCases.EvidenceSource.BILLER_SUBMISSION,
+                com.paylink.paylink.payments.api.PaymentUseCases.EvidenceKind.PENDING, accepted.reasonCode(),
+                accepted.evidence().map(e -> e.reference()), Instant.now(), caller.correlationId(),
+                java.util.Optional.empty()));
+        assertEquals("COMPLETED", late.current().state().name());
+        assertEquals(0, count("SELECT count(*) FROM status_inquiry_attempts WHERE payment_id=?", paymentId(ref.value())));
+        var support = actor("Support Reader", false);
+        jdbc.update("UPDATE accounts SET role = 'SUPPORT' WHERE account_id = ?", support.accountId());
+        var path = "/api/v1/support/payments/" + ref.value() + "/history";
+        mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get(path)
+                .header("Authorization", "Bearer " + owner.token())).andExpect(status().isForbidden());
+        mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get(path)
+                .header("Authorization", "Bearer " + support.token())).andExpect(status().isOk())
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers
+                        .jsonPath("$[-1].state").value("COMPLETED"));
+    }
+
+    @Autowired private com.paylink.paylink.payments.domain.PaymentAdmissionService admission;
+    @Autowired private com.paylink.paylink.payments.domain.PaymentDispatchTransactions dispatch;
+    @Autowired private com.paylink.paylink.payments.domain.PaymentOutcomeProcessor outcomes;
+    @Autowired private java.util.List<com.paylink.paylink.integration.api.BillerAdapter> adapters;
+
+    @Test
+    void waterRejectionReleasesHoldAndUncertainSubmissionsRecoverFromProviderStatus() throws Exception {
+        for (var meter : List.of("WATER-REFUSED", "WATER-TIMEOUT", "MOBILE-AMBIGUOUS")) {
+            var owner = actor("Fault Customer", true);
+            var service = createService(meter.startsWith("WATER") ? "AquaCo" : "TopUpNet");
+            var quote = inquire(owner.token(), service, meter);
+            var response = submit(owner.token(), quote, "fault-" + meter)
+                    .andExpect(status().isCreated()).andReturn().getResponse();
+            var body = JSON.readTree(response.getContentAsString());
+            var id = paymentId(body.path("reference").asText());
+            if (meter.equals("WATER-REFUSED")) {
+                assertEquals("REFUNDED", body.path("state").asText());
+                assertEquals(new BigDecimal("200.00"), wallet.balance(owner.walletId()).available().amount());
+                assertEquals(1, count("SELECT count(*) FROM financial_movements WHERE payment_id=? AND kind='RELEASE'", id));
+            } else {
+                assertEquals("UNKNOWN", body.path("state").asText());
+                assertEquals(new BigDecimal("102.50"), wallet.balance(owner.walletId()).held().amount());
+                jdbc.update("UPDATE status_inquiry_attempts SET due_at=CURRENT_TIMESTAMP - INTERVAL '1 second' "
+                        + "WHERE payment_id=? AND attempt_no=1", id);
+                recoveryWorker.recoverDue();
+                assertEquals("COMPLETED", state(body.path("reference").asText()));
+                assertEquals(1, count("SELECT count(*) FROM financial_movements WHERE payment_id=? AND kind='CAPTURE'", id));
+            }
+            assertEquals(new BigDecimal("0.00"), wallet.balance(owner.walletId()).held().amount());
+        }
     }
 
     private Actor actor(String name, boolean fund) {

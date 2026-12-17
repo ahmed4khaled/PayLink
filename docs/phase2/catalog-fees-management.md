@@ -1,3 +1,5 @@
+> Integration update, 18 December. Admin promotion writes and Catalog discovery are enabled in the unified stack. See [team decisions](team-decisions.md) for the approved overlap rule. The following records the earlier #50 baseline.
+
 # Catalog and Fees Management implementation evidence
 
 Branch: `feature/catalog-fees-management`

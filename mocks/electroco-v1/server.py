@@ -1,5 +1,6 @@
 """PayLink-owned deterministic ElectroCo V1 HTTP mock; not an ElectroCo product API."""
 
+import hmac
 import json
 import os
 import re
@@ -244,5 +245,67 @@ class Handler(BaseHTTPRequestHandler):
         self.send_json(200, {"disposition": "ACCEPTED"})
 
 
+def v2_fields(data, outbound):
+    result = {}
+    for name, value in data.items():
+        if outbound and name == "principal":
+            result["amountPiastres"] = int(Decimal(value) * 100)
+        elif not outbound and name == "amountPiastres":
+            if type(value) is not int or not 0 < value < 10 ** 18:
+                raise ValueError("invalid piastres")
+            result["principal"] = format(Decimal(value).scaleb(-2), ".2f")
+        else:
+            names = ({"correlation": "transactionId", "meterNumber": "meterId"} if outbound else
+                     {"transactionId": "correlation", "meterId": "meterNumber"})
+            if not outbound and name in ("principal", "correlation", "meterNumber"):
+                raise ValueError("invalid V2 field")
+            result[names.get(name, name)] = v2_fields(value, outbound) if isinstance(value, dict) else value
+    return result
+
+
+class V2Handler(Handler):
+    def send_json(self, status, body):
+        super().send_json(status, v2_fields(body, True))
+
+    def do_GET(self):
+        self.send_json(200, {"status": "UP"}) if self.path == "/health" else self.send_json(404, {})
+
+    def do_POST(self):
+        if self.path != "/v2/operations":
+            self.send_json(404, {})
+            return
+        try:
+            size = int(self.headers.get("Content-Length", 0))
+            if not 0 < size <= 16384:
+                raise ValueError("size")
+            body = self.rfile.read(size)
+            expected = hmac.digest(self.server.signing_key, body, "sha256").hex()
+            signatures = self.headers.get_all("X-ElectroCo-Mock-Signature") or []
+            if len(signatures) != 1 or not hmac.compare_digest(signatures[0], expected):
+                self.send_json(401, {})
+                return
+            envelope = json.loads(body)
+            data = v2_fields(envelope["data"], False)
+            operation = envelope["operation"]
+            if operation == "inquiry":
+                self.inquiry(data, "success")
+            elif operation == "payment":
+                self.submit(data, "success")
+            elif operation == "status":
+                with lock:
+                    result = payments.get(data["correlation"])
+                self.send_json(200 if result else 404, result or {})
+            else:
+                raise ValueError("operation")
+        except (ValueError, KeyError, TypeError, AttributeError):
+            self.send_json(400, {})
+
+
 if __name__ == "__main__":
-    ThreadingHTTPServer(("0.0.0.0", int(os.environ.get("PORT", "8081"))), Handler).serve_forever()
+    v2 = os.environ.get("ELECTROCO_MOCK_VERSION") == "2"
+    server = ThreadingHTTPServer(("0.0.0.0", int(os.environ.get("PORT", "8081"))), V2Handler if v2 else Handler)
+    if v2:
+        server.signing_key = os.environ["ELECTROCO_V2_SECRET"].encode()
+        if len(server.signing_key) < 32:
+            raise ValueError("V2 mock secret too short")
+    server.serve_forever()

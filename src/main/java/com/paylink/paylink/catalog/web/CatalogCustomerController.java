@@ -51,7 +51,8 @@ public class CatalogCustomerController {
 
     @ExceptionHandler(NoSuchElementException.class)
     public ResponseEntity<ProblemDetail> notFound(NoSuchElementException exception) {
-        var problem = ProblemDetail.forStatusAndDetail(HttpStatus.NOT_FOUND, "The requested catalog item is unavailable or invalid.");
+        var problem = ProblemDetail.forStatusAndDetail(HttpStatus.NOT_FOUND,
+                "The requested catalog item is unavailable or invalid.");
         problem.setTitle("Catalog item not found");
         problem.setProperty("code", "CATALOG_ITEM_NOT_FOUND");
         return ResponseEntity.status(HttpStatus.NOT_FOUND).body(problem);
@@ -59,7 +60,8 @@ public class CatalogCustomerController {
 
     @ExceptionHandler(IllegalArgumentException.class)
     public ResponseEntity<ProblemDetail> invalidIdentifier(IllegalArgumentException exception) {
-        var problem = ProblemDetail.forStatusAndDetail(HttpStatus.BAD_REQUEST, "The requested catalog item is unavailable or invalid.");
+        var problem = ProblemDetail.forStatusAndDetail(HttpStatus.BAD_REQUEST,
+                "The requested catalog item is unavailable or invalid.");
         problem.setTitle("Invalid Catalog identifier");
         problem.setProperty("code", "INVALID_CATALOG_IDENTIFIER");
         return ResponseEntity.badRequest().body(problem);
