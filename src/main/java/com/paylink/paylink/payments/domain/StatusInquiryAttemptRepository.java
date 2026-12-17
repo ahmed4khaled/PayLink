@@ -17,9 +17,15 @@ interface StatusInquiryAttemptRepository extends Repository<StatusInquiryAttempt
             select attempt.id from StatusInquiryAttemptEntity attempt
             where attempt.dueAt <= :now and attempt.finishedAt is null
               and (attempt.leaseUntil is null or attempt.leaseUntil <= :now)
+              and exists (select payment.id from PaymentEntity payment
+                  where payment.id = attempt.id.paymentId and payment.status = :paymentStatus)
+              and not exists (select earlier.id from StatusInquiryAttemptEntity earlier
+                  where earlier.id.paymentId = attempt.id.paymentId
+                    and earlier.id.attemptNo < attempt.id.attemptNo and earlier.finishedAt is null)
             order by attempt.dueAt, attempt.id.paymentId, attempt.id.attemptNo
             """)
-    List<StatusInquiryAttemptEntity.Id> findDueIds(@Param("now") Instant now, Pageable pageable);
+    List<StatusInquiryAttemptEntity.Id> findDueIds(@Param("paymentStatus") PaymentStatus paymentStatus,
+            @Param("now") Instant now, Pageable pageable);
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select attempt from StatusInquiryAttemptEntity attempt where attempt.id = :id")

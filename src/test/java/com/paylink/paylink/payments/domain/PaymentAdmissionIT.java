@@ -515,6 +515,97 @@ class PaymentAdmissionIT {
     }
 
     @Test
+    void terminalRecoveryAttemptsCannotStarveEligibleUnknownPaymentsInTheConfiguredBatch() {
+        var baseInstant = Instant.parse("2020-01-01T00:00:00Z");
+        testClock.setInstant(baseInstant);
+        var terminalPaymentIds = new java.util.HashSet<UUID>();
+        for (int index = 0; index < 17; index++) {
+            var fixture = fixture(AccountRole.CUSTOMER, "200.00");
+            var admitted = admission.admit(new PayCommand(new QuoteId(fixture.quoteId()),
+                    "terminal-batch-" + index), fixture.actor());
+            dispatches.claim(admitted.payment().reference(), fixture.actor()).orElseThrow();
+            outcomes.apply(outcome(fixture, admitted.payment().reference(),
+                    PaymentUseCases.EvidenceKind.UNCERTAIN, null));
+            var terminal = outcomes.apply(outcome(fixture, admitted.payment().reference(),
+                    PaymentUseCases.EvidenceKind.CONFIRMED, "late-confirmation-" + index));
+            assertEquals(PaymentUseCases.PaymentState.COMPLETED, terminal.current().state());
+            terminalPaymentIds.add(paymentId(admitted));
+        }
+
+        testClock.setInstant(baseInstant.plus(Duration.ofMinutes(16)));
+        assertEquals(51, count("SELECT count(*) FROM status_inquiry_attempts attempt "
+                + "JOIN payments payment ON payment.payment_id = attempt.payment_id "
+                + "WHERE payment.status = 'COMPLETED' AND attempt.due_at <= ? AND attempt.finished_at IS NULL",
+                java.sql.Timestamp.from(testClock.instant())));
+
+        var firstFixture = fixture(AccountRole.CUSTOMER, "200.00");
+        var first = admission.admit(new PayCommand(new QuoteId(firstFixture.quoteId()), "eligible-first"),
+                firstFixture.actor());
+        dispatches.claim(first.payment().reference(), firstFixture.actor()).orElseThrow();
+        outcomes.apply(outcome(firstFixture, first.payment().reference(),
+                PaymentUseCases.EvidenceKind.UNCERTAIN, null));
+
+        testClock.setInstant(testClock.instant().plusSeconds(1));
+        var secondFixture = fixture(AccountRole.CUSTOMER, "200.00");
+        var second = admission.admit(new PayCommand(new QuoteId(secondFixture.quoteId()), "eligible-second"),
+                secondFixture.actor());
+        dispatches.claim(second.payment().reference(), secondFixture.actor()).orElseThrow();
+        outcomes.apply(outcome(secondFixture, second.payment().reference(),
+                PaymentUseCases.EvidenceKind.UNCERTAIN, null));
+
+        testClock.setInstant(testClock.instant().plusSeconds(61));
+        var expected = List.of(
+                new StatusInquiryAttemptEntity.Id(paymentId(first), 1),
+                new StatusInquiryAttemptEntity.Id(paymentId(second), 1));
+
+        var selected = recovery.dueIds();
+
+        assertTrue(selected.contains(expected.getFirst()),
+                "the bounded batch must include a due UNKNOWN payment after terminal recovery rows");
+        assertEquals(expected, selected,
+                "selection must exclude terminal payments and preserve deterministic due-attempt order");
+        assertTrue(selected.stream().noneMatch(id -> terminalPaymentIds.contains(id.paymentId())));
+    }
+
+    @Test
+    void dueSelectionExcludesLeasedAttemptsAndTheirLaterAttemptsButIncludesOtherEligiblePayments() {
+        var baseInstant = Instant.parse("2019-12-01T00:00:00Z");
+        testClock.setInstant(baseInstant);
+        var blockedFixture = fixture(AccountRole.CUSTOMER, "200.00");
+        var blocked = admission.admit(new PayCommand(new QuoteId(blockedFixture.quoteId()), "lease-fence"),
+                blockedFixture.actor());
+        dispatches.claim(blocked.payment().reference(), blockedFixture.actor()).orElseThrow();
+        outcomes.apply(outcome(blockedFixture, blocked.payment().reference(),
+                PaymentUseCases.EvidenceKind.UNCERTAIN, null));
+        var blockedPaymentId = paymentId(blocked);
+        var attemptOne = new StatusInquiryAttemptEntity.Id(blockedPaymentId, 1);
+
+        testClock.setInstant(baseInstant.plusSeconds(60));
+        assertEquals(List.of(attemptOne), recovery.dueIds(), "attempts two and three are not due yet");
+        assertTrue(recovery.claim(attemptOne).isPresent());
+        assertTrue(recovery.claim(attemptOne).isEmpty(), "an active claim cannot be claimed twice");
+        assertTrue(recovery.dueIds().isEmpty(), "the active lease is not an inquiry candidate");
+
+        var extendedLease = testClock.instant().plus(Duration.ofMinutes(10));
+        jdbc.update("UPDATE status_inquiry_attempts SET lease_until = ? WHERE payment_id = ? AND attempt_no = 1",
+                java.sql.Timestamp.from(extendedLease), blockedPaymentId);
+        testClock.setInstant(baseInstant.plus(Duration.ofMinutes(6)));
+
+        var eligibleFixture = fixture(AccountRole.CUSTOMER, "200.00");
+        var eligible = admission.admit(new PayCommand(new QuoteId(eligibleFixture.quoteId()), "lease-progress"),
+                eligibleFixture.actor());
+        dispatches.claim(eligible.payment().reference(), eligibleFixture.actor()).orElseThrow();
+        outcomes.apply(outcome(eligibleFixture, eligible.payment().reference(),
+                PaymentUseCases.EvidenceKind.UNCERTAIN, null));
+        testClock.setInstant(testClock.instant().plusSeconds(61));
+
+        assertEquals(List.of(new StatusInquiryAttemptEntity.Id(paymentId(eligible), 1)), recovery.dueIds(),
+                "a leased earlier attempt must not let its later attempt block another payment");
+        assertEquals(money("100.00"), wallet.balance(blockedFixture.walletId()).held());
+        assertEquals(money("100.00"), wallet.balance(eligibleFixture.walletId()).held());
+    }
+
+    @Test
     void overdueRecoveryAttemptsSerializeAndExpiredLeaseConsumesOnlyItsAttempt() throws Exception {
         var fixture = fixture(AccountRole.CUSTOMER, "200.00");
         var admitted = admission.admit(new PayCommand(new QuoteId(fixture.quoteId()), "ordered-overdue"),
@@ -523,9 +614,11 @@ class PaymentAdmissionIT {
         outcomes.apply(outcome(fixture, admitted.payment().reference(), PaymentUseCases.EvidenceKind.UNCERTAIN, null));
         testClock.setInstant(testClock.instant().plus(Duration.ofMinutes(20)));
         var paymentId = paymentId(admitted);
-        var due = recovery.dueIds().stream().filter(id -> id.paymentId().equals(paymentId)).toList();
-        var attemptOne = due.stream().filter(id -> id.attemptNo() == 1).findFirst().orElseThrow();
-        var attemptTwo = due.stream().filter(id -> id.attemptNo() == 2).findFirst().orElseThrow();
+        var attemptOne = new StatusInquiryAttemptEntity.Id(paymentId, 1);
+        var attemptTwo = new StatusInquiryAttemptEntity.Id(paymentId, 2);
+        assertEquals(List.of(attemptOne), recovery.dueIds().stream()
+                        .filter(id -> id.paymentId().equals(paymentId)).toList(),
+                "the batch exposes only the earliest unfinished attempt for a payment");
 
         var claims = concurrentlyInquiryClaim(attemptOne, attemptTwo);
 

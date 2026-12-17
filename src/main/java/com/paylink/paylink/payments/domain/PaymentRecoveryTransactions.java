@@ -67,7 +67,7 @@ public class PaymentRecoveryTransactions {
 
     @Transactional(readOnly = true)
     public List<StatusInquiryAttemptEntity.Id> dueIds() {
-        return attempts.findDueIds(clock.instant(), PageRequest.of(0, batchSize));
+        return attempts.findDueIds(PaymentStatus.UNKNOWN, clock.instant(), PageRequest.of(0, batchSize));
     }
 
     @Transactional(readOnly = true)
