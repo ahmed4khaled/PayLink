@@ -73,14 +73,14 @@ class CatalogServiceTests {
     }
 
     @Test
-    void reportsEmptyStoredSchemaInsteadOfConstructingInvalidContract() {
+    void supportsAServiceWithAnEmptySubscriberSchema() {
         var inputFields = mock(ServiceInputFieldRepository.class);
         when(inputFields.findAllByServiceIdOrderByFieldName(SERVICE_UUID)).thenReturn(List.of());
         var catalog = catalog(Optional.of(service(true, biller(true))), inputFields);
 
-        var error = assertThrows(IllegalStateException.class, () -> catalog.getService(SERVICE_ID));
+        var service = catalog.getService(SERVICE_ID);
 
-        assertEquals("Service has no subscriber fields; CatalogPort requires at least one", error.getMessage());
+        assertEquals(List.of(), service.subscriberFields());
     }
 
     @Test

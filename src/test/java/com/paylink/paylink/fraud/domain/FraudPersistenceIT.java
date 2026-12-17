@@ -398,7 +398,7 @@ class FraudPersistenceIT {
                 entityManagerFactory.getMetamodel().entity(PaymentAttemptEntity.class).getJavaType());
         var versions = jdbc.queryForList(
                 "SELECT version FROM flyway_schema_history WHERE success ORDER BY installed_rank", String.class);
-        assertEquals(List.of("1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11"), versions);
+        assertEquals(List.of("1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "16"), versions);
     }
 
     private void insertOffsets(Payer payer, long... offsets) {

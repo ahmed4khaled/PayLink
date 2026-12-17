@@ -53,8 +53,7 @@ public interface CatalogPort {
             ContractValues.token(providerServiceCode, 64);
             subscriberFields = List.copyOf(subscriberFields);
             long distinct = subscriberFields.stream().map(SubscriberField::name).distinct().count();
-            if (subscriberFields.isEmpty() || subscriberFields.size() > 16
-                    || distinct != subscriberFields.size()) {
+            if (subscriberFields.size() > 16 || distinct != subscriberFields.size()) {
                 throw new IllegalArgumentException("Invalid subscriber schema");
             }
         }

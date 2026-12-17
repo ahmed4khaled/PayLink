@@ -29,6 +29,15 @@ public class ServiceInputFieldEntity {
     protected ServiceInputFieldEntity() {
     }
 
+    public static ServiceInputFieldEntity create(UUID service, String name, boolean isRequired, int length) {
+        var field = new ServiceInputFieldEntity();
+        field.serviceId = service;
+        field.fieldName = name;
+        field.required = isRequired;
+        field.maxLength = (short) length;
+        return field;
+    }
+
     public UUID getServiceId() {
         return serviceId;
     }

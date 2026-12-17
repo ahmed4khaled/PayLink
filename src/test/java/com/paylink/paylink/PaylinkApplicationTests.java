@@ -65,4 +65,10 @@ class PaylinkApplicationTests {
 				.andExpect(status().isOk());
 	}
 
+	@Test
+	void doesNotPublishCatalogRoutesWithoutTheOfficialAuthenticatedHttpBoundary() throws Exception {
+		mvc.perform(get("/api/v1/catalog/billers"))
+				.andExpect(status().isNotFound());
+	}
+
 }
