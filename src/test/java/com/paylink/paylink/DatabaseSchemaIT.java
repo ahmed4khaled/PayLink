@@ -37,7 +37,7 @@ import org.testcontainers.postgresql.PostgreSQLContainer;
 class DatabaseSchemaIT {
     private static final String SCHEMA = "schema_test";
     private static final List<String> VERSIONS = List.of(
-            "1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12");
+            "1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13");
     private static final AtomicInteger PHONE_SUFFIX = new AtomicInteger(1000);
     private static final Set<String> TABLES = Set.of(
             "accounts", "account_credentials", "login_sessions", "account_blocks",
@@ -46,7 +46,8 @@ class DatabaseSchemaIT {
             "fee_rules", "fee_tiers", "promotions", "payment_quotes", "payments",
             "payment_status_history", "status_inquiry_attempts", "payment_attempts", "commission_awards",
             "payment_notification_outcomes", "notification_deliveries", "notification_delivery_attempts",
-            "biller_callback_receipts");
+            "biller_callback_receipts", "settlement_files", "settlement_records", "settlement_file_conflicts",
+            "reconciliation_runs", "reconciliation_results", "reconciliation_run_conflicts");
     @Container
     private static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer("postgres:17");
 
@@ -107,7 +108,7 @@ class DatabaseSchemaIT {
                 legacyBlock, payer.accountId());
 
         var latest = flyway(upgradeSchema, "latest");
-        assertEquals(7, latest.migrate().migrationsExecuted);
+        assertEquals(8, latest.migrate().migrationsExecuted);
         latest.validate();
         assertCompatibleVersions(appliedVersions(db));
         assertEquals(3, db.queryForObject("SELECT count(*) FROM financial_movements", Integer.class));
