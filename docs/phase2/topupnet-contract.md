@@ -1,6 +1,6 @@
 # TopUpNet mobile top-up · PROPOSED PayLink mock v1
 
-The requester approved TUN-01/02 for mock implementation only. These PROPOSED PayLink-owned wire details have no external TopUpNet approval. The signed callback envelope is a separate D33 proposal under review. See [shared conventions and decisions](provider-mocks.md).
+The requester approved TUN-01/02 for mock implementation only. These PROPOSED PayLink-owned wire details have no external TopUpNet approval. The signed callback envelope is authorized for the academic mock only under D33. See [shared conventions and decisions](provider-mocks.md).
 
 [Requirements](../requirements.md) §3.1.1, FR-14 and US-016/017 specify REST/JSON, an initial `accepted` and a later `success` or `failed` callback. D34 requires duplicate and conflict handling. The [clarification register](instructor-clarifications.md) leaves callback trust and loss unresolved.
 
