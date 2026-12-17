@@ -82,6 +82,8 @@ jobs:
         run: |
           python scripts/ci/test_provider_test_runner.py
           python scripts/ci/provider_test_runner.py
+          python scripts/deploy/test_release.py
+          python scripts/deploy/test_publish_images.py
 
   openapi_validation:
     name: OpenAPI Validation
@@ -106,8 +108,12 @@ jobs:
   docker_build_and_smoke:
     name: Docker Build and Smoke Test
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
     needs:
       - maven_verify
+      - python_provider_tests
+      - openapi_validation
     env:
       COMPOSE_PROJECT_NAME: paylink-ci-docker-smoke-${{ github.run_id }}-${{ github.run_attempt }}
       PAYLINK_API_IMAGE: paylink-api:ci-${{ github.run_id }}-${{ github.run_attempt }}
@@ -133,10 +139,17 @@ jobs:
           sha256sum --check paylink-0.0.1-SNAPSHOT.jar.sha256
 
       - name: Build application runtime image from verified JAR
-        run: docker build --pull --tag "$PAYLINK_API_IMAGE" .
+        run: >-
+          docker build --pull --tag "$PAYLINK_API_IMAGE"
+          --label org.opencontainers.image.source=https://github.com/${GITHUB_REPOSITORY}
+          --label org.opencontainers.image.revision=${GITHUB_SHA} .
 
       - name: Build implemented ElectroCo V1 mock image
-        run: docker build --pull --tag "$ELECTROCO_MOCK_IMAGE" --file mocks/electroco-v1/Dockerfile mocks/electroco-v1
+        run: >-
+          docker build --pull --tag "$ELECTROCO_MOCK_IMAGE"
+          --label org.opencontainers.image.source=https://github.com/${GITHUB_REPOSITORY}
+          --label org.opencontainers.image.revision=${GITHUB_SHA}
+          --file mocks/electroco-v1/Dockerfile mocks/electroco-v1
 
       - name: Verify Java runtime version
         run: |
@@ -159,6 +172,21 @@ jobs:
           python3 scripts/ci/test_docker_smoke.py
           python3 scripts/ci/docker_smoke.py --api-base-url http://127.0.0.1:8080 --provider-base-url http://127.0.0.1:8081 --timeout 60 --request-timeout 5
 
+      - name: Exercise isolated deployment, rollback, and PostgreSQL preservation
+        env:
+          PAYLINK_CI03_PROVIDER_IMAGE: paylink-electroco-v1-mock:ci-${{ github.run_id }}-${{ github.run_attempt }}
+        run: python3 scripts/deploy/test_deployment_docker.py
+
+      - name: Export the exact smoke-tested images
+        run: docker save "$PAYLINK_API_IMAGE" "$ELECTROCO_MOCK_IMAGE" --output target/paylink-smoke-tested-images.tar
+
+      - name: Upload smoke-tested image archive
+        uses: actions/upload-artifact@v7
+        with:
+          name: paylink-smoke-tested-images
+          path: target/paylink-smoke-tested-images.tar
+          if-no-files-found: error
+
       - name: Collect Compose diagnostics on failure
         if: failure()
         shell: bash
@@ -177,6 +205,134 @@ jobs:
       - name: Remove isolated CI Compose resources
         if: always()
         run: docker compose -p "$COMPOSE_PROJECT_NAME" down --volumes --remove-orphans --timeout 20
+
+      - name: Remove CI-only smoke images
+        if: always()
+        shell: bash
+        run: |
+          for image in "$PAYLINK_API_IMAGE" "$ELECTROCO_MOCK_IMAGE"; do
+            if docker image inspect "$image" >/dev/null 2>&1; then
+              docker image rm "$image"
+            fi
+          done
+
+  publish_images:
+    name: Publish Verified Images
+    runs-on: ubuntu-latest
+    needs:
+      - docker_build_and_smoke
+      - build_and_test
+    if: ${{ github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/develop') }}
+    concurrency:
+      group: paylink-image-publication
+      queue: max
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      application_digest: ${{ steps.publish.outputs.application_digest }}
+      provider_digest: ${{ steps.publish.outputs.provider_digest }}
+    steps:
+      - name: Checkout publication helper at the verified commit
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+
+      - name: Download exact smoke-tested images
+        uses: actions/download-artifact@v7
+        with:
+          name: paylink-smoke-tested-images
+          path: target
+
+      - name: Load tested image archive
+        run: docker load --input target/paylink-smoke-tested-images.tar
+
+      - name: Authenticate to GHCR
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: printf '%s' "$GHCR_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+
+      - name: Publish or verify exact smoke-tested image tags
+        id: publish
+        env:
+          APP_LOCAL_IMAGE: paylink-api:ci-${{ github.run_id }}-${{ github.run_attempt }}
+          APP_IMAGE: ghcr.io/ahmed4khaled/paylink
+          MOCK_LOCAL_IMAGE: paylink-electroco-v1-mock:ci-${{ github.run_id }}-${{ github.run_attempt }}
+          MOCK_IMAGE: ghcr.io/ahmed4khaled/paylink-electroco-v1-mock
+        run: >-
+          python3 scripts/deploy/publish_images.py
+          --sha "$GITHUB_SHA"
+          --application-local "$APP_LOCAL_IMAGE"
+          --application-repository "$APP_IMAGE"
+          --provider-local "$MOCK_LOCAL_IMAGE"
+          --provider-repository "$MOCK_IMAGE"
+
+  deploy_main:
+    name: Deploy Verified Release
+    runs-on: [self-hosted, linux, x64, paylink-deployment]
+    needs:
+      - maven_verify
+      - python_provider_tests
+      - openapi_validation
+      - docker_build_and_smoke
+      - publish_images
+      - build_and_test
+    # Disabled for the public repository until a private, workflow-restricted deployment controller is approved.
+    if: ${{ false }}
+    environment: paylink-production
+    concurrency:
+      group: paylink-production-deployment
+      queue: max
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      packages: read
+    steps:
+      - name: Checkout verified source commit
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+
+      - name: Validate dedicated deployment host configuration
+        env:
+          PAYLINK_DEPLOY_ROOT: ${{ vars.PAYLINK_DEPLOY_ROOT }}
+          PAYLINK_DEPLOY_ENV: ${{ vars.PAYLINK_DEPLOY_ENV }}
+        run: |
+          test -n "$PAYLINK_DEPLOY_ROOT"
+          test -d "$PAYLINK_DEPLOY_ROOT"
+          test -f "$PAYLINK_DEPLOY_ENV"
+          test "$(stat -c '%a' "$PAYLINK_DEPLOY_ENV")" = 600
+
+      - name: Authenticate runner to GHCR
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: printf '%s' "$GHCR_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+
+      - name: Create immutable release manifest from verified image digests
+        env:
+          APP_DIGEST: ${{ needs.publish_images.outputs.application_digest }}
+          MOCK_DIGEST: ${{ needs.publish_images.outputs.provider_digest }}
+        run: |
+          python3 scripts/deploy/release.py manifest --source-sha "$GITHUB_SHA" \
+            --application-digest "$APP_DIGEST" --provider-digest "$MOCK_DIGEST" > release-manifest.json
+
+      - name: Deploy with bounded health checks and safe rollback
+        env:
+          PAYLINK_DEPLOY_ROOT: ${{ vars.PAYLINK_DEPLOY_ROOT }}
+          PAYLINK_DEPLOY_ENV: ${{ vars.PAYLINK_DEPLOY_ENV }}
+        run: >-
+          python3 scripts/deploy/release.py deploy --manifest release-manifest.json
+          --root "$PAYLINK_DEPLOY_ROOT" --env-file "$PAYLINK_DEPLOY_ENV"
+          --compose-file deploy/compose.yml --timeout 180
+
+      - name: Upload immutable release evidence
+        if: always() && hashFiles('release-manifest.json') != ''
+        uses: actions/upload-artifact@v7
+        with:
+          name: paylink-release-${{ github.sha }}
+          path: release-manifest.json
+          if-no-files-found: error
 
   build_and_test:
     name: Build and Test
