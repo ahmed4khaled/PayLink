@@ -1,0 +1,47 @@
+# PROPOSED provider simulations. Add this file only to a local/test Compose project.
+services:
+  api:
+    # The receipt endpoint is unauthenticated and for local use only.
+    ports: !override
+      - "127.0.0.1:${PAYLINK_API_PORT:-8080}:8080"
+    environment:
+      SPRING_PROFILES_INCLUDE: provider-mocks
+      AQUACO_BASE_URL: http://aquaco-mock:8082
+      TOPUPNET_BASE_URL: http://topupnet-mock:8083
+      AQUACO_INQUIRY_TIMEOUT: ${AQUACO_INQUIRY_TIMEOUT:-PT5S}
+      AQUACO_PAYMENT_TIMEOUT: ${AQUACO_PAYMENT_TIMEOUT:-PT10S}
+      TOPUPNET_INQUIRY_TIMEOUT: ${TOPUPNET_INQUIRY_TIMEOUT:-PT5S}
+      TOPUPNET_PAYMENT_TIMEOUT: ${TOPUPNET_PAYMENT_TIMEOUT:-PT10S}
+    depends_on:
+      aquaco-mock:
+        condition: service_healthy
+      topupnet-mock:
+        condition: service_healthy
+
+  aquaco-mock:
+    build:
+      context: ./mocks
+      dockerfile: aquaco-v1/Dockerfile
+    image: ${AQUACO_MOCK_IMAGE:-paylink-aquaco-v1-mock:local}
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8082/health')"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  topupnet-mock:
+    build:
+      context: ./mocks
+      dockerfile: topupnet-v1/Dockerfile
+    image: ${TOPUPNET_MOCK_IMAGE:-paylink-topupnet-v1-mock:local}
+    restart: unless-stopped
+    environment:
+      TOPUPNET_CALLBACK_URL: http://api:8080/api/v1/callbacks/topupnet
+      TOPUPNET_CALLBACK_DELAY_SECONDS: ${TOPUPNET_CALLBACK_DELAY_SECONDS:-120}
+      TOPUPNET_MOCK_PRINCIPAL: ${TOPUPNET_MOCK_PRINCIPAL:-100.00}
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8083/health')"]
+      interval: 5s
+      timeout: 3s
+      retries: 10

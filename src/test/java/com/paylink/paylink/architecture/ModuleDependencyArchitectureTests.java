@@ -35,6 +35,16 @@ class ModuleDependencyArchitectureTests {
     }
 
     @Test
+    void providerImplementationsCannotInitiateFinancialActions() throws IOException {
+        var integration = readSources(SOURCE_ROOT.resolve("integration"));
+        assertFalse(integration.contains("com.paylink.paylink.payments."));
+        assertFalse(integration.contains("com.paylink.paylink.wallet."));
+        var payment = readSources(SOURCE_ROOT.resolve("payments"));
+        assertFalse(payment.contains("com.paylink.paylink.integration.aquaco."));
+        assertFalse(payment.contains("com.paylink.paylink.integration.topupnet."));
+    }
+
+    @Test
     void paymentOwnsOutcomeEventAndNotificationsConsumesOnlyPaymentApi() throws IOException {
         var paymentSource = readSources(SOURCE_ROOT.resolve("payments"));
         var notificationSource = readSources(SOURCE_ROOT.resolve("notifications"));
