@@ -120,7 +120,7 @@ class PaymentAdmissionService {
                 "PAYMENT", payment.id().toString(), Optional.empty()));
     }
 
-    private static PaymentView view(PaymentEntity payment, PaymentQuoteEntity quote) {
+    static PaymentView view(PaymentEntity payment, PaymentQuoteEntity quote) {
         var resultCode = Optional.ofNullable(payment.resultCode()).filter(CUSTOMER_SAFE_RESULT_CODES::contains);
         var receiptReference = payment.status() == PaymentStatus.COMPLETED
                 ? Optional.ofNullable(payment.receiptReference()) : Optional.<String>empty();

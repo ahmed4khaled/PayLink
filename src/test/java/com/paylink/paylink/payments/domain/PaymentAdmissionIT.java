@@ -1,6 +1,7 @@
 package com.paylink.paylink.payments.domain;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -17,6 +18,7 @@ import java.time.temporal.ChronoUnit;
 import java.util.Currency;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.CyclicBarrier;
@@ -42,6 +44,8 @@ import com.paylink.paylink.payments.api.PaymentUseCases.PayDisposition;
 import com.paylink.paylink.payments.api.PaymentUseCases.PaymentFailure;
 import com.paylink.paylink.payments.api.PaymentUseCases.PayResult;
 import com.paylink.paylink.payments.api.PaymentUseCases.QuoteId;
+import com.paylink.paylink.payments.application.PaymentDispatcher;
+import com.paylink.paylink.payments.application.PaymentRecoveryWorker;
 import com.paylink.paylink.shared.AccountIdentity.AccountId;
 import com.paylink.paylink.shared.AccountIdentity.AccountRole;
 import com.paylink.paylink.shared.ContractIds.CorrelationId;
@@ -67,12 +71,15 @@ import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
+import org.springframework.scheduling.config.ScheduledTaskHolder;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 
 @Testcontainers
-@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.NONE)
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.NONE,
+        properties = {"paylink.payment.recovery.enabled=true",
+                "paylink.payment.recovery.poll-interval-millis=3600000"})
 class PaymentAdmissionIT {
     private static final Currency EGP = Currency.getInstance("EGP");
     private static final AtomicInteger PHONE = new AtomicInteger(7200);
@@ -82,6 +89,13 @@ class PaymentAdmissionIT {
     private static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer("postgres:17");
 
     @Autowired private PaymentAdmissionService admission;
+    @Autowired private PaymentLifecycleService lifecycle;
+    @Autowired private PaymentDispatchTransactions dispatches;
+    @Autowired private PaymentDispatcher dispatcher;
+    @Autowired private PaymentOutcomeProcessor outcomes;
+    @Autowired private PaymentRecoveryTransactions recovery;
+    @Autowired private PaymentRecoveryWorker recoveryWorker;
+    @Autowired private ScheduledTaskHolder scheduledTasks;
     @Autowired private WalletPort wallet;
     @Autowired private AccountRepository accounts;
     @Autowired private WalletRepository wallets;
@@ -180,6 +194,650 @@ class PaymentAdmissionIT {
         assertEquals(0, count("SELECT count(*) FROM commission_awards WHERE payment_id = ?", stored.id()));
         assertEquals(0, count("SELECT count(*) FROM notification_deliveries WHERE payment_reference = ?",
                 stored.publicReference()));
+    }
+
+    @Test
+    void lifecycleRejectsAmbientTransactionBeforeAdmissionOrFinancialEffects() {
+        var fixture = fixture(AccountRole.CUSTOMER, "200.00");
+        var command = new PayCommand(new QuoteId(fixture.quoteId()), "ambient-lifecycle");
+        var auditBefore = count("SELECT count(*) FROM audit_log_entries");
+
+        assertThrows(IllegalStateException.class, () -> new TransactionTemplate(transactionManager)
+                .executeWithoutResult(status -> lifecycle.pay(command, fixture.actor())));
+
+        assertEquals(0, count("SELECT count(*) FROM payments WHERE payer_account_id = ? AND idempotency_key = ?",
+                fixture.accountId().value(), "ambient-lifecycle"));
+        assertEquals(0, count("SELECT count(*) FROM payment_attempts WHERE payer_account_id = ?",
+                fixture.accountId().value()));
+        assertEquals(0, count("SELECT count(*) FROM financial_movements WHERE wallet_id = ? AND kind = 'HOLD'",
+                fixture.walletId().value()));
+        assertEquals(money("200.00"), wallet.balance(fixture.walletId()).available());
+        assertEquals(money("0.00"), wallet.balance(fixture.walletId()).held());
+        assertEquals(auditBefore, count("SELECT count(*) FROM audit_log_entries"));
+    }
+
+    @Test
+    void dispatcherRejectsAmbientTransactionBeforeRequiresNewClaim() {
+        var fixture = fixture(AccountRole.CUSTOMER, "200.00");
+        var admitted = admission.admit(new PayCommand(new QuoteId(fixture.quoteId()), "ambient-dispatch"),
+                fixture.actor());
+        var id = paymentId(admitted);
+        var historyBefore = history.findByIdPaymentIdOrderByIdSequenceNoAsc(id).size();
+
+        assertThrows(IllegalStateException.class, () -> new TransactionTemplate(transactionManager)
+                .executeWithoutResult(status -> dispatcher.dispatch(admitted.payment().reference(), fixture.actor())));
+
+        assertEquals(PaymentStatus.FUNDS_HELD, payments.findById(id).orElseThrow().status());
+        assertEquals(historyBefore, history.findByIdPaymentIdOrderByIdSequenceNoAsc(id).size());
+        assertEquals(1, count("SELECT count(*) FROM financial_movements WHERE payment_id = ? AND kind = 'HOLD'", id));
+        assertEquals(0, count("SELECT count(*) FROM financial_movements WHERE payment_id = ? AND kind <> 'HOLD'", id));
+    }
+
+    @Test
+    void enabledRecoveryWorkerIsRegisteredWithSpringScheduling() {
+        assertFalse(scheduledTasks.getScheduledTasks().isEmpty());
+    }
+
+    @Test
+    void staleDispatchRecoveryFailureForOnePaymentDoesNotRollbackAnother() {
+        var failedFixture = fixture(AccountRole.CUSTOMER, "200.00");
+        var healthyFixture = fixture(AccountRole.CUSTOMER, "200.00");
+        var failed = admission.admit(new PayCommand(new QuoteId(failedFixture.quoteId()), "stale-fails"),
+                failedFixture.actor());
+        var healthy = admission.admit(new PayCommand(new QuoteId(healthyFixture.quoteId()), "stale-continues"),
+                healthyFixture.actor());
+        dispatches.claim(failed.payment().reference(), failedFixture.actor()).orElseThrow();
+        dispatches.claim(healthy.payment().reference(), healthyFixture.actor()).orElseThrow();
+        var failedId = paymentId(failed);
+        var healthyId = paymentId(healthy);
+        testClock.setInstant(testClock.instant().plusSeconds(16));
+        installAuditObjectFailure(failedId.toString());
+        try {
+            recoveryWorker.recoverStaleDispatches();
+        } finally {
+            removeAuditObjectFailure();
+        }
+
+        assertEquals(PaymentStatus.SENT_TO_BILLER, payments.findById(failedId).orElseThrow().status());
+        assertEquals(PaymentStatus.UNKNOWN, payments.findById(healthyId).orElseThrow().status());
+        assertEquals(3, count("SELECT count(*) FROM status_inquiry_attempts WHERE payment_id = ?", healthyId));
+        assertEquals(money("100.00"), wallet.balance(healthyFixture.walletId()).held());
+    }
+
+    @Test
+    void dispatchClaimCommitsStableCorrelationBeforeProviderAndOnlyOneCallerCanClaim() throws Exception {
+        var fixture = fixture(AccountRole.CUSTOMER, "200.00");
+        var admitted = admission.admit(new PayCommand(new QuoteId(fixture.quoteId()), "dispatch-once"),
+                fixture.actor());
+
+        var claims = concurrentlyClaim(admitted.payment().reference(), fixture.actor());
+        var claimed = claims.stream().filter(Optional::isPresent).map(Optional::orElseThrow).toList();
+        var first = claimed.getFirst();
+
+        assertEquals(PaymentStatus.SENT_TO_BILLER,
+                payments.findByPublicReference(admitted.payment().reference().value()).orElseThrow().status());
+        assertEquals(first.request().correlation().value(), first.reference().value());
+        assertEquals(1, claimed.size());
+        assertEquals(List.of(PaymentStatus.INITIATED, PaymentStatus.FUNDS_HELD, PaymentStatus.SENT_TO_BILLER),
+                history.findByIdPaymentIdOrderByIdSequenceNoAsc(first.paymentId().value()).stream()
+                        .map(PaymentStatusHistoryEntity::toStatus).toList());
+    }
+
+    @Test
+    void definitiveSuccessCapturesOncePublishesAfterCommitAndRejectsConflictingReplay() {
+        var fixture = fixture(AccountRole.CUSTOMER, "200.00");
+        var admitted = admission.admit(new PayCommand(new QuoteId(fixture.quoteId()), "outcome-success"),
+                fixture.actor());
+        dispatches.claim(admitted.payment().reference(), fixture.actor()).orElseThrow();
+        var evidence = outcome(fixture, admitted.payment().reference(),
+                PaymentUseCases.EvidenceKind.CONFIRMED, "provider-receipt-1");
+
+        var applied = outcomes.apply(evidence);
+        var replay = outcomes.apply(evidence);
+        var contradiction = outcomes.apply(outcome(fixture, admitted.payment().reference(),
+                PaymentUseCases.EvidenceKind.DEFINITIVELY_FAILED, "provider-refusal-2"));
+
+        assertEquals(PaymentUseCases.PaymentState.COMPLETED, applied.current().state());
+        assertEquals(PaymentUseCases.OutcomeDisposition.DUPLICATE, replay.disposition());
+        assertEquals(PaymentUseCases.OutcomeDisposition.CONFLICT, contradiction.disposition());
+        assertEquals(1, count("SELECT count(*) FROM financial_movements WHERE payment_id = ? AND kind = 'CAPTURE'",
+                paymentId(admitted)));
+        assertEquals(0, wallet.balance(fixture.walletId()).held().amount().compareTo(BigDecimal.ZERO));
+        assertEquals(1, count("SELECT count(*) FROM payment_notification_outcomes WHERE payment_id = ?",
+                paymentId(admitted)));
+    }
+
+    @Test
+    void agentSuccessAwardsAcceptedFeeCommissionExactlyOnce() {
+        var fixture = fixture(AccountRole.AGENT, "200.00");
+        var admitted = admission.admit(new PayCommand(new QuoteId(fixture.quoteId()), "agent-commission"),
+                fixture.actor());
+        dispatches.claim(admitted.payment().reference(), fixture.actor()).orElseThrow();
+        var evidence = outcome(fixture, admitted.payment().reference(),
+                PaymentUseCases.EvidenceKind.CONFIRMED, "provider-agent-receipt");
+
+        outcomes.apply(evidence);
+        outcomes.apply(evidence);
+
+        assertEquals(1, count("SELECT count(*) FROM commission_awards WHERE payment_id = ?", paymentId(admitted)));
+        assertEquals(1, count("SELECT count(*) FROM financial_movements WHERE payment_id = ? AND kind = 'COMMISSION'",
+                paymentId(admitted)));
+    }
+
+    @Test
+    void concurrentDuplicateSuccessOutcomesCaptureAndCommissionOnce() throws Exception {
+        var fixture = fixture(AccountRole.AGENT, "200.00");
+        var admitted = admission.admit(new PayCommand(new QuoteId(fixture.quoteId()), "concurrent-outcome"),
+                fixture.actor());
+        dispatches.claim(admitted.payment().reference(), fixture.actor()).orElseThrow();
+        var evidence = outcome(fixture, admitted.payment().reference(),
+                PaymentUseCases.EvidenceKind.CONFIRMED, "concurrent-provider-receipt");
+
+        var results = concurrentlyApplyOutcome(evidence);
+
+        assertEquals(1, results.stream().filter(result -> result.disposition()
+                == PaymentUseCases.OutcomeDisposition.APPLIED).count());
+        assertEquals(1, results.stream().filter(result -> result.disposition()
+                == PaymentUseCases.OutcomeDisposition.DUPLICATE).count());
+        assertEquals(1, count("SELECT count(*) FROM financial_movements WHERE payment_id = ? AND kind = 'CAPTURE'",
+                paymentId(admitted)));
+        assertEquals(1, count("SELECT count(*) FROM commission_awards WHERE payment_id = ?", paymentId(admitted)));
+    }
+
+    @Test
+    void completedDuplicateMustMatchReceiptReasonAndEvidenceWhileSourceMayDiffer() {
+        var fixture = fixture(AccountRole.CUSTOMER, "200.00");
+        var admitted = admission.admit(new PayCommand(new QuoteId(fixture.quoteId()), "material-replay"),
+                fixture.actor());
+        dispatches.claim(admitted.payment().reference(), fixture.actor()).orElseThrow();
+        var evidence = outcome(fixture, admitted.payment().reference(), PaymentUseCases.EvidenceKind.CONFIRMED,
+                "same-provider-evidence");
+
+        assertEquals(PaymentUseCases.OutcomeDisposition.APPLIED, outcomes.apply(evidence).disposition());
+        var statusChannelReplay = new PaymentUseCases.OutcomeEvidence(evidence.reference(), evidence.billerCode(),
+                PaymentUseCases.EvidenceSource.BILLER_STATUS_QUERY, evidence.kind(), evidence.reasonCode(),
+                evidence.evidenceRef(), evidence.observedAt().plusSeconds(1), evidence.correlationId(),
+                evidence.receiptReference());
+        assertEquals(PaymentUseCases.OutcomeDisposition.DUPLICATE, outcomes.apply(statusChannelReplay).disposition());
+
+        var changedReceipt = new PaymentUseCases.OutcomeEvidence(evidence.reference(), evidence.billerCode(),
+                evidence.source(), evidence.kind(), evidence.reasonCode(), evidence.evidenceRef(),
+                evidence.observedAt(), evidence.correlationId(), Optional.of("different-safe-receipt"));
+        var changedReason = new PaymentUseCases.OutcomeEvidence(evidence.reference(), evidence.billerCode(),
+                evidence.source(), evidence.kind(), "OTHER_CONFIRMED_REASON", evidence.evidenceRef(),
+                evidence.observedAt(), evidence.correlationId(), evidence.receiptReference());
+        var changedReference = new PaymentUseCases.OutcomeEvidence(evidence.reference(), evidence.billerCode(),
+                evidence.source(), evidence.kind(), evidence.reasonCode(), Optional.of("other-evidence-reference"),
+                evidence.observedAt(), evidence.correlationId(), evidence.receiptReference());
+
+        assertEquals(PaymentUseCases.OutcomeDisposition.CONFLICT, outcomes.apply(changedReceipt).disposition());
+        assertEquals(PaymentUseCases.OutcomeDisposition.CONFLICT, outcomes.apply(changedReason).disposition());
+        assertEquals(PaymentUseCases.OutcomeDisposition.CONFLICT, outcomes.apply(changedReference).disposition());
+        assertEquals(evidence.receiptReference(), admission.admit(new PayCommand(new QuoteId(fixture.quoteId()),
+                "material-replay"), fixture.actor()).payment().receiptReference());
+        assertEquals(1, count("SELECT count(*) FROM financial_movements WHERE payment_id = ? AND kind = 'CAPTURE'",
+                paymentId(admitted)));
+        assertEquals(1, count("SELECT count(*) FROM payment_notification_outcomes WHERE payment_id = ?",
+                paymentId(admitted)));
+    }
+
+    @Test
+    void auditFailureAfterCaptureAndCommissionRollsBackAllFinancialEffectsAndNotification() {
+        var fixture = fixture(AccountRole.AGENT, "200.00");
+        var admitted = admission.admit(new PayCommand(new QuoteId(fixture.quoteId()), "commission-rollback"),
+                fixture.actor());
+        dispatches.claim(admitted.payment().reference(), fixture.actor()).orElseThrow();
+        var id = paymentId(admitted);
+        installAuditActionFailure("AGENT_COMMISSION_AWARDED");
+        try {
+            assertThrows(RuntimeException.class, () -> outcomes.apply(outcome(fixture,
+                    admitted.payment().reference(), PaymentUseCases.EvidenceKind.CONFIRMED,
+                    "provider-rollback-receipt")));
+        } finally {
+            removeAuditActionFailure();
+        }
+
+        assertEquals(PaymentStatus.SENT_TO_BILLER, payments.findById(id).orElseThrow().status());
+        assertEquals(0, count("SELECT count(*) FROM financial_movements WHERE payment_id = ? AND kind = 'CAPTURE'", id));
+        assertEquals(0, count("SELECT count(*) FROM commission_awards WHERE payment_id = ?", id));
+        assertEquals(money("100.00"), wallet.balance(fixture.walletId()).held());
+        assertEquals(0, count("SELECT count(*) FROM payment_notification_outcomes WHERE payment_id = ?", id));
+    }
+
+    @Test
+    void auditFailureAfterReleaseRollsBackRefundLedgerHistoryAndNotification() {
+        var fixture = fixture(AccountRole.CUSTOMER, "200.00");
+        var admitted = admission.admit(new PayCommand(new QuoteId(fixture.quoteId()), "release-rollback"),
+                fixture.actor());
+        dispatches.claim(admitted.payment().reference(), fixture.actor()).orElseThrow();
+        var id = paymentId(admitted);
+        installAuditActionFailure("PAYMENT_HOLD_RELEASED");
+        try {
+            assertThrows(RuntimeException.class, () -> outcomes.apply(outcome(fixture,
+                    admitted.payment().reference(), PaymentUseCases.EvidenceKind.DEFINITIVELY_FAILED,
+                    "release-rollback-evidence")));
+        } finally {
+            removeAuditActionFailure();
+        }
+
+        assertEquals(PaymentStatus.SENT_TO_BILLER, payments.findById(id).orElseThrow().status());
+        assertEquals(0, count("SELECT count(*) FROM financial_movements WHERE payment_id = ? AND kind = 'RELEASE'", id));
+        assertEquals(money("100.00"), wallet.balance(fixture.walletId()).held());
+        assertEquals(0, count("SELECT count(*) FROM payment_notification_outcomes WHERE payment_id = ?", id));
+    }
+
+    @Test
+    void definitiveFailureReleasesFullHoldAndUnknownKeepsFundsHeldWithThreeDurableAttempts() {
+        var fixture = fixture(AccountRole.CUSTOMER, "200.00");
+        var admitted = admission.admit(new PayCommand(new QuoteId(fixture.quoteId()), "unknown-then-fail"),
+                fixture.actor());
+        dispatches.claim(admitted.payment().reference(), fixture.actor()).orElseThrow();
+        var uncertain = outcomes.apply(outcome(fixture, admitted.payment().reference(),
+                PaymentUseCases.EvidenceKind.UNCERTAIN, null));
+        var id = paymentId(admitted);
+        assertEquals(PaymentUseCases.PaymentState.UNKNOWN, uncertain.current().state());
+        assertEquals(3, count("SELECT count(*) FROM status_inquiry_attempts WHERE payment_id = ?", id));
+        assertEquals(money("100.00"), wallet.balance(fixture.walletId()).held());
+
+        testClock.setInstant(testClock.instant().plusSeconds(60));
+        var due = recovery.dueIds().stream().filter(attempt -> attempt.paymentId().equals(id)).findFirst()
+                .orElseThrow();
+        assertTrue(recovery.claim(due).isPresent());
+        outcomes.apply(recoveredOutcome(fixture, admitted.payment().reference(),
+                PaymentUseCases.EvidenceKind.DEFINITIVELY_FAILED, "provider-refusal-final"), Optional.of(due));
+
+        assertEquals(PaymentStatus.REFUNDED, payments.findById(id).orElseThrow().status());
+        assertEquals(1, count("SELECT count(*) FROM financial_movements WHERE payment_id = ? AND kind = 'RELEASE'", id));
+        assertEquals(money("200.00"), wallet.balance(fixture.walletId()).available());
+        assertEquals(0, wallet.balance(fixture.walletId()).held().amount().compareTo(BigDecimal.ZERO));
+        assertEquals(1, count("SELECT count(*) FROM payment_notification_outcomes WHERE payment_id = ?", id));
+        assertEquals("DEFINITIVELY_FAILED", jdbc.queryForObject(
+                "SELECT outcome FROM status_inquiry_attempts WHERE payment_id = ? AND attempt_no = ?",
+                String.class, id, due.attemptNo()));
+    }
+
+    @Test
+    void unknownPaymentRecoversToSuccessAndFinishesItsClaimWithTheFinancialOutcome() {
+        var fixture = fixture(AccountRole.CUSTOMER, "200.00");
+        var admitted = admission.admit(new PayCommand(new QuoteId(fixture.quoteId()), "unknown-then-success"),
+                fixture.actor());
+        dispatches.claim(admitted.payment().reference(), fixture.actor()).orElseThrow();
+        outcomes.apply(outcome(fixture, admitted.payment().reference(), PaymentUseCases.EvidenceKind.UNCERTAIN, null));
+        testClock.setInstant(testClock.instant().plusSeconds(60));
+        var paymentId = paymentId(admitted);
+        var due = recovery.dueIds().stream().filter(attempt -> attempt.paymentId().equals(paymentId)).findFirst()
+                .orElseThrow();
+        assertTrue(recovery.claim(due).isPresent());
+
+        var result = outcomes.apply(recoveredOutcome(fixture, admitted.payment().reference(),
+                PaymentUseCases.EvidenceKind.CONFIRMED, "recovered-success-evidence"), Optional.of(due));
+
+        var id = paymentId(admitted);
+        assertEquals(PaymentUseCases.PaymentState.COMPLETED, result.current().state());
+        assertEquals(1, count("SELECT count(*) FROM financial_movements WHERE payment_id = ? AND kind = 'CAPTURE'", id));
+        assertEquals(0, wallet.balance(fixture.walletId()).held().amount().compareTo(BigDecimal.ZERO));
+        assertEquals("CONFIRMED", jdbc.queryForObject(
+                "SELECT outcome FROM status_inquiry_attempts WHERE payment_id = ? AND attempt_no = ?",
+                String.class, id, due.attemptNo()));
+        assertEquals(1, count("SELECT count(*) FROM payment_notification_outcomes WHERE payment_id = ?", id));
+    }
+
+    @Test
+    void pendingSubmissionWithoutEvidenceBecomesUnknownAndLaterPendingCannotPromoteIt() {
+        var fixture = fixture(AccountRole.CUSTOMER, "200.00");
+        var admitted = admit(fixture, "unproven-pending");
+        var reference = admitted.payment().reference();
+        dispatches.claim(reference, fixture.actor()).orElseThrow();
+        var uncertain = outcomes.apply(outcome(fixture, reference, PaymentUseCases.EvidenceKind.PENDING, null));
+        assertEquals(PaymentUseCases.PaymentState.UNKNOWN, uncertain.current().state());
+        var id = paymentId(admitted);
+        testClock.setInstant(testClock.instant().plusSeconds(60));
+        var attempt = new StatusInquiryAttemptEntity.Id(id, 1);
+        assertTrue(recovery.claim(attempt).isPresent());
+
+        var pending = outcomes.apply(recoveredOutcome(fixture, reference, PaymentUseCases.EvidenceKind.PENDING,
+                "nonfinal-status"), Optional.of(attempt));
+        assertEquals(PaymentUseCases.OutcomeDisposition.NO_CHANGE, pending.disposition());
+        assertEquals(PaymentUseCases.PaymentState.UNKNOWN, pending.current().state());
+        assertEquals(PaymentUseCases.PaymentState.UNKNOWN, outcomes.apply(outcome(fixture, reference,
+                PaymentUseCases.EvidenceKind.PENDING, "late-acceptance")).current().state());
+        assertEquals(3, count("SELECT count(*) FROM status_inquiry_attempts WHERE payment_id = ?", id));
+        assertEquals(money("100.00"), wallet.balance(fixture.walletId()).held());
+    }
+
+    @Test
+    void acceptedRecoveryExhaustionRetainsHoldAndConcurrentDefinitiveEvidenceSettlesOnce() throws Exception {
+        var fixture = fixture(AccountRole.AGENT, "200.00");
+        var admitted = admit(fixture, "async-exhausted");
+        var reference = admitted.payment().reference();
+        dispatches.claim(reference, fixture.actor()).orElseThrow();
+        var accepted = outcome(fixture, reference, PaymentUseCases.EvidenceKind.PENDING, "validated-acceptance");
+        assertEquals(PaymentUseCases.PaymentState.SENT_TO_BILLER, outcomes.apply(accepted).current().state());
+
+        var id = paymentId(admitted);
+        testClock.setInstant(testClock.instant().plus(Duration.ofMinutes(20)));
+        for (var attemptNo = 1; attemptNo <= 3; attemptNo++) {
+            var attempt = new StatusInquiryAttemptEntity.Id(id, attemptNo);
+            assertEquals(List.of(attempt), recovery.dueIds().stream()
+                    .filter(candidate -> candidate.paymentId().equals(id)).toList());
+            assertTrue(recovery.claim(attempt).isPresent());
+            var kind = attemptNo == 1 ? PaymentUseCases.EvidenceKind.PENDING : PaymentUseCases.EvidenceKind.UNCERTAIN;
+            var result = outcomes.apply(recoveredOutcome(fixture, reference, kind, null), Optional.of(attempt));
+            assertEquals(PaymentUseCases.OutcomeDisposition.NO_CHANGE, result.disposition());
+            assertEquals(PaymentUseCases.PaymentState.SENT_TO_BILLER, result.current().state());
+        }
+        assertFalse(recovery.staleDispatchIds().contains(id));
+        assertTrue(recovery.dueIds().stream().noneMatch(candidate -> candidate.paymentId().equals(id)));
+        assertEquals(money("100.00"), wallet.balance(fixture.walletId()).held());
+        assertEquals(0, count("SELECT count(*) FROM financial_movements WHERE payment_id = ? "
+                + "AND kind IN ('CAPTURE', 'RELEASE', 'COMMISSION')", id));
+        assertEquals(0, count("SELECT count(*) FROM payment_notification_outcomes WHERE payment_id = ?", id));
+
+        var success = recoveredOutcome(fixture, reference, PaymentUseCases.EvidenceKind.CONFIRMED, "async-final");
+        var results = concurrentlyApplyOutcome(success);
+        assertEquals(1, results.stream().filter(result -> result.disposition()
+                == PaymentUseCases.OutcomeDisposition.APPLIED).count());
+        assertEquals(1, results.stream().filter(result -> result.disposition()
+                == PaymentUseCases.OutcomeDisposition.DUPLICATE).count());
+        assertEquals(1, count("SELECT count(*) FROM financial_movements WHERE payment_id = ? AND kind = 'CAPTURE'", id));
+        assertEquals(1, count("SELECT count(*) FROM commission_awards WHERE payment_id = ?", id));
+        assertEquals(PaymentUseCases.PaymentState.COMPLETED, outcomes.apply(accepted).current().state());
+        assertEquals(PaymentUseCases.OutcomeDisposition.CONFLICT, outcomes.apply(recoveredOutcome(fixture, reference,
+                PaymentUseCases.EvidenceKind.DEFINITIVELY_FAILED, "contradictory-async-final")).disposition());
+        assertEquals(0, count("SELECT count(*) FROM financial_movements WHERE payment_id = ? AND kind = 'RELEASE'", id));
+    }
+
+    @Test
+    void recoveryExhaustionLeavesUnknownAndTheOriginalHoldIntact() {
+        var fixture = fixture(AccountRole.CUSTOMER, "200.00");
+        var admitted = admission.admit(new PayCommand(new QuoteId(fixture.quoteId()), "unknown-exhaustion"),
+                fixture.actor());
+        dispatches.claim(admitted.payment().reference(), fixture.actor()).orElseThrow();
+        outcomes.apply(outcome(fixture, admitted.payment().reference(), PaymentUseCases.EvidenceKind.UNCERTAIN, null));
+
+        for (int attemptNo = 1; attemptNo <= 3; attemptNo++) {
+            testClock.setInstant(testClock.instant().plus(Duration.ofMinutes(20)));
+            var attemptNumber = attemptNo;
+            var paymentId = paymentId(admitted);
+            var due = recovery.dueIds().stream().filter(id -> id.paymentId().equals(paymentId)
+                            && id.attemptNo() == attemptNumber)
+                    .findFirst().orElseThrow();
+            assertTrue(recovery.claim(due).isPresent());
+            testClock.setInstant(testClock.instant().plus(Duration.ofMinutes(2)).plusSeconds(1));
+            assertTrue(recovery.claim(due).isEmpty());
+        }
+
+        var id = paymentId(admitted);
+        var pendingDue = recovery.dueIds().stream().filter(due -> due.paymentId().equals(id)).toList();
+        assertTrue(pendingDue.isEmpty(), () -> "pending due attempts: " + pendingDue);
+        assertEquals(PaymentStatus.UNKNOWN, payments.findById(id).orElseThrow().status());
+        assertEquals(money("100.00"), wallet.balance(fixture.walletId()).held());
+        assertEquals(3, count("SELECT count(*) FROM status_inquiry_attempts WHERE payment_id = ? AND outcome = 'UNCERTAIN'",
+                id));
+        assertEquals(0, count("SELECT count(*) FROM financial_movements WHERE payment_id = ? "
+                + "AND kind IN ('CAPTURE', 'RELEASE')", id));
+        assertEquals(0, count("SELECT count(*) FROM payment_notification_outcomes WHERE payment_id = ?", id));
+    }
+
+    @Test
+    void terminalRecoveryAttemptsCannotStarveEligibleUnknownPaymentsInTheConfiguredBatch() {
+        var baseInstant = Instant.parse("2020-01-01T00:00:00Z");
+        testClock.setInstant(baseInstant);
+        var terminalPaymentIds = new java.util.HashSet<UUID>();
+        for (int index = 0; index < 17; index++) {
+            var fixture = fixture(AccountRole.CUSTOMER, "200.00");
+            var admitted = admission.admit(new PayCommand(new QuoteId(fixture.quoteId()),
+                    "terminal-batch-" + index), fixture.actor());
+            dispatches.claim(admitted.payment().reference(), fixture.actor()).orElseThrow();
+            outcomes.apply(outcome(fixture, admitted.payment().reference(),
+                    PaymentUseCases.EvidenceKind.UNCERTAIN, null));
+            var terminal = outcomes.apply(outcome(fixture, admitted.payment().reference(),
+                    PaymentUseCases.EvidenceKind.CONFIRMED, "late-confirmation-" + index));
+            assertEquals(PaymentUseCases.PaymentState.COMPLETED, terminal.current().state());
+            terminalPaymentIds.add(paymentId(admitted));
+        }
+
+        testClock.setInstant(baseInstant.plus(Duration.ofMinutes(16)));
+        assertEquals(51, count("SELECT count(*) FROM status_inquiry_attempts attempt "
+                + "JOIN payments payment ON payment.payment_id = attempt.payment_id "
+                + "WHERE payment.status = 'COMPLETED' AND attempt.due_at <= ? AND attempt.finished_at IS NULL",
+                java.sql.Timestamp.from(testClock.instant())));
+
+        var firstFixture = fixture(AccountRole.CUSTOMER, "200.00");
+        var first = admission.admit(new PayCommand(new QuoteId(firstFixture.quoteId()), "eligible-first"),
+                firstFixture.actor());
+        dispatches.claim(first.payment().reference(), firstFixture.actor()).orElseThrow();
+        outcomes.apply(outcome(firstFixture, first.payment().reference(),
+                PaymentUseCases.EvidenceKind.UNCERTAIN, null));
+
+        testClock.setInstant(testClock.instant().plusSeconds(1));
+        var secondFixture = fixture(AccountRole.CUSTOMER, "200.00");
+        var second = admission.admit(new PayCommand(new QuoteId(secondFixture.quoteId()), "eligible-second"),
+                secondFixture.actor());
+        dispatches.claim(second.payment().reference(), secondFixture.actor()).orElseThrow();
+        outcomes.apply(outcome(secondFixture, second.payment().reference(),
+                PaymentUseCases.EvidenceKind.UNCERTAIN, null));
+
+        testClock.setInstant(testClock.instant().plusSeconds(61));
+        var expected = List.of(
+                new StatusInquiryAttemptEntity.Id(paymentId(first), 1),
+                new StatusInquiryAttemptEntity.Id(paymentId(second), 1));
+
+        var selected = recovery.dueIds();
+
+        assertTrue(selected.contains(expected.getFirst()),
+                "the bounded batch must include a due UNKNOWN payment after terminal recovery rows");
+        assertEquals(expected, selected,
+                "selection must exclude terminal payments and preserve deterministic due-attempt order");
+        assertTrue(selected.stream().noneMatch(id -> terminalPaymentIds.contains(id.paymentId())));
+    }
+
+    @Test
+    void dueSelectionExcludesLeasedAttemptsAndTheirLaterAttemptsButIncludesOtherEligiblePayments() {
+        var baseInstant = Instant.parse("2019-12-01T00:00:00Z");
+        testClock.setInstant(baseInstant);
+        var blockedFixture = fixture(AccountRole.CUSTOMER, "200.00");
+        var blocked = admission.admit(new PayCommand(new QuoteId(blockedFixture.quoteId()), "lease-fence"),
+                blockedFixture.actor());
+        dispatches.claim(blocked.payment().reference(), blockedFixture.actor()).orElseThrow();
+        outcomes.apply(outcome(blockedFixture, blocked.payment().reference(),
+                PaymentUseCases.EvidenceKind.UNCERTAIN, null));
+        var blockedPaymentId = paymentId(blocked);
+        var attemptOne = new StatusInquiryAttemptEntity.Id(blockedPaymentId, 1);
+
+        testClock.setInstant(baseInstant.plusSeconds(60));
+        assertEquals(List.of(attemptOne), recovery.dueIds(), "attempts two and three are not due yet");
+        assertTrue(recovery.claim(attemptOne).isPresent());
+        assertTrue(recovery.claim(attemptOne).isEmpty(), "an active claim cannot be claimed twice");
+        assertTrue(recovery.dueIds().isEmpty(), "the active lease is not an inquiry candidate");
+
+        var extendedLease = testClock.instant().plus(Duration.ofMinutes(10));
+        jdbc.update("UPDATE status_inquiry_attempts SET lease_until = ? WHERE payment_id = ? AND attempt_no = 1",
+                java.sql.Timestamp.from(extendedLease), blockedPaymentId);
+        testClock.setInstant(baseInstant.plus(Duration.ofMinutes(6)));
+
+        var eligibleFixture = fixture(AccountRole.CUSTOMER, "200.00");
+        var eligible = admission.admit(new PayCommand(new QuoteId(eligibleFixture.quoteId()), "lease-progress"),
+                eligibleFixture.actor());
+        dispatches.claim(eligible.payment().reference(), eligibleFixture.actor()).orElseThrow();
+        outcomes.apply(outcome(eligibleFixture, eligible.payment().reference(),
+                PaymentUseCases.EvidenceKind.UNCERTAIN, null));
+        testClock.setInstant(testClock.instant().plusSeconds(61));
+
+        assertEquals(List.of(new StatusInquiryAttemptEntity.Id(paymentId(eligible), 1)), recovery.dueIds(),
+                "a leased earlier attempt must not let its later attempt block another payment");
+        assertEquals(money("100.00"), wallet.balance(blockedFixture.walletId()).held());
+        assertEquals(money("100.00"), wallet.balance(eligibleFixture.walletId()).held());
+    }
+
+    @Test
+    void overdueRecoveryAttemptsSerializeAndExpiredLeaseConsumesOnlyItsAttempt() throws Exception {
+        var fixture = fixture(AccountRole.CUSTOMER, "200.00");
+        var admitted = admission.admit(new PayCommand(new QuoteId(fixture.quoteId()), "ordered-overdue"),
+                fixture.actor());
+        dispatches.claim(admitted.payment().reference(), fixture.actor()).orElseThrow();
+        outcomes.apply(outcome(fixture, admitted.payment().reference(), PaymentUseCases.EvidenceKind.UNCERTAIN, null));
+        testClock.setInstant(testClock.instant().plus(Duration.ofMinutes(20)));
+        var paymentId = paymentId(admitted);
+        var attemptOne = new StatusInquiryAttemptEntity.Id(paymentId, 1);
+        var attemptTwo = new StatusInquiryAttemptEntity.Id(paymentId, 2);
+        assertEquals(List.of(attemptOne), recovery.dueIds().stream()
+                        .filter(id -> id.paymentId().equals(paymentId)).toList(),
+                "the batch exposes only the earliest unfinished attempt for a payment");
+
+        var claims = concurrentlyInquiryClaim(attemptOne, attemptTwo);
+
+        assertEquals(1, claims.stream().filter(Optional::isPresent).count());
+        assertTrue(claims.stream().filter(Optional::isPresent).map(Optional::orElseThrow)
+                .allMatch(claim -> claim.id().attemptNo() == 1));
+        assertTrue(recovery.claim(attemptTwo).isEmpty(), "a valid attempt-one lease fences attempt two");
+        testClock.setInstant(testClock.instant().plus(Duration.ofMinutes(2)).plusSeconds(1));
+        var secondClaim = recovery.claim(attemptTwo);
+        assertTrue(secondClaim.isPresent(), "after attempt one expires, the overdue next attempt may proceed");
+        assertEquals("UNCERTAIN", jdbc.queryForObject(
+                "SELECT outcome FROM status_inquiry_attempts WHERE payment_id = ? AND attempt_no = 1",
+                String.class, paymentId));
+        assertEquals(2, secondClaim.orElseThrow().id().attemptNo());
+        assertTrue(dispatches.claim(admitted.payment().reference(), fixture.actor()).isEmpty(),
+                "recovery never resubmits the original provider payment");
+    }
+
+    @Test
+    void recoveryEvidenceMustMatchClaimAndLateEvidenceCannotOverwriteFinishedAttempt() {
+        var firstFixture = fixture(AccountRole.CUSTOMER, "200.00");
+        var secondFixture = fixture(AccountRole.CUSTOMER, "200.00");
+        var first = admit(firstFixture, "recovery-owner");
+        var second = admit(secondFixture, "recovery-target");
+        dispatches.claim(first.payment().reference(), firstFixture.actor()).orElseThrow();
+        dispatches.claim(second.payment().reference(), secondFixture.actor()).orElseThrow();
+        outcomes.apply(outcome(firstFixture, first.payment().reference(), PaymentUseCases.EvidenceKind.UNCERTAIN, null));
+        outcomes.apply(outcome(secondFixture, second.payment().reference(), PaymentUseCases.EvidenceKind.UNCERTAIN, null));
+        testClock.setInstant(testClock.instant().plusSeconds(60));
+        var firstId = paymentId(first);
+        var secondId = paymentId(second);
+        var firstAttempt = recovery.dueIds().stream().filter(id -> id.paymentId().equals(firstId)).findFirst()
+                .orElseThrow();
+        var secondAttempt = recovery.dueIds().stream().filter(id -> id.paymentId().equals(secondId)).findFirst()
+                .orElseThrow();
+        assertTrue(recovery.claim(firstAttempt).isPresent());
+
+        var mismatched = outcomes.apply(recoveredOutcome(secondFixture, second.payment().reference(),
+                PaymentUseCases.EvidenceKind.CONFIRMED, "wrong-payment-attempt"), Optional.of(firstAttempt));
+        var unclaimed = outcomes.apply(recoveredOutcome(secondFixture, second.payment().reference(),
+                PaymentUseCases.EvidenceKind.CONFIRMED, "unclaimed-attempt"), Optional.of(secondAttempt));
+
+        assertEquals(PaymentUseCases.OutcomeDisposition.CONFLICT, mismatched.disposition());
+        assertEquals(PaymentUseCases.OutcomeDisposition.CONFLICT, unclaimed.disposition());
+        assertEquals("UNKNOWN", jdbc.queryForObject("SELECT status FROM payments WHERE payment_id = ?",
+                String.class, secondId));
+        assertEquals(null, jdbc.queryForObject(
+                "SELECT outcome FROM status_inquiry_attempts WHERE payment_id = ? AND attempt_no = 1",
+                String.class, firstId));
+        assertEquals(money("100.00"), wallet.balance(secondFixture.walletId()).held());
+
+        testClock.setInstant(testClock.instant().plus(Duration.ofMinutes(2)).plusSeconds(1));
+        assertTrue(recovery.claim(firstAttempt).isEmpty());
+        var late = outcomes.apply(recoveredOutcome(firstFixture, first.payment().reference(),
+                PaymentUseCases.EvidenceKind.CONFIRMED, "late-but-authoritative"), Optional.of(firstAttempt));
+
+        assertEquals(PaymentUseCases.OutcomeDisposition.APPLIED, late.disposition());
+        assertEquals("UNCERTAIN", jdbc.queryForObject(
+                "SELECT outcome FROM status_inquiry_attempts WHERE payment_id = ? AND attempt_no = 1",
+                String.class, firstId));
+        assertEquals(PaymentStatus.COMPLETED, payments.findById(firstId).orElseThrow().status());
+        assertEquals(1, count("SELECT count(*) FROM financial_movements WHERE payment_id = ? AND kind = 'CAPTURE'",
+                firstId));
+    }
+
+    @Test
+    void conflictingRecoveryEvidenceDoesNotFinishItsActiveAttempt() {
+        var fixture = fixture(AccountRole.CUSTOMER, "200.00");
+        var admitted = admit(fixture, "conflicting-recovery-evidence");
+        dispatches.claim(admitted.payment().reference(), fixture.actor()).orElseThrow();
+        outcomes.apply(outcome(fixture, admitted.payment().reference(), PaymentUseCases.EvidenceKind.UNCERTAIN, null));
+
+        testClock.setInstant(testClock.instant().plusSeconds(61));
+        var id = paymentId(admitted);
+        var attempt = recovery.dueIds().stream().filter(candidate -> candidate.paymentId().equals(id)).findFirst()
+                .orElseThrow();
+        assertTrue(recovery.claim(attempt).isPresent());
+
+        var submission = outcomes.apply(outcome(fixture, admitted.payment().reference(),
+                PaymentUseCases.EvidenceKind.CONFIRMED, "authoritative-submission-evidence"));
+        var rejectedInquiry = outcomes.apply(recoveredOutcome(fixture, admitted.payment().reference(),
+                PaymentUseCases.EvidenceKind.DEFINITIVELY_FAILED, "contradictory-status-evidence"),
+                Optional.of(attempt));
+
+        assertEquals(PaymentUseCases.OutcomeDisposition.APPLIED, submission.disposition());
+        assertEquals(PaymentUseCases.OutcomeDisposition.CONFLICT, rejectedInquiry.disposition());
+        assertEquals(PaymentStatus.COMPLETED, payments.findById(id).orElseThrow().status());
+        assertEquals(null, jdbc.queryForObject(
+                "SELECT outcome FROM status_inquiry_attempts WHERE payment_id = ? AND attempt_no = 1",
+                String.class, id));
+        assertEquals(null, jdbc.queryForObject(
+                "SELECT finished_at FROM status_inquiry_attempts WHERE payment_id = ? AND attempt_no = 1",
+                java.time.OffsetDateTime.class, id));
+        assertEquals(0, wallet.balance(fixture.walletId()).held().amount().compareTo(BigDecimal.ZERO));
+        assertEquals(1, count("SELECT count(*) FROM financial_movements WHERE payment_id = ? AND kind = 'CAPTURE'",
+                id));
+        assertEquals(0, count("SELECT count(*) FROM financial_movements WHERE payment_id = ? AND kind = 'RELEASE'",
+                id));
+    }
+
+    @Test
+    void concurrentRecoveryEvidenceAppliesOneFinancialOutcomeAndPreservesAttemptCompletion() throws Exception {
+        var fixture = fixture(AccountRole.CUSTOMER, "200.00");
+        var admitted = admission.admit(new PayCommand(new QuoteId(fixture.quoteId()), "recovery-concurrent"),
+                fixture.actor());
+        dispatches.claim(admitted.payment().reference(), fixture.actor()).orElseThrow();
+        outcomes.apply(outcome(fixture, admitted.payment().reference(), PaymentUseCases.EvidenceKind.UNCERTAIN, null));
+        testClock.setInstant(testClock.instant().plusSeconds(60));
+        var id = paymentId(admitted);
+        var attempt = recovery.dueIds().stream().filter(candidate -> candidate.paymentId().equals(id)).findFirst()
+                .orElseThrow();
+        assertTrue(recovery.claim(attempt).isPresent());
+        var evidence = recoveredOutcome(fixture, admitted.payment().reference(),
+                PaymentUseCases.EvidenceKind.CONFIRMED, "concurrent-recovery-evidence");
+
+        var results = concurrentlyApplyRecoveryOutcome(evidence, attempt);
+
+        assertEquals(1, results.stream().filter(result -> result.disposition()
+                == PaymentUseCases.OutcomeDisposition.APPLIED).count());
+        assertEquals(1, results.stream().filter(result -> result.disposition()
+                == PaymentUseCases.OutcomeDisposition.DUPLICATE).count());
+        assertEquals("CONFIRMED", jdbc.queryForObject(
+                "SELECT outcome FROM status_inquiry_attempts WHERE payment_id = ? AND attempt_no = 1",
+                String.class, id));
+        assertEquals(1, count("SELECT count(*) FROM financial_movements WHERE payment_id = ? AND kind = 'CAPTURE'", id));
+    }
+
+    @Test
+    void staleDispatchRecoversByStatusOnlyAndExpiredInquiryClaimConsumesOneBoundedAttempt() {
+        var fixture = fixture(AccountRole.CUSTOMER, "200.00");
+        var admitted = admission.admit(new PayCommand(new QuoteId(fixture.quoteId()), "crash-after-claim"),
+                fixture.actor());
+        var submission = dispatches.claim(admitted.payment().reference(), fixture.actor()).orElseThrow();
+        var correlation = submission.request().correlation().value();
+
+        testClock.setInstant(testClock.instant().plusSeconds(16));
+        assertTrue(recovery.moveStaleDispatchToUnknown(submission.paymentId().value()));
+        assertEquals(PaymentStatus.UNKNOWN,
+                payments.findById(submission.paymentId().value()).orElseThrow().status());
+        assertEquals(correlation, payments.findById(submission.paymentId().value()).orElseThrow()
+                .providerCorrelation());
+        assertEquals(3, count("SELECT count(*) FROM status_inquiry_attempts WHERE payment_id = ?",
+                submission.paymentId().value()));
+
+        testClock.setInstant(testClock.instant().plusSeconds(60));
+        var due = recovery.dueIds().getFirst();
+        assertTrue(recovery.claim(due).isPresent());
+        assertTrue(recovery.claim(due).isEmpty());
+        testClock.setInstant(testClock.instant().plus(Duration.ofMinutes(2)).plusSeconds(1));
+        assertTrue(recovery.claim(due).isEmpty());
+        assertEquals("UNCERTAIN", jdbc.queryForObject(
+                "SELECT outcome FROM status_inquiry_attempts WHERE payment_id = ? AND attempt_no = ?",
+                String.class, due.paymentId(), due.attemptNo()));
+        assertEquals(money("100.00"), wallet.balance(fixture.walletId()).held());
     }
 
     @Test
@@ -791,6 +1449,33 @@ class PaymentAdmissionIT {
         jdbc.execute("DROP FUNCTION reject_payment_audit()");
     }
 
+    private void installAuditActionFailure(String action) {
+        jdbc.execute("CREATE FUNCTION reject_selected_payment_audit() RETURNS trigger LANGUAGE plpgsql AS $$ "
+                + "BEGIN IF NEW.action = '" + action + "' THEN RAISE EXCEPTION 'payment audit rejected'; END IF; "
+                + "RETURN NEW; END $$");
+        jdbc.execute("CREATE TRIGGER reject_selected_payment_audit_trigger BEFORE INSERT ON audit_log_entries "
+                + "FOR EACH ROW EXECUTE FUNCTION reject_selected_payment_audit()");
+    }
+
+    private void installAuditObjectFailure(String paymentId) {
+        jdbc.execute("CREATE FUNCTION reject_selected_payment_object() RETURNS trigger LANGUAGE plpgsql AS $$ "
+                + "BEGIN IF NEW.object_reference = '" + paymentId
+                + "' THEN RAISE EXCEPTION 'selected payment audit rejected'; END IF; "
+                + "RETURN NEW; END $$");
+        jdbc.execute("CREATE TRIGGER reject_selected_payment_object_trigger BEFORE INSERT ON audit_log_entries "
+                + "FOR EACH ROW EXECUTE FUNCTION reject_selected_payment_object()");
+    }
+
+    private void removeAuditObjectFailure() {
+        jdbc.execute("DROP TRIGGER reject_selected_payment_object_trigger ON audit_log_entries");
+        jdbc.execute("DROP FUNCTION reject_selected_payment_object()");
+    }
+
+    private void removeAuditActionFailure() {
+        jdbc.execute("DROP TRIGGER reject_selected_payment_audit_trigger ON audit_log_entries");
+        jdbc.execute("DROP FUNCTION reject_selected_payment_audit()");
+    }
+
     private Fixture fixture(AccountRole role, String funds) {
         return fixture(role, funds, VerificationLevel.BASIC, "97.50", "2.50");
     }
@@ -991,6 +1676,70 @@ class PaymentAdmissionIT {
         }
     }
 
+    private List<Optional<PaymentDispatchTransactions.Submission>> concurrentlyClaim(
+            PaymentUseCases.PaymentReference reference, Authenticated actor) throws Exception {
+        var barrier = new CyclicBarrier(2);
+        try (var executor = Executors.newFixedThreadPool(2)) {
+            var first = executor.submit(() -> {
+                barrier.await(5, TimeUnit.SECONDS);
+                return dispatches.claim(reference, actor);
+            });
+            var second = executor.submit(() -> {
+                barrier.await(5, TimeUnit.SECONDS);
+                return dispatches.claim(reference, actor);
+            });
+            return List.of(first.get(5, TimeUnit.SECONDS), second.get(5, TimeUnit.SECONDS));
+        }
+    }
+
+    private List<PaymentUseCases.OutcomeResult> concurrentlyApplyOutcome(
+            PaymentUseCases.OutcomeEvidence evidence) throws Exception {
+        var barrier = new CyclicBarrier(2);
+        try (var executor = Executors.newFixedThreadPool(2)) {
+            var first = executor.submit(() -> {
+                barrier.await(5, TimeUnit.SECONDS);
+                return outcomes.apply(evidence);
+            });
+            var second = executor.submit(() -> {
+                barrier.await(5, TimeUnit.SECONDS);
+                return outcomes.apply(evidence);
+            });
+            return List.of(first.get(5, TimeUnit.SECONDS), second.get(5, TimeUnit.SECONDS));
+        }
+    }
+
+    private List<Optional<PaymentRecoveryTransactions.InquiryClaim>> concurrentlyInquiryClaim(
+            StatusInquiryAttemptEntity.Id firstId, StatusInquiryAttemptEntity.Id secondId) throws Exception {
+        var barrier = new CyclicBarrier(2);
+        try (var executor = Executors.newFixedThreadPool(2)) {
+            var first = executor.submit(() -> {
+                barrier.await(5, TimeUnit.SECONDS);
+                return recovery.claim(firstId);
+            });
+            var second = executor.submit(() -> {
+                barrier.await(5, TimeUnit.SECONDS);
+                return recovery.claim(secondId);
+            });
+            return List.of(first.get(5, TimeUnit.SECONDS), second.get(5, TimeUnit.SECONDS));
+        }
+    }
+
+    private List<PaymentUseCases.OutcomeResult> concurrentlyApplyRecoveryOutcome(
+            PaymentUseCases.OutcomeEvidence evidence, StatusInquiryAttemptEntity.Id attempt) throws Exception {
+        var barrier = new CyclicBarrier(2);
+        try (var executor = Executors.newFixedThreadPool(2)) {
+            var first = executor.submit(() -> {
+                barrier.await(5, TimeUnit.SECONDS);
+                return outcomes.apply(evidence, Optional.of(attempt));
+            });
+            var second = executor.submit(() -> {
+                barrier.await(5, TimeUnit.SECONDS);
+                return outcomes.apply(evidence, Optional.of(attempt));
+            });
+            return List.of(first.get(5, TimeUnit.SECONDS), second.get(5, TimeUnit.SECONDS));
+        }
+    }
+
     private <T> T inTransaction(Supplier<T> work) {
         return new TransactionTemplate(transactionManager).execute(status -> work.get());
     }
@@ -1002,6 +1751,30 @@ class PaymentAdmissionIT {
 
     private static UUID paymentId(PayResult result) {
         return UUID.fromString(result.payment().reference().value().substring(4));
+    }
+
+    private PaymentUseCases.OutcomeEvidence outcome(Fixture fixture, PaymentUseCases.PaymentReference reference,
+            PaymentUseCases.EvidenceKind kind, String evidenceRef) {
+        var receipt = kind == PaymentUseCases.EvidenceKind.CONFIRMED
+                ? Optional.of("SAFE-RECEIPT-" + UUID.nameUUIDFromBytes(
+                        Objects.requireNonNull(evidenceRef).getBytes(java.nio.charset.StandardCharsets.UTF_8)))
+                : Optional.<String>empty();
+        return new PaymentUseCases.OutcomeEvidence(reference, fixture.billerCode(),
+                PaymentUseCases.EvidenceSource.BILLER_SUBMISSION, kind,
+                kind == PaymentUseCases.EvidenceKind.DEFINITIVELY_FAILED ? "BILLER_DECLINED" : "CONFIRMED",
+                Optional.ofNullable(evidenceRef), testClock.instant(), fixture.actor().correlationId(), receipt);
+    }
+
+    private PaymentUseCases.OutcomeEvidence recoveredOutcome(Fixture fixture,
+            PaymentUseCases.PaymentReference reference, PaymentUseCases.EvidenceKind kind, String evidenceRef) {
+        var receipt = kind == PaymentUseCases.EvidenceKind.CONFIRMED
+                ? Optional.of("SAFE-RECEIPT-" + UUID.nameUUIDFromBytes(
+                        Objects.requireNonNull(evidenceRef).getBytes(java.nio.charset.StandardCharsets.UTF_8)))
+                : Optional.<String>empty();
+        return new PaymentUseCases.OutcomeEvidence(reference, fixture.billerCode(),
+                PaymentUseCases.EvidenceSource.BILLER_STATUS_QUERY, kind,
+                kind == PaymentUseCases.EvidenceKind.DEFINITIVELY_FAILED ? "BILLER_DECLINED" : "CONFIRMED",
+                Optional.ofNullable(evidenceRef), testClock.instant(), fixture.actor().correlationId(), receipt);
     }
 
     private void seedFunds(WalletId walletId, String amountValue) {

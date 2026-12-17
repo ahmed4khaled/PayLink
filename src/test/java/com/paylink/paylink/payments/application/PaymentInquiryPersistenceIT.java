@@ -599,6 +599,16 @@ class PaymentInquiryPersistenceIT {
             public BillerResult inquireStatus(ProviderCorrelation correlation) {
                 throw new UnsupportedOperationException();
             }
+
+            @Override
+            public Duration paymentSubmissionTimeout() {
+                return Duration.ofSeconds(10);
+            }
+
+            @Override
+            public Duration statusQueryTimeout() {
+                return Duration.ofSeconds(5);
+            }
         };
     }
 
@@ -673,6 +683,16 @@ class PaymentInquiryPersistenceIT {
         public BillerResult inquireStatus(ProviderCorrelation correlation) {
             statusCalls.incrementAndGet();
             throw new UnsupportedOperationException("inquireStatus must not be called during inquiry");
+        }
+
+        @Override
+        public Duration paymentSubmissionTimeout() {
+            return Duration.ofSeconds(10);
+        }
+
+        @Override
+        public Duration statusQueryTimeout() {
+            return Duration.ofSeconds(5);
         }
     }
 }
