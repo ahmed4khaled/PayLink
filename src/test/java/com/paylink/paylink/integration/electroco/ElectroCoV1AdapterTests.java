@@ -113,6 +113,13 @@ class ElectroCoV1AdapterTests {
     }
 
     @Test
+    void pendingWithoutProofIsOnlyValidAsAnInconclusiveStatus() {
+        responseBody.set(paymentResponse("PENDING", CORRELATION.value(), false));
+        assertEquals(ResultKind.UNCERTAIN, adapter.submit(paymentRequest()).kind());
+        assertEquals(ResultKind.PENDING, adapter.inquireStatus(CORRELATION).kind());
+    }
+
+    @Test
     void statusInquiryUsesTheExistingCorrelationAndMapsPending() {
         responseBody.set(paymentResponse("PENDING", CORRELATION.value(), true));
 
