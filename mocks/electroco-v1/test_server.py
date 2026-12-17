@@ -189,6 +189,10 @@ class ElectroCoMockTests(unittest.TestCase):
             body["correlation"] = "payment-" + scenario
             result = self.post("/v1/payments", body, scenario)
             self.assertEqual(expected, result["outcome"])
+            if scenario == "pending":
+                self.assertEqual(body["correlation"], result["evidence"]["correlation"])
+                self.assertEqual("PENDING", result["evidence"]["result"])
+                self.assertEqual(result["operationData"], result["evidence"]["operationData"])
         delayed_body = self.payment_body(quote["evidence"]["reference"])
         delayed_body["correlation"] = "payment-delayed"
         started = threading.Event()

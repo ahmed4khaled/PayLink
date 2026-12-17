@@ -341,7 +341,8 @@ class ElectroCoV1AdapterTests {
 
     private static String paymentResponse(String outcome, String correlation, boolean matchingEvidence) {
         var evidenceCorrelation = matchingEvidence ? correlation : "other-payment";
-        var hasEvidence = "CONFIRMED".equals(outcome) || "DEFINITIVELY_FAILED".equals(outcome);
+        var hasEvidence = "CONFIRMED".equals(outcome) || "DEFINITIVELY_FAILED".equals(outcome)
+                || ("PENDING".equals(outcome) && matchingEvidence);
         var evidenceJson = hasEvidence ? "\"evidence\":{\"reference\":\"ev-payment-1\","
                 + "\"operation\":\"PAYMENT\",\"correlation\":\"" + evidenceCorrelation + "\","
                 + "\"result\":\"" + outcome + "\",\"operationData\":" + paymentData() + "}," : "";
