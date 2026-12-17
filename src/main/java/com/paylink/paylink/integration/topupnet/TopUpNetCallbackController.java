@@ -1,0 +1,78 @@
+package com.paylink.paylink.integration.topupnet;
+
+import static com.paylink.paylink.integration.mock.MockEvidence.require;
+import static com.paylink.paylink.integration.topupnet.TopUpNetJson.text;
+
+import java.io.IOException;
+import java.nio.ByteBuffer;
+import java.nio.charset.StandardCharsets;
+import java.time.OffsetDateTime;
+import java.time.format.DateTimeParseException;
+import java.util.Optional;
+
+import com.paylink.paylink.integration.api.BillerAdapter.ProviderCorrelation;
+import com.paylink.paylink.integration.api.BillerAdapter.ProviderEvidence;
+import com.paylink.paylink.integration.api.BillerCallbackPort;
+import com.paylink.paylink.integration.api.BillerCallbackPort.CallbackDisposition;
+import com.paylink.paylink.integration.api.BillerCallbackPort.CallbackKind;
+import com.paylink.paylink.integration.api.BillerCallbackPort.CallbackPayload;
+import io.swagger.v3.oas.annotations.Hidden;
+import jakarta.servlet.http.HttpServletRequest;
+import org.slf4j.LoggerFactory;
+import org.springframework.context.annotation.Profile;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RestController;
+
+/** PROPOSED mock ingress. A receipt records an untrusted observation only. */
+@Hidden
+@RestController
+@Profile("provider-mocks & !prod & !production")
+public final class TopUpNetCallbackController {
+    private final BillerCallbackPort receipts;
+
+    public TopUpNetCallbackController(BillerCallbackPort receipts) {
+        this.receipts = receipts;
+    }
+
+    @PostMapping(path = "/api/v1/callbacks/topupnet", consumes = "application/json", produces = "application/json")
+    public ResponseEntity<Reply> receive(HttpServletRequest request) {
+        final CallbackPayload payload;
+        try {
+            byte[] data = request.getInputStream().readNBytes(65537);
+            require(data.length <= 65536);
+            payload = parse(StandardCharsets.UTF_8.newDecoder().decode(ByteBuffer.wrap(data)).toString());
+        } catch (IllegalArgumentException | DateTimeParseException | IOException invalid) {
+            return ResponseEntity.badRequest().body(new Reply("INVALID_CALLBACK"));
+        }
+        var disposition = receipts.record(payload);
+        LoggerFactory.getLogger(getClass()).info("Untrusted TopUpNet callback disposition={}", disposition);
+        return ResponseEntity.status(disposition == CallbackDisposition.CONFLICT ? 409 : 200)
+                .body(new Reply(disposition.name()));
+    }
+
+    private static CallbackPayload parse(String json) {
+        var body = TopUpNetJson.parse(json);
+        var correlation = new ProviderCorrelation(text(body, "correlation"));
+        var event = text(body, "eventId");
+        var transaction = text(body, "providerTransactionReference");
+        var reference = text(body, "evidenceReference");
+        require(body.size() == 6 && ("tn-event-" + correlation.value()).equals(event)
+                && ("tn-" + correlation.value()).equals(transaction) && reference.matches("tn-p-[a-f0-9]{64}"));
+        var outcome = text(body, "outcome");
+        var kind = switch (outcome) {
+            case "success" -> CallbackKind.CONFIRMED;
+            case "failed" -> CallbackKind.DEFINITIVELY_FAILED;
+            default -> throw new IllegalArgumentException("Invalid callback outcome");
+        };
+        String occurred = text(body, "occurredAt");
+        require(occurred.matches("[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]{1,6})?Z"));
+        var timestamp = OffsetDateTime.parse(occurred);
+        require(timestamp.getYear() > 0);
+        return new CallbackPayload("TopUpNet", correlation, Optional.empty(), Optional.of(event),
+                Optional.of(transaction), kind, outcome, Optional.of(timestamp.toInstant()),
+                Optional.of(new ProviderEvidence(reference)));
+    }
+
+    public record Reply(String disposition) {}
+}
