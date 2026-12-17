@@ -2,6 +2,7 @@ package com.paylink.paylink.reconciliation.application;
 
 import java.nio.charset.StandardCharsets;
 import java.time.Clock;
+import java.time.ZoneOffset;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Optional;
@@ -65,11 +66,15 @@ public class ReconciliationService implements ReconciliationPort {
         var snapshots = payments.findInWindow(command.providerCode(), command.fromInclusive(),
                 command.toExclusive(), command.includedPaymentStates());
         validatePaymentSnapshots(command, snapshots);
-        var findings = matcher.match(files, snapshots);
+        var findings = matcher.match(files, snapshots).stream()
+                .sorted(Comparator.comparing(Finding::findingKey))
+                .toList();
         var fingerprint = fingerprint(command, files, snapshots);
         var runId = UUID.randomUUID();
         var inserted = jdbc.update(INSERT_RUN, runId, command.providerCode(), command.runKey(),
-                fingerprint, command.fromInclusive(), command.toExclusive(), findings.size(), clock.instant());
+                fingerprint, command.fromInclusive().atOffset(ZoneOffset.UTC),
+                command.toExclusive().atOffset(ZoneOffset.UTC), findings.size(),
+                clock.instant().atOffset(ZoneOffset.UTC));
 
         if (inserted == 0) {
             var existing = jdbc.queryForObject("""
@@ -179,7 +184,7 @@ public class ReconciliationService implements ReconciliationPort {
     }
 
     private static String decimalString(java.math.BigDecimal value) {
-        return value == null ? null : value.toPlainString();
+        return value == null ? null : value.stripTrailingZeros().toPlainString();
     }
 
     private static String trimNullable(String value) {

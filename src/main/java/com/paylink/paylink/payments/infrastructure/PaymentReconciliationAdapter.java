@@ -1,6 +1,7 @@
 package com.paylink.paylink.payments.infrastructure;
 
 import java.time.Instant;
+import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
@@ -42,8 +43,8 @@ public class PaymentReconciliationAdapter implements PaymentReconciliationPort {
                 """.formatted(statePlaceholders);
         var parameters = new java.util.ArrayList<Object>();
         parameters.add(providerCode);
-        parameters.add(fromInclusive);
-        parameters.add(toExclusive);
+        parameters.add(fromInclusive.atOffset(ZoneOffset.UTC));
+        parameters.add(toExclusive.atOffset(ZoneOffset.UTC));
         includedStates.stream().map(Enum::name).sorted().forEach(parameters::add);
         return jdbc.query(sql, (rs, rowNum) -> new PaymentSnapshot(
                 new com.paylink.paylink.payments.api.PaymentUseCases.PaymentReference(

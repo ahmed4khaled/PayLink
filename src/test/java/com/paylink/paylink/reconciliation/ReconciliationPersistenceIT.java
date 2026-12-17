@@ -23,6 +23,7 @@ import com.paylink.paylink.payments.api.PaymentReconciliationPort;
 import com.paylink.paylink.payments.api.PaymentReconciliationPort.PaymentSnapshot;
 import com.paylink.paylink.payments.api.PaymentUseCases.PaymentReference;
 import com.paylink.paylink.payments.api.PaymentUseCases.PaymentState;
+import com.paylink.paylink.payments.infrastructure.PaymentReconciliationAdapter;
 import com.paylink.paylink.reconciliation.api.ReconciliationPort;
 import com.paylink.paylink.reconciliation.api.ReconciliationPort.FindingKind;
 import com.paylink.paylink.reconciliation.api.ReconciliationPort.ReconciliationCommand;
@@ -79,6 +80,9 @@ class ReconciliationPersistenceIT {
     private FakePayments payments;
 
     @Autowired
+    private PaymentReconciliationAdapter paymentSnapshots;
+
+    @Autowired
     private JdbcTemplate jdbc;
 
     @Test
@@ -120,17 +124,19 @@ class ReconciliationPersistenceIT {
                 importCommand(sourceIdentity, new byte[] {2}, row(1, "payment-b", null, "20.00", "EGP")));
         var barrier = new CountDownLatch(2);
         var dispositions = new CopyOnWriteArrayList<ImportDisposition>();
+        var futures = new java.util.ArrayList<java.util.concurrent.Future<?>>();
         try (var executor = Executors.newFixedThreadPool(2)) {
             for (var command : commands) {
-                executor.submit(() -> {
+                futures.add(executor.submit(() -> {
                     barrier.countDown();
                     barrier.await(5, TimeUnit.SECONDS);
                     dispositions.add(settlement.importFile(command, actor()).disposition());
                     return null;
-                });
+                }));
             }
             executor.shutdown();
             assertTrue(executor.awaitTermination(15, TimeUnit.SECONDS));
+            futures.forEach(ReconciliationPersistenceIT::await);
         }
 
         assertEquals(1, dispositions.stream().filter(value -> value == ImportDisposition.ACCEPTED).count());
@@ -206,17 +212,19 @@ class ReconciliationPersistenceIT {
         var command = runCommand(unique("concurrent-run"), List.of(file.fileId()));
         var barrier = new CountDownLatch(2);
         var dispositions = new CopyOnWriteArrayList<RunDisposition>();
+        var futures = new java.util.ArrayList<java.util.concurrent.Future<?>>();
         try (var executor = Executors.newFixedThreadPool(2)) {
             for (int index = 0; index < 2; index++) {
-                executor.submit(() -> {
+                futures.add(executor.submit(() -> {
                     barrier.countDown();
                     barrier.await(5, TimeUnit.SECONDS);
                     dispositions.add(reconciliation.reconcile(command, actor()).disposition());
                     return null;
-                });
+                }));
             }
             executor.shutdown();
             assertTrue(executor.awaitTermination(15, TimeUnit.SECONDS));
+            futures.forEach(ReconciliationPersistenceIT::await);
         }
 
         assertEquals(1, dispositions.stream().filter(value -> value == RunDisposition.CREATED).count());
@@ -224,6 +232,57 @@ class ReconciliationPersistenceIT {
         assertEquals(1, jdbc.queryForObject("""
                 SELECT count(*) FROM reconciliation_runs WHERE run_key = ?
                 """, Integer.class, command.runKey()));
+    }
+
+    @Test
+    void paymentOwnedSnapshotAdapterReturnsStoredReferencesAndAdmissionTime() {
+        var accountId = UUID.randomUUID();
+        var walletId = UUID.randomUUID();
+        var billerId = UUID.randomUUID();
+        var serviceId = UUID.randomUUID();
+        var quoteId = UUID.randomUUID();
+        var paymentId = UUID.randomUUID();
+        var publicReference = unique("snapshot-payment");
+        var providerCorrelation = unique("snapshot-correlation");
+        jdbc.update("""
+                INSERT INTO accounts (account_id, normalized_phone, full_name, role)
+                VALUES (?, ?, 'Snapshot Test Payer', 'CUSTOMER')
+                """, accountId, "+201000000001");
+        jdbc.update("INSERT INTO wallets (wallet_id, account_id) VALUES (?, ?)", walletId, accountId);
+        jdbc.update("""
+                INSERT INTO billers (biller_id, code, display_name) VALUES (?, 'ElectroCo', 'Snapshot Test')
+                """, billerId);
+        jdbc.update("""
+                INSERT INTO biller_services (service_id, biller_id, provider_service_code, display_name)
+                VALUES (?, ?, 'ELECTRIC', 'Snapshot Service')
+                """, serviceId, billerId);
+        jdbc.update("""
+                INSERT INTO payment_quotes (quote_id, payer_account_id, service_id, biller_id, biller_code,
+                    provider_service_code, subscriber_fields, principal, fee, total, pricing_business_date,
+                    pricing_evidence_ref, inquiry_evidence_ref, expires_at)
+                VALUES (?, ?, ?, ?, 'ElectroCo', 'ELECTRIC', '{"meter":"test"}', 42.50, 1.00, 43.50,
+                    CURRENT_DATE, 'pricing-snapshot', 'inquiry-snapshot', CURRENT_TIMESTAMP + INTERVAL '5 minutes')
+                """, quoteId, accountId, serviceId, billerId);
+        jdbc.update("""
+                INSERT INTO payments (payment_id, public_reference, payer_account_id, payer_wallet_id, quote_id,
+                    biller_id, idempotency_key, status, provider_correlation)
+                VALUES (?, ?, ?, ?, ?, ?, ?, 'UNKNOWN', ?)
+                """, paymentId, publicReference, accountId, walletId, quoteId, billerId, unique("idempotency"),
+                providerCorrelation);
+        var from = Instant.now().minusSeconds(10);
+        var to = Instant.now().plusSeconds(10);
+
+        var result = paymentSnapshots.findInWindow("ElectroCo", from, to, Set.of(PaymentState.UNKNOWN));
+
+        assertEquals(1, result.size());
+        assertEquals(publicReference, result.getFirst().reference().value());
+        assertEquals(Optional.of(new ProviderCorrelation(providerCorrelation)),
+                result.getFirst().providerCorrelation());
+        assertEquals(PaymentState.UNKNOWN, result.getFirst().state());
+        assertEquals(new BigDecimal("42.50"), result.getFirst().providerAmount());
+        assertEquals(EGP, result.getFirst().currency());
+        assertTrue(!result.getFirst().admittedAt().isBefore(from));
+        assertTrue(result.getFirst().admittedAt().isBefore(to));
     }
 
     private ImportCommand importCommand(String sourceIdentity, byte[] content, SettlementRecordInput... records) {
@@ -246,6 +305,17 @@ class ReconciliationPersistenceIT {
 
     private ReconciliationCommand runCommand(String key, List<SettlementFileId> files) {
         return new ReconciliationCommand("ElectroCo", key, FROM, TO, files, STATES);
+    }
+
+    private static void await(java.util.concurrent.Future<?> future) {
+        try {
+            future.get();
+        } catch (InterruptedException exception) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException("Concurrent test operation was interrupted", exception);
+        } catch (java.util.concurrent.ExecutionException exception) {
+            throw new IllegalStateException("Concurrent test operation failed", exception.getCause());
+        }
     }
 
     private static SystemActor actor() {

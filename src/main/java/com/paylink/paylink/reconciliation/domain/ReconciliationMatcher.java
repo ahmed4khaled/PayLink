@@ -104,14 +104,17 @@ public final class ReconciliationMatcher {
         return new Finding(kind, key,
                 record == null ? null : record.fileId(),
                 record == null ? null : record.recordId(),
-                payment == null ? record == null ? null : record.paymentReference()
-                        .map(reference -> reference.value()).orElse(null) : payment.reference().value(),
-                payment == null ? record == null ? null : record.providerCorrelation()
-                        .map(ProviderCorrelation::value).orElse(null)
+                payment == null ? record.paymentReference().map(reference -> reference.value()).orElse(null)
+                        : payment.reference().value(),
+                payment == null ? record.providerCorrelation().map(ProviderCorrelation::value).orElse(null)
                         : payment.providerCorrelation().map(ProviderCorrelation::value).orElse(null),
-                record == null ? null : record.amount().toPlainString(),
+                record == null ? null : amountText(record.amount()),
                 record == null ? null : record.currency().getCurrencyCode(),
-                payment == null ? null : payment.providerAmount().toPlainString(),
+                payment == null ? null : amountText(payment.providerAmount()),
                 payment == null ? null : payment.currency().getCurrencyCode());
+    }
+
+    private static String amountText(java.math.BigDecimal amount) {
+        return amount.stripTrailingZeros().toPlainString();
     }
 }

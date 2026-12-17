@@ -1,6 +1,7 @@
 package com.paylink.paylink.reconciliation.domain;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import java.math.BigDecimal;
 import java.time.Instant;
@@ -76,6 +77,18 @@ class ReconciliationMatcherTests {
 
         assertEquals(List.of(FindingKind.CONFLICTING_EVIDENCE),
                 results.stream().map(result -> result.kind()).toList());
+    }
+
+    @Test
+    void rejectsDuplicatePaymentReferencesOrProviderCorrelationsFromPaymentPort() {
+        var first = payment("payment-1", "correlation-1", "12.50", EGP);
+        var duplicateReference = payment("payment-1", "correlation-2", "12.50", EGP);
+        var duplicateCorrelation = payment("payment-2", "correlation-1", "12.50", EGP);
+
+        assertThrows(IllegalArgumentException.class,
+                () -> matcher.match(List.of(), List.of(first, duplicateReference)));
+        assertThrows(IllegalArgumentException.class,
+                () -> matcher.match(List.of(), List.of(first, duplicateCorrelation)));
     }
 
     private static FileEvidence file(StoredSettlementRecord... records) {

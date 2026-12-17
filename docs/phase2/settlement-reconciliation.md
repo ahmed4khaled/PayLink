@@ -77,29 +77,56 @@ Reconciliation performs no provider HTTP call and writes no Payment, Wallet, or 
 This branch does not apply provider outcomes or implement callback-driven Payment transitions.
 PR2's callback receipt boundary records normalized receipts and deduplicates/conflict-checks them,
 but does not authenticate callback origin or classify raw callback data as trusted Payment
-evidence. The Payment `applyOutcome` API exists, but its implementation in this branch is an
-unregistered in-memory harness that throws `UnsupportedOperationException`. Therefore a
-callback/outcome mapper or production orchestration here would cross an unimplemented trust and
-ownership boundary.
+evidence. `ProviderEvidence` and `OutcomeEvidence` enforce DTO shape only; their constructors do not
+authenticate a provider or prove that evidence is authoritative. The
+`PaymentUseCases.applyOutcome(OutcomeEvidence)` contract exists, but no production class implements
+or wires it on this branch. `PaymentApplication.applyOutcome` is only a nonregistered in-memory
+harness method and throws `UnsupportedOperationException`.
 
-The `BillerAdapter.inquireStatus(ProviderCorrelation)` contract exists, but this branch does not
-have a production unresolved-payment query, recovery coordinator, retry policy, or wired
-Payment-owned outcome application. No inquiry result is allowed to change Payment state here.
-Payment lifecycle/recovery work must use the Payment-owned implementation and an explicitly
-validated provider-evidence boundary; do not infer authenticity, deadlines, retry counts or final
-failure from settlement absence. PR #49 contains separate open Payment lifecycle work and is not
-part of this branch's contents.
+The safe contract shape is `BillerAdapter.BillerResult` from a provider adapter into trusted
+composition, followed by Payment-owned `PaymentUseCases.OutcomeEvidence` and the Payment outcome
+application boundary. Composition must bind the result to the original Payment/provider
+correlation, validate provider-owned evidence, and call Payment outside provider I/O; Payment owns
+state transitions and Wallet coordination. For callbacks, PR2 currently exposes only
+`BillerCallbackPort.record(CallbackPayload)`. It records receipts and does not provide verified
+callback evidence or an authorized Payment outcome call. A normalized callback receipt cannot be
+promoted to `OutcomeEvidence` based on structural checks alone.
+
+PR #49 is open and unmerged, based on `develop`, not this PR2-based branch. It contains a separate
+Payment dispatcher, outcome processor and recovery worker. The dispatcher checks adapter-result
+correlation before creating `OutcomeEvidence`; the recovery worker checks inquiry correlation and
+performs provider status I/O outside a database transaction. Its processor is internal to that
+branch and does not establish a cryptographic callback-verification contract for PR2 receipts.
+PR3 does not copy or depend on those unmerged implementations.
+
+`BillerAdapter.inquireStatus(ProviderCorrelation)` exists, but this branch has no production
+unresolved-payment query, recovery coordinator, or wired Payment-owned outcome application. No
+inquiry result is allowed to change Payment state here. The exact dependency is an integrated,
+production Payment-owned outcome service plus an approved provider-evidence verification contract
+and composition path for each source (submission, inquiry, or callback). Until those are available,
+do not apply transitions, invent verification semantics, or infer final failure from settlement
+absence.
 
 ## Outstanding decisions and deferred work
 
-- **E13 (blocked):** approve which settlement evidence is definitive and what, if anything, absence
-  from selected evidence proves. This affects whether reconciliation may support an `UNKNOWN`
-  Payment transition.
-- **E14 (proposed):** approve source identity, file revision and idempotency semantics. Until then,
-  changed bytes under an existing identity are preserved as conflict evidence.
-- **D35 (accepted, not implemented here):** daily reconciliation is intended to run at configurable
-  02:00 `Africa/Cairo` with a manual trigger. This foundation exposes only the application
-  contract; scheduling, file discovery, authorization and trigger composition remain future work.
+- **E13 (blocked):** alternatives are (a) require a positive definitive provider record and treat
+  absence only as a discrepancy, or (b) treat absence as evidence only for a provider-declared,
+  complete settlement window with an approved finality rule. The safe recommendation is (a) until
+  the provider contract and authoritative window-completeness evidence are approved. This leaves
+  `UNKNOWN` unresolved by absence and keeps Payment transitions outside this module.
+- **E14 (proposed):** alternatives are (a) immutable source identity with every correction/revision
+  assigned a distinct identity, or (b) a provider-defined stable file ID plus explicit revision
+  number. Replacing evidence under an unchanged identity is not safe. Until the team approves a
+  provider-neutral identity/version contract, this implementation fails closed: identical
+  fingerprint is a duplicate; changed content under the same identity is a preserved conflict.
+  Revision reprocessing remains undecided.
+- **D35 (accepted, not implemented here):** the agreed target is daily reconciliation at
+  configurable 02:00 `Africa/Cairo` plus an authorized manual trigger. A scheduled worker needs
+  approved file discovery, a report window and selected Payment states; an authorized manual route
+  additionally needs a public trigger/auth contract. The recommended sequence is to keep the
+  existing explicit `ReconciliationCommand` as the internal boundary, define those inputs and
+  authorization, then add a scheduler/route wrapper. No trigger or schedule is inferred in this
+  branch.
 - Provider-specific parsers, a public REST API, callback authentication/freshness/replay policy,
   inquiry retry schedules, automated discrepancy resolution, Wallet accounting, refunds and
   ElectroCo V2 are intentionally deferred.
