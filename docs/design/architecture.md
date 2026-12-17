@@ -216,9 +216,11 @@ selected evidence means a provider failed to settle. E13 remains blocked and E14
 Therefore reconciliation records evidence only: it does not resolve discrepancies or change
 Payment, Wallet or ledger state. Payment outcomes and status inquiries require a production
 Payment-owned orchestration and validated evidence boundary; callback receipts alone are not
-trusted outcome evidence. Daily scheduling at configurable 02:00 `Africa/Cairo` and an authorized
-manual trigger are accepted goals (D35), but scheduling, file discovery and authorization are not
-implemented by this foundation. See [the implementation contract](../phase2/settlement-reconciliation.md).
+trusted outcome evidence. D35's daily 02:00 `Africa/Cairo` schedule has a default-off delegating
+shell; no scoped production use case is registered, so enabling it fails closed. File discovery,
+window/payment selection, durable failure auditing and an authorized manual trigger remain
+unimplemented because their contracts are unresolved. See
+[the implementation contract](../phase2/settlement-reconciliation.md).
 
 ### 5.8 Throughput and Phase 2 evolution
 

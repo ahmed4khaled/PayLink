@@ -109,6 +109,13 @@ class ReconciliationPersistenceIT {
                 WHERE existing_file_id = ? AND attempted_content = ?::bytea
                 """, Integer.class, accepted.fileId().value(), new byte[] {4, 5, 6}));
         assertEquals(1, jdbc.queryForObject("""
+                SELECT count(*) FROM settlement_files
+                WHERE file_id = ? AND raw_content = ?::bytea
+                """, Integer.class, accepted.fileId().value(), new byte[] {1, 2, 3}));
+        assertEquals(new BigDecimal("10.000000000000000000"), jdbc.queryForObject("""
+                SELECT amount FROM settlement_records WHERE file_id = ?
+                """, BigDecimal.class, accepted.fileId().value()));
+        assertEquals(1, jdbc.queryForObject("""
                 SELECT count(*) FROM audit_log_entries
                 WHERE action = 'SETTLEMENT_FILE_DUPLICATE' AND object_reference = ?
                 """, Integer.class, accepted.fileId().value().toString()));

@@ -29,8 +29,11 @@ fact in the caller's transaction. Duplicate attempts do not create a second file
 
 This is a technical convention, not a settled file revision policy. E14 remains proposed: the
 team must approve how provider versions/revisions map to source identity, and whether a provider
-may correct a file under a prior identity. Until then, a changed delivery under the same identity
-is a conflict, not a revision.
+may correct a file under a prior identity. The recommended contract is immutable file identity:
+an identical delivery is a duplicate, changed content is a conflict, and a legitimate revision
+uses a distinct source identity or a separately approved explicit revision contract. This schema
+does not infer revision lineage between distinct identities. Until that relation is approved,
+changed content under the same identity remains a conflict, never a replacement.
 
 ## Reconciliation contract and matching
 
@@ -72,6 +75,29 @@ monotonic file processing-status updates, and audit fact commit in one local dat
 Unique constraints and append-only database triggers protect source evidence and reports.
 Reconciliation performs no provider HTTP call and writes no Payment, Wallet, or ledger state.
 
+### Evidence conclusions and finality
+
+- **Positive evidence** is a normalized settlement record preserved with its original file bytes.
+  The matcher can report exact matches, reference/amount/currency discrepancies, duplicate records,
+  or conflicting evidence. A reported match is a comparison result, not an assertion that the
+  provider's file is complete or that its contents are independently authenticated.
+- **Missing evidence** means only that no matching record appeared in the explicitly selected
+  files for the explicitly selected Payment snapshot and window. It produces `MISSING_SETTLEMENT`;
+  it does not prove that the provider did not process or settle the payment.
+- **Contradictory evidence** includes conflicting file content under one identity, two supported
+  references identifying different Payments, inconsistent duplicate records, or evidence that
+  disagrees with the matched Payment's references, amount, or currency. These conditions remain
+  findings for review; they do not choose which source is authoritative.
+- **Permitted conclusions** are the persisted comparison findings, their source references, and
+  their audit trail. **Prohibited actions** include changing Payment state, releasing/capturing
+  funds, posting Wallet/ledger entries, or automatically resolving a discrepancy.
+
+The requirements document describes a definitive result file as a way to resolve an `UNKNOWN`
+Payment, but this project has not defined provider completeness, authentication, or an evidence
+authority contract for settlement files. D36 permits only definitive evidence to resolve `UNKNOWN`;
+E13 remains blocked until that evidence contract and treatment of absence are approved. This
+implementation therefore remains reporting-only.
+
 ## Payment outcomes and inquiry recovery
 
 This branch does not apply provider outcomes or implement callback-driven Payment transitions.
@@ -92,12 +118,19 @@ state transitions and Wallet coordination. For callbacks, PR2 currently exposes 
 callback evidence or an authorized Payment outcome call. A normalized callback receipt cannot be
 promoted to `OutcomeEvidence` based on structural checks alone.
 
-PR #49 is open and unmerged, based on `develop`, not this PR2-based branch. It contains a separate
-Payment dispatcher, outcome processor and recovery worker. The dispatcher checks adapter-result
-correlation before creating `OutcomeEvidence`; the recovery worker checks inquiry correlation and
-performs provider status I/O outside a database transaction. Its processor is internal to that
-branch and does not establish a cryptographic callback-verification contract for PR2 receipts.
-PR3 does not copy or depend on those unmerged implementations.
+PR #49 is open and unmerged, based on `develop`, not this PR2-based branch. Its current head
+contains a production `PaymentDispatcher`, `PaymentOutcomeProcessor`, `PaymentLifecycleService`,
+and `PaymentRecoveryWorker`. The dispatcher checks adapter-result correlation before creating
+`OutcomeEvidence`; the recovery worker selects persisted recovery attempts, checks inquiry
+correlation, and performs provider status I/O outside a database transaction. Payment outcome
+processing is transactional and uses Payment and Wallet owner ports. The public
+`PaymentUseCases.applyOutcome` interface is not implemented by a public PR3-compatible adapter
+there; the lifecycle path uses those branch-local Spring services. These files are teammate-owned
+and are not copied into PR3.
+
+PR #49 does not establish a cryptographic callback-verification contract for PR2 receipts.
+Provider-evidence DTO validation remains structural. PR3 therefore does not route callback
+receipts or import PR #49's unmerged services.
 
 `BillerAdapter.inquireStatus(ProviderCorrelation)` exists, but this branch has no production
 unresolved-payment query, recovery coordinator, or wired Payment-owned outcome application. No
@@ -109,24 +142,42 @@ absence.
 
 ## Outstanding decisions and deferred work
 
-- **E13 (blocked):** alternatives are (a) require a positive definitive provider record and treat
-  absence only as a discrepancy, or (b) treat absence as evidence only for a provider-declared,
-  complete settlement window with an approved finality rule. The safe recommendation is (a) until
-  the provider contract and authoritative window-completeness evidence are approved. This leaves
-  `UNKNOWN` unresolved by absence and keeps Payment transitions outside this module.
-- **E14 (proposed):** alternatives are (a) immutable source identity with every correction/revision
-  assigned a distinct identity, or (b) a provider-defined stable file ID plus explicit revision
-  number. Replacing evidence under an unchanged identity is not safe. Until the team approves a
-  provider-neutral identity/version contract, this implementation fails closed: identical
-  fingerprint is a duplicate; changed content under the same identity is a preserved conflict.
-  Revision reprocessing remains undecided.
-- **D35 (accepted, not implemented here):** the agreed target is daily reconciliation at
-  configurable 02:00 `Africa/Cairo` plus an authorized manual trigger. A scheduled worker needs
-  approved file discovery, a report window and selected Payment states; an authorized manual route
-  additionally needs a public trigger/auth contract. The recommended sequence is to keep the
-  existing explicit `ReconciliationCommand` as the internal boundary, define those inputs and
-  authorization, then add a scheduler/route wrapper. No trigger or schedule is inferred in this
-  branch.
+- **Migration coordination:** this branch uses V12 for callback receipts (PR #48 dependency) and
+  V13 for settlement/reconciliation. Open PR #43 currently proposes different V12 account
+  verification and V13 login-lockout migrations. Those version numbers collide if both branches
+  are integrated. Per D08, the migration owner must coordinate new versions and merge order before
+  either conflicting migration set is merged; this branch does not rewrite V13. PR #50's current
+  V16 migration does not collide with this branch's V12/V13 files.
+- **E13 (blocked):** positive rows may produce comparison findings; missing rows produce only
+  `MISSING_SETTLEMENT`; contradictory sources produce conflict/mismatch findings. None is currently
+  approved as sufficient to transition Payment or mutate Wallet. The Student Brief permits a
+  definitive result file to resolve `UNKNOWN`, but the authoritative source/completeness and
+  verification contract remains unspecified. Recommendation: preserve this reporting-only rule
+  until the owner approves what makes settlement evidence definitive and whether a complete
+  provider window can prove absence.
+- **E14 (proposed):** the recommended policy is immutable source identity: identical fingerprint is
+  a duplicate; different content under that identity is an appended conflict; a revision must use
+  a distinct identity or a separately approved explicit revision contract. The schema preserves
+  bytes and does not overwrite; it does not currently link distinct identities as revisions.
+  Approval is still needed for provider-neutral revision identity and lineage.
+- **D35 (accepted; only safe scheduling infrastructure implemented):** the opt-in scheduler fires
+  daily at 02:00 `Africa/Cairo` and delegates to `ScheduledReconciliationUseCase`. It is disabled
+  unless `paylink.reconciliation.schedule.enabled=true`. No production use-case implementation is
+  registered, so enabling it now fails application startup rather than running an unscoped job.
+  Activation requires approved file discovery, report-window semantics, selected Payment states,
+  deterministic per-provider/day run keys, and durable/audited failure handling. The existing
+  `(providerCode, runKey)` database uniqueness provides duplicate/concurrent same-key protection
+  only when the future use case uses a deterministic key.
+- **D35 manual trigger (not implemented):** `ReconciliationPort.reconcile(command, actor)` is an
+  internal application use case that validates scope and records execution audit facts, but
+  `ActorContext` is not authentication/authorization. No approved role/permission for manual
+  execution, public REST security filter/controller, or endpoint contract exists in this branch.
+  A manual endpoint must wait for those decisions; no role or route is inferred.
+- **Payment/recovery dependency:** PR #48 remains the callback-receipt dependency of this stacked
+  PR. PR #49 remains an independent, open Payment lifecycle/recovery implementation. Integrating
+  outcome application here requires the Payment owner's public application contract and the
+  Integration owner's approved, source-specific evidence-verification contract. Reconciliation
+  must not bypass either boundary.
 - Provider-specific parsers, a public REST API, callback authentication/freshness/replay policy,
   inquiry retry schedules, automated discrepancy resolution, Wallet accounting, refunds and
   ElectroCo V2 are intentionally deferred.
