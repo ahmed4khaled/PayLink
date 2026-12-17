@@ -21,7 +21,7 @@ import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
-/** Polls the persisted bounded UNKNOWN schedule. Status reads never resubmit a biller payment. */
+/** Polls the persisted bounded schedules for unresolved submissions. Status reads never resubmit a biller payment. */
 @Component
 @ConditionalOnProperty(prefix = "paylink.payment.recovery", name = "enabled", havingValue = "true",
         matchIfMissing = true)

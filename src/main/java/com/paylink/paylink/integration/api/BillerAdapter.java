@@ -18,6 +18,7 @@ public interface BillerAdapter {
     /**
      * Submits once using a stable provider correlation reference. A dispatch claim is not send
      * evidence. A timeout or ambiguous response does not establish definitive failure or permit blind redispatch.
+     * A PENDING submission establishes acceptance only with adapter-validated evidence bound to the request.
      */
     BillerResult submit(BillerRequest request);
 

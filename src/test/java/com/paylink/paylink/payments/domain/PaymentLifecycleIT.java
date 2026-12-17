@@ -81,6 +81,7 @@ class PaymentLifecycleIT {
     private static final AtomicReference<String> NEXT_OUTCOME = new AtomicReference<>("CONFIRMED");
     private static final AtomicInteger SUBMITS = new AtomicInteger();
     private static final AtomicInteger STATUS_READS = new AtomicInteger();
+    private static final Map<String, Integer> STATUS_READS_BY_CORRELATION = new ConcurrentHashMap<>();
     private static final Map<String, String> PROVIDER_RESULTS = new ConcurrentHashMap<>();
     private static final List<String> SUBMIT_CORRELATIONS = new java.util.concurrent.CopyOnWriteArrayList<>();
     private static final List<Boolean> CLAIM_VISIBLE_AT_PROVIDER = new java.util.concurrent.CopyOnWriteArrayList<>();
@@ -92,6 +93,8 @@ class PaymentLifecycleIT {
     @Autowired private PaymentLifecycleService lifecycle;
     @Autowired private PaymentAdmissionService admission;
     @Autowired private PaymentRecoveryWorker recoveryWorker;
+    @Autowired private PaymentRecoveryTransactions recovery;
+    @Autowired private PaymentOutcomeProcessor outcomes;
     @Autowired private ScheduledTaskHolder scheduledTasks;
     @Autowired private WalletPort wallet;
     @Autowired private AccountRepository accounts;
@@ -139,12 +142,13 @@ class PaymentLifecycleIT {
 
     @BeforeEach
     void alignClock() {
-        testClock.setInstant(Instant.now().minusSeconds(30));
+        testClock.setInstant(Instant.now().truncatedTo(java.time.temporal.ChronoUnit.SECONDS).minusSeconds(30));
         NEXT_OUTCOME.set("CONFIRMED");
         PROVIDER_RESULTS.clear();
         SUBMIT_CORRELATIONS.clear();
         SUBMITS.set(0);
         STATUS_READS.set(0);
+        STATUS_READS_BY_CORRELATION.clear();
         CLAIM_VISIBLE_AT_PROVIDER.clear();
     }
 
@@ -237,6 +241,97 @@ class PaymentLifecycleIT {
                 "provider request must see a committed SENT_TO_BILLER claim and correlation");
         assertFalse(org.springframework.transaction.support.TransactionSynchronizationManager
                 .isActualTransactionActive());
+    }
+
+    @Test
+    void acceptedPaymentWaitsForCallbackAndRecoversUsingTheOriginalCorrelation() throws Exception {
+        var observedAt = testClock.instant();
+        NEXT_OUTCOME.set("PENDING");
+        var fixture = fixture(AccountRole.CUSTOMER, "200.00", "async-acceptance");
+        var command = command(fixture, "async-once");
+
+        var accepted = lifecycle.pay(command, fixture.actor());
+
+        assertEquals(PaymentUseCases.PaymentState.SENT_TO_BILLER, accepted.payment().state());
+        var id = paymentId(accepted);
+        var reference = accepted.payment().reference();
+        var acceptance = new PaymentUseCases.OutcomeEvidence(reference, "ElectroCo",
+                PaymentUseCases.EvidenceSource.BILLER_SUBMISSION, PaymentUseCases.EvidenceKind.PENDING,
+                "pending", java.util.Optional.of("provider-evidence-" + reference.value()),
+                observedAt.plusSeconds(1), fixture.actor().correlationId(), java.util.Optional.empty());
+        assertEquals(PaymentUseCases.OutcomeDisposition.NO_CHANGE, outcomes.apply(acceptance).disposition());
+        assertEquals(1, count("SELECT count(*) FROM audit_log_entries WHERE action = 'PAYMENT_PROVIDER_ACCEPTED' "
+                + "AND object_reference = ?", "provider-evidence-" + reference.value()));
+        assertEquals(List.of(120L, 360L, 960L), jdbc.queryForList(
+                "SELECT extract(epoch FROM due_at - CAST(? AS timestamptz))::bigint "
+                + "FROM status_inquiry_attempts WHERE payment_id = ? ORDER BY attempt_no",
+                Long.class, observedAt.atOffset(ZoneOffset.UTC), id));
+        assertEquals(money("100.00"), wallet.balance(fixture.walletId()).held());
+        assertFinancialRows(accepted, 0, 0, 0);
+
+        testClock.setInstant(observedAt.plusSeconds(119));
+        recoveryWorker.recoverDue();
+        assertEquals(0, statusCount(accepted));
+        testClock.setInstant(observedAt.plusSeconds(121));
+        recoveryWorker.recoverStaleDispatches();
+        assertFalse(recovery.moveStaleDispatchToUnknown(id));
+        recoveryWorker.recoverDue();
+        awaitCount("SELECT count(*) FROM status_inquiry_attempts WHERE payment_id = ? AND outcome = 'PENDING'", id, 1);
+        assertEquals(PaymentStatus.SENT_TO_BILLER, payments.findById(id).orElseThrow().status());
+        assertEquals(money("100.00"), wallet.balance(fixture.walletId()).held());
+
+        var pendingResponse = JSON.readTree(PROVIDER_RESULTS.get(reference.value()));
+        var operationData = pendingResponse.path("operationData").toString();
+        PROVIDER_RESULTS.put(reference.value(), paymentResponse("CONFIRMED", reference.value(), operationData));
+        testClock.setInstant(observedAt.plusSeconds(361));
+        recoveryWorker.recoverDue();
+        awaitState(accepted, PaymentStatus.COMPLETED);
+        assertEquals(2, statusCount(accepted));
+        assertEquals(PaymentUseCases.PaymentState.COMPLETED, lifecycle.pay(command, fixture.actor()).payment().state());
+        assertEquals(1, submitCount(accepted));
+        assertFinancialRows(accepted, 1, 0, 0);
+        assertEquals(List.of(PaymentStatus.INITIATED, PaymentStatus.FUNDS_HELD, PaymentStatus.SENT_TO_BILLER,
+                PaymentStatus.COMPLETED), history.findByIdPaymentIdOrderByIdSequenceNoAsc(id)
+                        .stream().map(PaymentStatusHistoryEntity::toStatus).toList());
+    }
+
+    @Test
+    void expiredAsyncClaimIsConsumedAndRecoveryResolvesFailureWithoutRedispatch() throws Exception {
+        var observedAt = testClock.instant();
+        NEXT_OUTCOME.set("PENDING");
+        var fixture = fixture(AccountRole.CUSTOMER, "200.00", "async-failure");
+        var accepted = lifecycle.pay(command(fixture, "async-expired-claim"), fixture.actor());
+        var id = paymentId(accepted);
+        var reference = accepted.payment().reference();
+        var attemptOne = new StatusInquiryAttemptEntity.Id(id, 1);
+
+        // Persist the lease a worker would have left behind after stopping before the inquiry.
+        jdbc.update("UPDATE status_inquiry_attempts SET started_at = due_at, "
+                + "lease_until = due_at + interval '3 minutes' WHERE payment_id = ? AND attempt_no = 1", id);
+        testClock.setInstant(observedAt.plusSeconds(299));
+        recoveryWorker.recoverDue();
+        assertEquals(0, statusCount(accepted));
+        assertTrue(recovery.claim(attemptOne).isEmpty());
+
+        testClock.setInstant(observedAt.plusSeconds(301));
+        recoveryWorker.recoverDue();
+        awaitCount("SELECT count(*) FROM status_inquiry_attempts WHERE payment_id = ? "
+                + "AND reason_code = 'INQUIRY_CLAIM_EXPIRED'", id, 1);
+        assertEquals(0, statusCount(accepted));
+
+        var operationData = JSON.readTree(PROVIDER_RESULTS.get(reference.value())).path("operationData").toString();
+        PROVIDER_RESULTS.put(reference.value(), paymentResponse("DEFINITIVELY_FAILED", reference.value(),
+                operationData));
+        testClock.setInstant(observedAt.plusSeconds(361));
+        recoveryWorker.recoverDue();
+        awaitState(accepted, PaymentStatus.REFUNDED);
+        assertEquals(1, statusCount(accepted));
+        assertEquals(1, submitCount(accepted));
+        assertFinancialRows(accepted, 0, 1, 0);
+        assertEquals(List.of(PaymentStatus.INITIATED, PaymentStatus.FUNDS_HELD, PaymentStatus.SENT_TO_BILLER,
+                PaymentStatus.FAILED, PaymentStatus.REFUNDED), history.findByIdPaymentIdOrderByIdSequenceNoAsc(id)
+                        .stream().map(PaymentStatusHistoryEntity::toStatus).toList());
+        assertEquals(money("200.00"), wallet.balance(fixture.walletId()).available());
     }
 
     private Fixture fixture(AccountRole role, String funds, String meter) {
@@ -415,6 +510,7 @@ class PaymentLifecycleIT {
             if ("GET".equals(exchange.getRequestMethod())) {
                 STATUS_READS.incrementAndGet();
                 var correlation = path.substring(path.lastIndexOf('/') + 1);
+                STATUS_READS_BY_CORRELATION.merge(correlation, 1, Integer::sum);
                 var body = PROVIDER_RESULTS.get(correlation);
                 write(exchange, body == null ? 404 : 200,
                         body == null ? "{\"reasonCode\":\"status-not-found\"}" : body);
@@ -430,16 +526,8 @@ class PaymentLifecycleIT {
             SUBMIT_CORRELATIONS.add(correlation);
             var operationData = paymentData(request);
             var next = NEXT_OUTCOME.get();
-            var outcome = "DEFINITIVELY_FAILED".equals(next) ? next : "CONFIRMED";
-            var reason = "DEFINITIVELY_FAILED".equals(outcome) ? "biller-declined" : "confirmed";
-            var receipt = "CONFIRMED".equals(outcome)
-                    ? "\"receiptReference\":\"receipt-" + correlation + "\"," : "";
-            var evidenceRef = "provider-evidence-" + correlation;
-            var body = "{\"outcome\":\"" + outcome + "\",\"correlation\":\"" + correlation
-                    + "\",\"reasonCode\":\"" + reason + "\"," + receipt + "\"operationData\":"
-                    + operationData + ",\"evidence\":{\"reference\":\"" + evidenceRef
-                    + "\",\"operation\":\"PAYMENT\",\"correlation\":\"" + correlation
-                    + "\",\"result\":\"" + outcome + "\",\"operationData\":" + operationData + "}}";
+            var outcome = "DELAY_CONFIRMED".equals(next) ? "CONFIRMED" : next;
+            var body = paymentResponse(outcome, correlation, operationData);
             PROVIDER_RESULTS.put(correlation, body);
             CLAIM_VISIBLE_AT_PROVIDER.add(dispatchClaimIsCommitted(correlation));
             if ("DELAY_CONFIRMED".equals(next)) {
@@ -455,12 +543,30 @@ class PaymentLifecycleIT {
         }
     }
 
+    private static String paymentResponse(String outcome, String correlation, String operationData) {
+        var reason = switch (outcome) {
+            case "CONFIRMED" -> "confirmed";
+            case "DEFINITIVELY_FAILED" -> "biller-declined";
+            default -> "pending";
+        };
+        var receipt = "CONFIRMED".equals(outcome) ? "\"receiptReference\":\"receipt-" + correlation + "\"," : "";
+        return "{\"outcome\":\"" + outcome + "\",\"correlation\":\"" + correlation
+                + "\",\"reasonCode\":\"" + reason + "\"," + receipt + "\"operationData\":"
+                + operationData + ",\"evidence\":{\"reference\":\"provider-evidence-" + correlation
+                + "\",\"operation\":\"PAYMENT\",\"correlation\":\"" + correlation
+                + "\",\"result\":\"" + outcome + "\",\"operationData\":" + operationData + "}}";
+    }
+
     private static String paymentData(JsonNode request) {
         return "{\"providerServiceCode\":\"" + request.path("providerServiceCode").asText()
                 + "\",\"meterNumber\":\"" + request.path("meterNumber").asText()
                 + "\",\"principal\":\"" + request.path("principal").asText()
                 + "\",\"quotedEvidenceReference\":\"" + request.path("quotedEvidenceReference").asText()
                 + "\"}";
+    }
+
+    private static int statusCount(PayResult payment) {
+        return STATUS_READS_BY_CORRELATION.getOrDefault(payment.payment().reference().value(), 0);
     }
 
     private static long submitCount(PayResult payment) {

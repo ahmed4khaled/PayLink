@@ -1,6 +1,7 @@
 package com.paylink.paylink.payments.domain;
 
 import java.time.Instant;
+import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
 
@@ -46,6 +47,12 @@ public class StatusInquiryAttemptEntity {
     StatusInquiryAttemptEntity(UUID paymentId, int attemptNo, Instant dueAt) {
         this.id = new Id(paymentId, attemptNo);
         this.dueAt = Objects.requireNonNull(dueAt);
+    }
+
+    static List<StatusInquiryAttemptEntity> schedule(UUID paymentId, Instant anchor) {
+        return List.of(new StatusInquiryAttemptEntity(paymentId, 1, anchor.plusSeconds(60)),
+                new StatusInquiryAttemptEntity(paymentId, 2, anchor.plusSeconds(300)),
+                new StatusInquiryAttemptEntity(paymentId, 3, anchor.plusSeconds(900)));
     }
 
     void claim(Instant now, Instant lease) {

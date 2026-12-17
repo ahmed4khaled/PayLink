@@ -20,13 +20,18 @@ interface PaymentRepository extends Repository<PaymentEntity, UUID>, PaymentInse
 
     Optional<PaymentEntity> findByPublicReference(String publicReference);
 
-    @Query("select payment.id from PaymentEntity payment where payment.status = :status "
-            + "and payment.dispatchClaimedAt <= :before order by payment.dispatchClaimedAt")
+    @Query("""
+            select payment.id from PaymentEntity payment
+            where payment.status = :status and payment.dispatchClaimedAt <= :before
+              and not exists (select attempt.id from StatusInquiryAttemptEntity attempt
+                  where attempt.id.paymentId = payment.id and attempt.id.attemptNo = 1)
+            order by payment.dispatchClaimedAt, payment.id
+            """)
     java.util.List<UUID> findStaleDispatchIds(@Param("status") PaymentStatus status,
             @Param("before") Instant before, Pageable pageable);
 
     @Query("select payment.publicReference from PaymentEntity payment where payment.status = :status "
-            + "order by payment.createdAt")
+            + "order by payment.createdAt, payment.id")
     java.util.List<String> findReferencesByStatus(@Param("status") PaymentStatus status, Pageable pageable);
 
     @Transactional(propagation = Propagation.MANDATORY)

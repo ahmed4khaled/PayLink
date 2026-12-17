@@ -1,7 +1,7 @@
 package com.paylink.paylink.payments.domain;
 
 import java.nio.charset.StandardCharsets;
-import java.time.Clock;
+import java.time.Duration;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
@@ -15,6 +15,7 @@ import com.paylink.paylink.fees.api.FeePort;
 import com.paylink.paylink.fees.api.FeePort.FeeQuote;
 import com.paylink.paylink.payments.api.PaymentOutcomeEventMapper;
 import com.paylink.paylink.payments.api.PaymentUseCases.EvidenceKind;
+import com.paylink.paylink.payments.api.PaymentUseCases.EvidenceSource;
 import com.paylink.paylink.payments.api.PaymentUseCases.OutcomeDisposition;
 import com.paylink.paylink.payments.api.PaymentUseCases.OutcomeEvidence;
 import com.paylink.paylink.payments.api.PaymentUseCases.OutcomeResult;
@@ -27,6 +28,7 @@ import com.paylink.paylink.wallet.api.WalletPort.CaptureCommand;
 import com.paylink.paylink.wallet.api.WalletPort.CommissionPosting;
 import com.paylink.paylink.wallet.api.WalletPort.OperationKey;
 import com.paylink.paylink.wallet.api.WalletPort.ReleaseCommand;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Isolation;
@@ -45,13 +47,14 @@ public class PaymentOutcomeProcessor {
     private final FeePort fees;
     private final AuditPort audit;
     private final ApplicationEventPublisher events;
-    private final Clock clock;
+    private final Duration acceptanceWait;
     private final PaymentStateMachine states = new PaymentStateMachine();
 
     PaymentOutcomeProcessor(PaymentRepository payments, PaymentQuoteRepository quotes,
             PaymentStatusHistoryRepository history, StatusInquiryAttemptRepository inquiries,
             WalletPort wallet, AccountPort accounts,
-            FeePort fees, AuditPort audit, ApplicationEventPublisher events, Clock clock) {
+            FeePort fees, AuditPort audit, ApplicationEventPublisher events,
+            @Value("${paylink.payment.async-acceptance-wait:PT1M}") Duration acceptanceWait) {
         this.payments = payments;
         this.quotes = quotes;
         this.history = history;
@@ -61,7 +64,10 @@ public class PaymentOutcomeProcessor {
         this.fees = fees;
         this.audit = audit;
         this.events = events;
-        this.clock = clock;
+        if (acceptanceWait.isZero() || acceptanceWait.isNegative()) {
+            throw new IllegalArgumentException("async acceptance wait must be positive");
+        }
+        this.acceptanceWait = acceptanceWait;
     }
 
     @Transactional(propagation = Propagation.REQUIRES_NEW, isolation = Isolation.READ_COMMITTED)
@@ -78,7 +84,7 @@ public class PaymentOutcomeProcessor {
         var recoveryRow = Optional.<StatusInquiryAttemptEntity>empty();
         if (recoveryAttempt.isPresent()) {
             var id = recoveryAttempt.orElseThrow();
-            if (evidence.source() != com.paylink.paylink.payments.api.PaymentUseCases.EvidenceSource.BILLER_STATUS_QUERY
+            if (evidence.source() != EvidenceSource.BILLER_STATUS_QUERY
                     || !id.paymentId().equals(payment.id())) {
                 return result(OutcomeDisposition.CONFLICT, payment, quote);
             }
@@ -92,17 +98,7 @@ public class PaymentOutcomeProcessor {
         }
         var target = target(evidence.kind());
         if (target == null) {
-            if (payment.status() == PaymentStatus.SENT_TO_BILLER) {
-                var now = evidence.observedAt();
-                payment.transitionTo(PaymentStatus.UNKNOWN, evidence.reasonCode(), null);
-                recordTransition(payment, PaymentStatus.SENT_TO_BILLER, PaymentStatus.UNKNOWN,
-                        evidence.reasonCode(), evidence.evidenceRef().orElse(null), now, evidence.correlationId());
-                scheduleInquiries(payment.id(), now);
-                finishRecoveryAttempt(recoveryRow, evidence);
-                return result(OutcomeDisposition.APPLIED, payment, quote);
-            }
-            finishRecoveryAttempt(recoveryRow, evidence);
-            return result(OutcomeDisposition.NO_CHANGE, payment, quote);
+            return result(applyNonFinalOutcome(payment, evidence, recoveryRow), payment, quote);
         }
 
         if (payment.status() == PaymentStatus.COMPLETED || payment.status() == PaymentStatus.REFUNDED) {
@@ -135,6 +131,42 @@ public class PaymentOutcomeProcessor {
         notice.ifPresent(events::publishEvent);
         finishRecoveryAttempt(recoveryRow, evidence);
         return new OutcomeResult(OutcomeDisposition.APPLIED, current);
+    }
+
+    private OutcomeDisposition applyNonFinalOutcome(PaymentEntity payment, OutcomeEvidence evidence,
+            Optional<StatusInquiryAttemptEntity> recoveryRow) {
+        if (evidence.source() == EvidenceSource.BILLER_STATUS_QUERY) {
+            finishRecoveryAttempt(recoveryRow, evidence);
+            return OutcomeDisposition.NO_CHANGE;
+        }
+        if (payment.status() != PaymentStatus.SENT_TO_BILLER || payment.dispatchClaimedAt() == null
+                || payment.providerCorrelation() == null) {
+            return OutcomeDisposition.NO_CHANGE;
+        }
+
+        var accepted = evidence.kind() == EvidenceKind.PENDING && evidence.evidenceRef().isPresent();
+        // A SENT_TO_BILLER payment has inquiry rows only after acceptance was recorded.
+        if (inquiries.existsById(new StatusInquiryAttemptEntity.Id(payment.id(), 1))) {
+            return OutcomeDisposition.NO_CHANGE;
+        }
+        var observedAt = evidence.observedAt();
+        if (accepted) {
+            var factId = UUID.nameUUIDFromBytes(("payment-provider-accepted:" + payment.id())
+                    .getBytes(StandardCharsets.UTF_8));
+            audit.append(new AuditFact(factId, evidenceActor(evidence), "PAYMENT_PROVIDER_ACCEPTED",
+                    evidence.reasonCode(), observedAt, "PAYMENT", evidence.evidenceRef().orElseThrow(),
+                    Optional.empty()));
+            StatusInquiryAttemptEntity.schedule(payment.id(), observedAt.plus(acceptanceWait))
+                    .forEach(inquiries::insert);
+        } else {
+            var reason = evidence.kind() == EvidenceKind.PENDING
+                    ? "INVALID_PROVIDER_ACCEPTANCE_EVIDENCE" : evidence.reasonCode();
+            payment.transitionTo(PaymentStatus.UNKNOWN, reason, null);
+            recordTransition(payment, PaymentStatus.SENT_TO_BILLER, PaymentStatus.UNKNOWN, reason,
+                    evidence.evidenceRef().orElse(null), observedAt, evidence.correlationId());
+            StatusInquiryAttemptEntity.schedule(payment.id(), observedAt).forEach(inquiries::insert);
+        }
+        return OutcomeDisposition.APPLIED;
     }
 
     private void applyFinancialOutcome(PaymentEntity payment, PaymentQuoteEntity quote, PaymentId paymentId,
@@ -222,12 +254,6 @@ public class PaymentOutcomeProcessor {
 
     private static OperationKey operation(UUID paymentId, String name) {
         return new OperationKey("payment:" + paymentId + ":" + name);
-    }
-
-    private void scheduleInquiries(UUID paymentId, java.time.Instant unknownSince) {
-        inquiries.insert(new StatusInquiryAttemptEntity(paymentId, 1, unknownSince.plusSeconds(60)));
-        inquiries.insert(new StatusInquiryAttemptEntity(paymentId, 2, unknownSince.plusSeconds(300)));
-        inquiries.insert(new StatusInquiryAttemptEntity(paymentId, 3, unknownSince.plusSeconds(900)));
     }
 
     private void finishRecoveryAttempt(Optional<StatusInquiryAttemptEntity> recoveryAttempt,

@@ -48,7 +48,8 @@ public class PaymentDispatcher {
         } else {
             try {
                 result = adapter.submit(claimed.request());
-                if (result == null || !result.correlation().equals(claimed.request().correlation())) {
+                if (result == null || !result.correlation().equals(claimed.request().correlation())
+                        || (result.kind() == ResultKind.PENDING && result.evidence().isEmpty())) {
                     result = uncertain(claimed.request().correlation(), "invalid-provider-response");
                 }
             } catch (RuntimeException providerFailure) {

@@ -483,6 +483,71 @@ class PaymentAdmissionIT {
     }
 
     @Test
+    void pendingSubmissionWithoutEvidenceBecomesUnknownAndLaterPendingCannotPromoteIt() {
+        var fixture = fixture(AccountRole.CUSTOMER, "200.00");
+        var admitted = admit(fixture, "unproven-pending");
+        var reference = admitted.payment().reference();
+        dispatches.claim(reference, fixture.actor()).orElseThrow();
+        var uncertain = outcomes.apply(outcome(fixture, reference, PaymentUseCases.EvidenceKind.PENDING, null));
+        assertEquals(PaymentUseCases.PaymentState.UNKNOWN, uncertain.current().state());
+        var id = paymentId(admitted);
+        testClock.setInstant(testClock.instant().plusSeconds(60));
+        var attempt = new StatusInquiryAttemptEntity.Id(id, 1);
+        assertTrue(recovery.claim(attempt).isPresent());
+
+        var pending = outcomes.apply(recoveredOutcome(fixture, reference, PaymentUseCases.EvidenceKind.PENDING,
+                "nonfinal-status"), Optional.of(attempt));
+        assertEquals(PaymentUseCases.OutcomeDisposition.NO_CHANGE, pending.disposition());
+        assertEquals(PaymentUseCases.PaymentState.UNKNOWN, pending.current().state());
+        assertEquals(PaymentUseCases.PaymentState.UNKNOWN, outcomes.apply(outcome(fixture, reference,
+                PaymentUseCases.EvidenceKind.PENDING, "late-acceptance")).current().state());
+        assertEquals(3, count("SELECT count(*) FROM status_inquiry_attempts WHERE payment_id = ?", id));
+        assertEquals(money("100.00"), wallet.balance(fixture.walletId()).held());
+    }
+
+    @Test
+    void acceptedRecoveryExhaustionRetainsHoldAndConcurrentDefinitiveEvidenceSettlesOnce() throws Exception {
+        var fixture = fixture(AccountRole.AGENT, "200.00");
+        var admitted = admit(fixture, "async-exhausted");
+        var reference = admitted.payment().reference();
+        dispatches.claim(reference, fixture.actor()).orElseThrow();
+        var accepted = outcome(fixture, reference, PaymentUseCases.EvidenceKind.PENDING, "validated-acceptance");
+        assertEquals(PaymentUseCases.PaymentState.SENT_TO_BILLER, outcomes.apply(accepted).current().state());
+
+        var id = paymentId(admitted);
+        testClock.setInstant(testClock.instant().plus(Duration.ofMinutes(20)));
+        for (var attemptNo = 1; attemptNo <= 3; attemptNo++) {
+            var attempt = new StatusInquiryAttemptEntity.Id(id, attemptNo);
+            assertEquals(List.of(attempt), recovery.dueIds().stream()
+                    .filter(candidate -> candidate.paymentId().equals(id)).toList());
+            assertTrue(recovery.claim(attempt).isPresent());
+            var kind = attemptNo == 1 ? PaymentUseCases.EvidenceKind.PENDING : PaymentUseCases.EvidenceKind.UNCERTAIN;
+            var result = outcomes.apply(recoveredOutcome(fixture, reference, kind, null), Optional.of(attempt));
+            assertEquals(PaymentUseCases.OutcomeDisposition.NO_CHANGE, result.disposition());
+            assertEquals(PaymentUseCases.PaymentState.SENT_TO_BILLER, result.current().state());
+        }
+        assertFalse(recovery.staleDispatchIds().contains(id));
+        assertTrue(recovery.dueIds().stream().noneMatch(candidate -> candidate.paymentId().equals(id)));
+        assertEquals(money("100.00"), wallet.balance(fixture.walletId()).held());
+        assertEquals(0, count("SELECT count(*) FROM financial_movements WHERE payment_id = ? "
+                + "AND kind IN ('CAPTURE', 'RELEASE', 'COMMISSION')", id));
+        assertEquals(0, count("SELECT count(*) FROM payment_notification_outcomes WHERE payment_id = ?", id));
+
+        var success = recoveredOutcome(fixture, reference, PaymentUseCases.EvidenceKind.CONFIRMED, "async-final");
+        var results = concurrentlyApplyOutcome(success);
+        assertEquals(1, results.stream().filter(result -> result.disposition()
+                == PaymentUseCases.OutcomeDisposition.APPLIED).count());
+        assertEquals(1, results.stream().filter(result -> result.disposition()
+                == PaymentUseCases.OutcomeDisposition.DUPLICATE).count());
+        assertEquals(1, count("SELECT count(*) FROM financial_movements WHERE payment_id = ? AND kind = 'CAPTURE'", id));
+        assertEquals(1, count("SELECT count(*) FROM commission_awards WHERE payment_id = ?", id));
+        assertEquals(PaymentUseCases.PaymentState.COMPLETED, outcomes.apply(accepted).current().state());
+        assertEquals(PaymentUseCases.OutcomeDisposition.CONFLICT, outcomes.apply(recoveredOutcome(fixture, reference,
+                PaymentUseCases.EvidenceKind.DEFINITIVELY_FAILED, "contradictory-async-final")).disposition());
+        assertEquals(0, count("SELECT count(*) FROM financial_movements WHERE payment_id = ? AND kind = 'RELEASE'", id));
+    }
+
+    @Test
     void recoveryExhaustionLeavesUnknownAndTheOriginalHoldIntact() {
         var fixture = fixture(AccountRole.CUSTOMER, "200.00");
         var admitted = admission.admit(new PayCommand(new QuoteId(fixture.quoteId()), "unknown-exhaustion"),

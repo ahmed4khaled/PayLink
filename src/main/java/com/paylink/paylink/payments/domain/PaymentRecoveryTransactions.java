@@ -5,6 +5,7 @@ import java.time.Clock;
 import java.time.Duration;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import java.util.function.Function;
 
@@ -67,7 +68,8 @@ public class PaymentRecoveryTransactions {
 
     @Transactional(readOnly = true)
     public List<StatusInquiryAttemptEntity.Id> dueIds() {
-        return attempts.findDueIds(PaymentStatus.UNKNOWN, clock.instant(), PageRequest.of(0, batchSize));
+        return attempts.findDueIds(Set.of(PaymentStatus.UNKNOWN, PaymentStatus.SENT_TO_BILLER),
+                clock.instant(), PageRequest.of(0, batchSize));
     }
 
     @Transactional(readOnly = true)
@@ -89,7 +91,7 @@ public class PaymentRecoveryTransactions {
             return Optional.empty();
         }
         var now = clock.instant();
-        if (payment.status() != PaymentStatus.UNKNOWN) {
+        if (payment.status() != PaymentStatus.UNKNOWN && payment.status() != PaymentStatus.SENT_TO_BILLER) {
             return Optional.empty();
         }
         if (attempt.dueAt().isAfter(now)) {
@@ -120,9 +122,9 @@ public class PaymentRecoveryTransactions {
         }
         attempt.claim(now, now.plus(claimLease));
         var quote = quotes.findByIdAndPayerAccountId(payment.quoteId(), payment.payerAccountId())
-                .orElseThrow(() -> new IllegalStateException("Unknown payment has no accepted quote"));
+                .orElseThrow(() -> new IllegalStateException("Recoverable payment has no accepted quote"));
         if (payment.providerCorrelation() == null) {
-            throw new IllegalStateException("Unknown payment has no stable provider correlation");
+            throw new IllegalStateException("Recoverable payment has no stable provider correlation");
         }
         return Optional.of(new InquiryClaim(id, new PaymentReference(payment.publicReference()),
                 quote.billerCode(), new ProviderCorrelation(payment.providerCorrelation())));
@@ -150,16 +152,15 @@ public class PaymentRecoveryTransactions {
         var payment = payments.findForUpdate(id).orElse(null);
         if (payment == null || payment.status() != PaymentStatus.SENT_TO_BILLER
                 || payment.dispatchClaimedAt() == null
-                || payment.dispatchClaimedAt().isAfter(now.minus(dispatchStaleAfter))) {
+                || payment.dispatchClaimedAt().isAfter(now.minus(dispatchStaleAfter))
+                || attempts.existsById(new StatusInquiryAttemptEntity.Id(id, 1))) {
             return false;
         }
         payment.transitionTo(PaymentStatus.UNKNOWN, "DISPATCH_RECOVERY_REQUIRED", null);
         var sequence = history.findByIdPaymentIdOrderByIdSequenceNoAsc(id).size() + 1;
         history.insert(new PaymentStatusHistoryEntity(id, sequence, PaymentStatus.SENT_TO_BILLER,
                 PaymentStatus.UNKNOWN, "DISPATCH_RECOVERY_REQUIRED", null, now));
-        attempts.insert(new StatusInquiryAttemptEntity(id, 1, now.plusSeconds(60)));
-        attempts.insert(new StatusInquiryAttemptEntity(id, 2, now.plusSeconds(300)));
-        attempts.insert(new StatusInquiryAttemptEntity(id, 3, now.plusSeconds(900)));
+        StatusInquiryAttemptEntity.schedule(id, now).forEach(attempts::insert);
         var correlationId = new CorrelationId(UUID.nameUUIDFromBytes(
                 ("payment-recovery:" + id).getBytes(StandardCharsets.UTF_8)));
         var factId = UUID.nameUUIDFromBytes(("payment-dispatch-recovered:" + id)
