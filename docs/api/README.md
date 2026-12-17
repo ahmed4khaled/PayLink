@@ -28,11 +28,21 @@ PR #43 is not merged, so this branch exposes verification level in safe profile 
 
 ## Scope and authority
 
-The contract covers only:
+Payment operations in the contract cover:
 
 - `POST /api/v1/payments/inquiries`
 - `POST /api/v1/payments`
 - `GET /api/v1/payments/{reference}`
+
+Proposed authenticated Catalog discovery routes (not currently available at runtime) are:
+
+- `GET /api/v1/catalog/billers`
+- `GET /api/v1/catalog/billers/{billerId}/services`
+- `GET /api/v1/catalog/services/{serviceId}`
+
+`CatalogAdminPort` and `FeeConfigurationPort` are trusted module commands, not HTTP endpoints. The feature worktree has no bearer-session filter or Spring Security principal adapter. The AH-013A adapter currently exists only in a separate uncommitted worktree; integrate and review it before adding administrator routes. Admin requests must derive `ActorContext` from the validated server principal and must not accept actor identity or role in request bodies. The OpenAPI contract therefore documents no Catalog/Fees write paths yet.
+
+The proposed Catalog read policy requires a valid bearer session and allows all authenticated roles. Basmala approved this implementation direction; team approval of the external contract remains pending. To avoid publishing an unapproved security contract, these paths are not yet included in `openapi.yaml`. The controller is conditionally registered only when the official AH-013A `RestSecurityConfiguration` is on the classpath; the feature worktree currently has no such boundary, so these routes are not published at runtime. Changing OpenAPI alone would not enforce authentication.
 
 It maps the current `PaymentUseCases` types to HTTP and follows D10, D12, D16, D18–D21, D24, D27–D31 and D40. The Student Brief and accepted team decisions remain authoritative. See the [decision register](../phase2/team-decisions.md#payment-and-rest-approvals-on-13-december-2026) and the remaining instructor and owner decisions below.
 

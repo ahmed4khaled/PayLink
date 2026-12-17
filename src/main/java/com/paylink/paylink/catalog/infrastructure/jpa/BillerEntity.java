@@ -6,6 +6,7 @@ import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
+import jakarta.persistence.Version;
 
 @Entity
 @Table(name = "billers")
@@ -23,7 +24,29 @@ public class BillerEntity {
     @Column(name = "active", nullable = false)
     private boolean active;
 
+    @Version
+    @Column(name = "version", nullable = false)
+    private long version;
+
     protected BillerEntity() {
+    }
+
+    public static BillerEntity create(UUID id, String code, String displayName) {
+        var biller = new BillerEntity();
+        biller.id = id;
+        biller.code = code;
+        biller.displayName = displayName;
+        biller.active = true;
+        return biller;
+    }
+
+    public void updateDetails(String newCode, String newDisplayName) {
+        code = newCode;
+        displayName = newDisplayName;
+    }
+
+    public void setActive(boolean enabled) {
+        active = enabled;
     }
 
     public UUID getId() {

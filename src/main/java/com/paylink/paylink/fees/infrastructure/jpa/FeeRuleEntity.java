@@ -36,6 +36,23 @@ public class FeeRuleEntity {
     protected FeeRuleEntity() {
     }
 
+    public static FeeRuleEntity create(UUID id, UUID service, String ruleKind, BigDecimal fixed,
+            BigDecimal rate, BigDecimal minimum) {
+        var rule = new FeeRuleEntity();
+        rule.id = id;
+        rule.serviceId = service;
+        rule.kind = ruleKind;
+        rule.fixedFee = fixed;
+        rule.percentageRate = rate;
+        rule.minimumFee = minimum;
+        rule.active = true;
+        return rule;
+    }
+
+    public void setActive(boolean enabled) {
+        active = enabled;
+    }
+
     public UUID getId() {
         return id;
     }

@@ -27,6 +27,15 @@ public class FeeTierEntity {
     protected FeeTierEntity() {
     }
 
+    public static FeeTierEntity create(UUID id, UUID ruleId, BigDecimal bound, BigDecimal amount) {
+        var tier = new FeeTierEntity();
+        tier.id = id;
+        tier.feeRuleId = ruleId;
+        tier.upperBound = bound;
+        tier.fee = amount;
+        return tier;
+    }
+
     public BigDecimal getUpperBound() {
         return upperBound;
     }
