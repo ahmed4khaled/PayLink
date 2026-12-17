@@ -155,6 +155,9 @@ jobs:
       - name: Checkout Repository
         uses: actions/checkout@v7
 
+      - name: Generate ephemeral mock callback secret
+        run: echo "TOPUPNET_MOCK_CALLBACK_SECRET=$(python3 -c 'import secrets; print(secrets.token_urlsafe(48))')" >> "$GITHUB_ENV"
+
       - name: Download verified executable JAR
         uses: actions/download-artifact@v7
         with:

@@ -1,13 +1,17 @@
-"""Deterministic HTTP and callback tests for the PROPOSED mobile mock."""
+﻿"""Deterministic HTTP and callback tests for the PROPOSED mobile mock."""
 
 import json
+import hashlib
+import hmac
 import threading
+import time
 import unittest
 from concurrent.futures import ThreadPoolExecutor
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
+import server
 from server import CALLBACK, Schedule, TopUps, create_server, destination
 
 INQUIRY = {"traceId": "00000000-0000-0000-0000-000000000001",
@@ -29,6 +33,7 @@ class TopUpNetTests(unittest.TestCase):
         cls.thread.join()
 
     def setUp(self):
+        server.CALLBACK_SECRET = b"python-test-only-topupnet-secret-32bytes"
         self.jobs = []
         self.sent = []
         self.state = TopUps("100.01", 120, lambda seconds, fn: self.jobs.append((seconds, fn)), self.deliver)
@@ -147,7 +152,8 @@ class TopUpNetTests(unittest.TestCase):
                 pass
 
             def do_POST(self):
-                seen.append((self.path, json.loads(self.rfile.read(int(self.headers["Content-Length"])))))
+                raw = self.rfile.read(int(self.headers["Content-Length"]))
+                seen.append((self.path, raw, dict(self.headers)))
                 self.send_response(307)
                 self.send_header("Location", "/redirect")
                 self.end_headers()
@@ -170,4 +176,14 @@ class TopUpNetTests(unittest.TestCase):
                 thread.join()
         self.assertEqual(1, len(seen))
         self.assertEqual(CALLBACK, seen[0][0])
-        self.assertEqual("success", seen[0][1]["outcome"])
+        payload = json.loads(seen[0][1])
+        headers = seen[0][2]
+        timestamp = headers["X-PayLink-Mock-Timestamp"]
+        delivery_id = headers["X-PayLink-Mock-Delivery-Id"]
+        self.assertEqual("success", payload["outcome"])
+        self.assertEqual(payload["eventId"], delivery_id)
+        fields = (timestamp.encode("ascii"), delivery_id.encode("utf-8"), b"TopUpNet", seen[0][1])
+        canonical = b"PAYLINK-MOCK-CALLBACK-V1\n" + b"".join(
+            str(len(field)).encode("ascii") + b":" + field for field in fields)
+        expected = hmac.new(server.CALLBACK_SECRET, canonical, hashlib.sha256).hexdigest()
+        self.assertEqual("v1=" + expected, headers["X-PayLink-Mock-Signature"])

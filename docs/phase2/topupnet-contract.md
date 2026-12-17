@@ -31,7 +31,7 @@ For example, this inquiry uses a test service and subscriber. The server provide
 
 The mock schedules one completion after registering acceptance. It releases its state lock before any callback I/O. The default 120 seconds simulates the brief's minutes-later observation. CI sets the fixture delay to zero for fast smoke tests. This affects neither PayLink timeouts nor recovery. The worker records a UTC observation time once and delivers the same payload on duplicate delivery.
 
-POST `/api/v1/callbacks/topupnet` accepts exactly this shape. The example evidence token illustrates its format. The mock supplies the actual final status evidence.
+POST `/api/v1/callbacks/topupnet` accepts exactly this shape plus the three mock authentication headers defined in [the shared mock security proposal](provider-mocks.md#proposed-paylink-owned-mock-callback-authentication). The example evidence token illustrates its format. The mock supplies the actual final status evidence.
 
 ```json
 {
@@ -44,9 +44,9 @@ POST `/api/v1/callbacks/topupnet` accepts exactly this shape. The example eviden
 }
 ```
 
-Event ID is `tn-event-` plus correlation, tying one final event to a mock payment. Transaction reference must also agree. `occurredAt` is a positive four-digit year UTC timestamp ending in Z with zero to six fractional digits to fit PostgreSQL precision. It supplies no freshness guarantee. Only success and failed are valid. The controller fixes provider identity to TopUpNet, carries the supplied evidence reference, uses the outcome token as reason, and leaves PayLink payment reference absent. It rejects malformed envelopes with 400. It cannot check that a syntactically valid correlation exists in Payment or that the sender owns the event.
+Event ID is `tn-event-` plus correlation, tying one final event to a mock payment. The delivery ID header must exactly equal this field. Transaction reference must also agree. `occurredAt` is a positive four-digit year UTC timestamp ending in Z with zero to six fractional digits to fit PostgreSQL precision. It supplies no freshness guarantee. Only success and failed are valid. The controller fixes provider identity to TopUpNet, carries the supplied evidence reference, uses the outcome token as reason, and leaves PayLink payment reference absent. Invalid authentication returns 401 before receipt insertion. Authenticated malformed envelopes return 400. The fixture does not check that a syntactically valid correlation exists in Payment, and it never changes Payment state.
 
-The existing `BillerCallbackPort.record` receives a normalized observation. The reply contains only `disposition`. ACCEPTED and DUPLICATE return 200, CONFLICT returns 409, INVALID_CALLBACK returns 400. A receipt signifies storage only. An untrusted sender could preempt a real event ID. Keep this endpoint isolated from production and from any financial processor.
+The existing `BillerCallbackPort.record` receives a normalized authenticated mock observation. The reply contains only `disposition`. ACCEPTED and DUPLICATE return 200, CONFLICT returns 409, INVALID_CALLBACK returns 400. A receipt signifies storage only. The HMAC envelope is a PayLink test fixture, not a provider-approved protocol. Keep this endpoint isolated from production and from any financial processor.
 
 | X-Mock-Scenario | Behavior |
 |---|---|
@@ -57,4 +57,4 @@ The existing `BillerCallbackPort.record` receives a normalized observation. The 
 | conflict, invalid-correlation | Follow success with a different outcome for the same event, or send a mismatched correlation. The stored status remains success. |
 | unavailable, malformed | Send 503 or invalid JSON. Submission has already been recorded, making blind retries unsafe. |
 
-Only server configuration sets the destination. `TOPUPNET_CALLBACK_URL` permits HTTP to the Compose API or loopback, an explicit port and the exact callback path. The client uses a direct connection without redirects, request-supplied destinations or automatic retry. Its I/O bound reuses the ten-second live-provider budget. Delivery failure preserves status for independent query. D33/AQ-09 and E12 remain open.
+Only server configuration sets the destination. `TOPUPNET_CALLBACK_URL` permits HTTP to the Compose API or loopback, an explicit port and the exact callback path. Each delivery uses the same event ID and body but a newly signed current timestamp, allowing a matching retry to deduplicate after the previous signature ages out. The client uses a direct connection without redirects, request-supplied destinations or automatic retry. Its I/O bound reuses the ten-second mock HTTP budget. Delivery failure preserves status for independent query. D33/AQ-09 and E12 remain open.

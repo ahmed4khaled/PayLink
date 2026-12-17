@@ -30,9 +30,12 @@ import org.springframework.web.bind.annotation.RestController;
 @Profile("provider-mocks & !prod & !production")
 public final class TopUpNetCallbackController {
     private final BillerCallbackPort receipts;
+    private final TopUpNetMockCallbackAuthenticator authenticator;
 
-    public TopUpNetCallbackController(BillerCallbackPort receipts) {
+    public TopUpNetCallbackController(BillerCallbackPort receipts,
+            @org.springframework.beans.factory.annotation.Value("${topupnet.mock-callback-secret:}") String secret) {
         this.receipts = receipts;
+        this.authenticator = new TopUpNetMockCallbackAuthenticator(secret);
     }
 
     @PostMapping(path = "/api/v1/callbacks/topupnet", consumes = "application/json", produces = "application/json")
@@ -41,23 +44,30 @@ public final class TopUpNetCallbackController {
         try {
             byte[] data = request.getInputStream().readNBytes(65537);
             require(data.length <= 65536);
-            payload = parse(StandardCharsets.UTF_8.newDecoder().decode(ByteBuffer.wrap(data)).toString());
+            String timestamp = request.getHeader(TopUpNetMockCallbackAuthenticator.TIMESTAMP_HEADER);
+            String deliveryId = request.getHeader(TopUpNetMockCallbackAuthenticator.DELIVERY_ID_HEADER);
+            String signature = request.getHeader(TopUpNetMockCallbackAuthenticator.SIGNATURE_HEADER);
+            if (!authenticator.authentic(timestamp, deliveryId, signature, data,
+                    java.time.Instant.now().getEpochSecond())) {
+                return ResponseEntity.status(401).body(new Reply("UNAUTHENTICATED"));
+            }
+            payload = parse(StandardCharsets.UTF_8.newDecoder().decode(ByteBuffer.wrap(data)).toString(), deliveryId);
         } catch (IllegalArgumentException | DateTimeParseException | IOException invalid) {
             return ResponseEntity.badRequest().body(new Reply("INVALID_CALLBACK"));
         }
         var disposition = receipts.record(payload);
-        LoggerFactory.getLogger(getClass()).info("Untrusted TopUpNet callback disposition={}", disposition);
+        LoggerFactory.getLogger(getClass()).info("Authenticated mock TopUpNet receipt disposition={}", disposition);
         return ResponseEntity.status(disposition == CallbackDisposition.CONFLICT ? 409 : 200)
                 .body(new Reply(disposition.name()));
     }
 
-    private static CallbackPayload parse(String json) {
+    private static CallbackPayload parse(String json, String deliveryId) {
         var body = TopUpNetJson.parse(json);
         var correlation = new ProviderCorrelation(text(body, "correlation"));
         var event = text(body, "eventId");
         var transaction = text(body, "providerTransactionReference");
         var reference = text(body, "evidenceReference");
-        require(body.size() == 6 && ("tn-event-" + correlation.value()).equals(event)
+        require(body.size() == 6 && deliveryId.equals(event) && ("tn-event-" + correlation.value()).equals(event)
                 && ("tn-" + correlation.value()).equals(transaction) && reference.matches("tn-p-[a-f0-9]{64}"));
         var outcome = text(body, "outcome");
         var kind = switch (outcome) {

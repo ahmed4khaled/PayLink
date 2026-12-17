@@ -1,6 +1,8 @@
 """PROPOSED PayLink-owned TopUpNet REST/JSON mock. Callback receipts are untrusted."""
 
 import heapq
+import hashlib
+import hmac
 import http.client
 import json
 import logging
@@ -17,6 +19,7 @@ sys.path.append(str(Path(__file__).resolve().parents[1]))
 from mock_support import MockHandler, amount, evidence, require, subscriber, token, trace
 
 CALLBACK = "/api/v1/callbacks/topupnet"
+CALLBACK_SECRET = os.environ.get("TOPUPNET_MOCK_CALLBACK_SECRET", "").encode("utf-8")
 SCENARIOS = {"success", "failed", "pending", "duplicate", "delayed", "missing",
              "conflict", "invalid-correlation", "unavailable", "malformed"}
 
@@ -35,9 +38,21 @@ def destination(url):
 
     def deliver(payload):
         # Direct connection only. Never consult proxy settings or follow redirects.
+        raw = json.dumps(payload, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
+        timestamp = str(int(time.time()))
+        delivery_id = payload["eventId"]
+        canonical = b"PAYLINK-MOCK-CALLBACK-V1\n" + b"".join(
+            str(len(part)).encode("ascii") + b":" + part for part in (
+                timestamp.encode("ascii"), delivery_id.encode("utf-8"), b"TopUpNet", raw))
+        signature = hmac.new(CALLBACK_SECRET, canonical, hashlib.sha256).hexdigest()
         connection = http.client.HTTPConnection(parsed.hostname, parsed.port, timeout=10)
         try:
-            connection.request("POST", CALLBACK, json.dumps(payload).encode(), {"Content-Type": "application/json"})
+            connection.request("POST", CALLBACK, raw, {
+                "Content-Type": "application/json",
+                "X-PayLink-Mock-Timestamp": timestamp,
+                "X-PayLink-Mock-Delivery-Id": delivery_id,
+                "X-PayLink-Mock-Signature": "v1=" + signature,
+            })
             response = connection.getresponse()
             logging.info("Callback receipt HTTP %s", response.status)
             return response.status
@@ -216,6 +231,7 @@ def create_server(address, topups):
 
 if __name__ == "__main__":
     logging.basicConfig(level=logging.INFO)
+    require(len(CALLBACK_SECRET) >= 32)
     scheduler = Schedule()
     state = TopUps(os.environ.get("TOPUPNET_MOCK_PRINCIPAL", "100.00"),
                    int(os.environ.get("TOPUPNET_CALLBACK_DELAY_SECONDS", "120")), scheduler.add,

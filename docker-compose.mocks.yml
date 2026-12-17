@@ -1,11 +1,12 @@
 # PROPOSED provider simulations. Add this file only to a local/test Compose project.
 services:
   api:
-    # The receipt endpoint is unauthenticated and for local use only.
+    # The mock-signed receipt endpoint is for local/test use only.
     ports: !override
       - "127.0.0.1:${PAYLINK_API_PORT:-8080}:8080"
     environment:
       SPRING_PROFILES_INCLUDE: provider-mocks
+      TOPUPNET_MOCK_CALLBACK_SECRET: ${TOPUPNET_MOCK_CALLBACK_SECRET:?Set a mock-only TopUpNet callback secret}
       AQUACO_BASE_URL: http://aquaco-mock:8082
       TOPUPNET_BASE_URL: http://topupnet-mock:8083
       AQUACO_INQUIRY_TIMEOUT: ${AQUACO_INQUIRY_TIMEOUT:-PT5S}
@@ -38,6 +39,7 @@ services:
     restart: unless-stopped
     environment:
       TOPUPNET_CALLBACK_URL: http://api:8080/api/v1/callbacks/topupnet
+      TOPUPNET_MOCK_CALLBACK_SECRET: ${TOPUPNET_MOCK_CALLBACK_SECRET:?Set a mock-only TopUpNet callback secret}
       TOPUPNET_CALLBACK_DELAY_SECONDS: ${TOPUPNET_CALLBACK_DELAY_SECONDS:-120}
       TOPUPNET_MOCK_PRINCIPAL: ${TOPUPNET_MOCK_PRINCIPAL:-100.00}
     healthcheck:
