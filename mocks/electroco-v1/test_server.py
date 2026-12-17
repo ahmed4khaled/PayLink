@@ -30,6 +30,58 @@ class ElectroCoMockTests(unittest.TestCase):
         with server.lock:
             server.evidence_records.clear()
             server.payments.clear()
+            server.callback_receipts.clear()
+
+    def test_callback_accept_duplicate_and_conflict(self):
+        quote = self.post("/v1/inquiries", {
+            "providerServiceCode": "electricity", "meterNumber": "meter-a",
+            "traceId": "trace-a",
+        })
+        payment = self.post("/v1/payments", self.payment_body(quote["evidence"]["reference"], "meter-a"),
+                            "success")
+        callback = {
+            "correlation": payment["correlation"],
+            "eventId": "callback-1",
+            "providerTransactionReference": "tx-1",
+            "outcome": "CONFIRMED",
+            "reasonCode": "confirmed",
+            "occurredAt": "2026-12-17T12:00:00Z",
+            "evidence": {"reference": "ev-callback-1"},
+        }
+        first = self.post_callback(callback)
+        duplicate = self.post_callback(callback)
+        conflicting = dict(callback)
+        conflicting["providerTransactionReference"] = "tx-2"
+        with self.assertRaises(HTTPError) as error:
+            self.post_callback(conflicting)
+
+        self.assertEqual("ACCEPTED", first["disposition"])
+        self.assertEqual("DUPLICATE", duplicate["disposition"])
+        self.assertEqual(409, error.exception.code)
+
+    def test_callback_rejects_unknown_correlation_and_missing_evidence(self):
+        with self.assertRaises(HTTPError) as unknown_error:
+            self.post_callback({
+                "correlation": "unknown-payment",
+                "eventId": "callback-unknown",
+                "outcome": "PENDING",
+                "reasonCode": "pending",
+            })
+
+        quote = self.post("/v1/inquiries", {
+            "providerServiceCode": "electricity", "meterNumber": "meter-a",
+            "traceId": "trace-a",
+        })
+        self.post("/v1/payments", self.payment_body(quote["evidence"]["reference"], "meter-a"), "success")
+        with self.assertRaises(HTTPError) as evidence_error:
+            self.post_callback({
+                "correlation": "payment-1",
+                "eventId": "callback-no-evidence",
+                "outcome": "CONFIRMED",
+                "reasonCode": "confirmed",
+            })
+        self.assertEqual(404, unknown_error.exception.code)
+        self.assertEqual(400, evidence_error.exception.code)
 
     def test_quote_submit_and_status_preserve_evidence_and_correlation(self):
         quote = self.post("/v1/inquiries", {
@@ -183,6 +235,14 @@ class ElectroCoMockTests(unittest.TestCase):
         if scenario:
             headers["X-Mock-Scenario"] = scenario
         request = Request(self.base + path, data=json.dumps(body).encode(), headers=headers, method="POST")
+        with urlopen(request, timeout=3) as response:
+            return json.loads(response.read())
+
+    def post_callback(self, body):
+        request = Request(self.base + "/v1/callbacks/electroco",
+                          data=json.dumps(body).encode(),
+                          headers={"Content-Type": "application/json"},
+                          method="POST")
         with urlopen(request, timeout=3) as response:
             return json.loads(response.read())
 
