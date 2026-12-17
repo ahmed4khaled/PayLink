@@ -8,6 +8,7 @@ import static com.paylink.paylink.integration.topupnet.TopUpNetMockCallbackAuthe
 import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.format.DateTimeParseException;
@@ -40,9 +41,13 @@ public final class TopUpNetCallbackController {
     private final TopUpNetMockCallbackAuthenticator authenticator;
 
     public TopUpNetCallbackController(AuthenticatedCallbackPort deliveries,
-            @Value("${topupnet.mock-callback-secret:}") String secret) {
+            @Value("${topupnet.mock-callback-secret:}") String secret,
+            @Value("${topupnet.mock-callback-window:PT5M}") Duration window,
+            @Value("${topupnet.mock-callback-previous:}") String previous,
+            @Value("${topupnet.mock-callback-rotation-start:}") String start,
+            @Value("${topupnet.mock-callback-rotation-period:}") String period) {
         this.deliveries = deliveries;
-        this.authenticator = new TopUpNetMockCallbackAuthenticator(secret);
+        this.authenticator = new TopUpNetMockCallbackAuthenticator(secret, window, previous, start, period);
     }
 
     @PostMapping(path = PATH, consumes = MEDIA_TYPE, produces = MEDIA_TYPE)

@@ -34,13 +34,13 @@ ASCII("PAYLINK-MOCK-CALLBACK-V1") || 0x0a
 
 All fields before the body are ASCII. Sign the original UTF-8 JSON bytes including whitespace, up to 65,536 bytes. Require a single Content-Type matching `(?i)application/json(?:[ \t]*;[ \t]*charset=utf-8)?` in full. Both the bare media type and Spring's explicit UTF-8 form sign as `application/json`. Reject other parameters, query strings, alternate raw paths and content encodings. The route supplies the fixed provider identity. Host varies between Compose and loopback and carries no routing authority. Framing binds the request context and prevents field boundary ambiguity. ElectroCo V2 outbound body signing would omit this context.
 
-Compare fixed-size digests using `MessageDigest.isEqual`. Accept only when the API clock in whole epoch seconds differs from the signed timestamp by at most 300 seconds in either direction, including skew. This single proposed window limits the age of an attempt. The signed body’s `occurredAt` remains the original event time. Authentication proves possession of the mock key. Schema validation and public evidence hashes alone prove no sender identity.
+Compare fixed-size digests using `MessageDigest.isEqual`. Accept only when the API clock in whole epoch seconds differs from the signed timestamp by at most the configured window (TOPUPNET_MOCK_CALLBACK_WINDOW, default PT5M) in either direction, including skew. This single proposed window limits the age of an attempt. The signed body’s `occurredAt` remains the original event time. Authentication proves possession of the mock key. Schema validation and public evidence hashes alone prove no sender identity.
 
 * Missing, repeated, malformed, stale, excessively future or invalid authentication at the handler returns 401 with `UNAUTHENTICATED` before parsing or reserving the event. Oversize or malformed authenticated payloads return 400. HTTP routing may reject an unsupported method or media type earlier. Log no secrets, signatures or raw payloads.
 * Sign each delivery attempt with its current timestamp. Keep the event ID and body stable so a later delivery can still deduplicate. There is no automatic retry schedule. V12 stores the first normalized receipt under the unique `(provider_code, event_id)` key. A matching normalized fingerprint returns 200 DUPLICATE. Different evidence returns 409 CONFLICT and preserves the first record. A first committed receipt returns 200 ACCEPTED. Storage errors must not acknowledge success.
 * The mock retains event keys for the life of its append-only database. There is no independent expiry, including across key replacement. Previous unsigned test receipts have no trust marker. Use an isolated mock database and never promote those rows to trusted evidence.
 
-**Proposed production requirements pending review.** Use independent provider and environment keys. Provision replacements securely, switch the signer after verifier rollout, bound the overlap for in-flight deliveries, then retire the old key. Revoke compromised keys immediately. Key selection, overlap length and revocation audit require agreement. The mock supports one active key with coordinated restart. Preserve replay keys across rotation. Agree a retention period covering the full provider redelivery and dispute horizon before any purge.
+**Proposed production requirements pending review.** Use independent provider and environment keys. Provision replacements securely, switch the signer after verifier rollout, bound the overlap for in-flight deliveries, then retire the old key. Revoke compromised keys immediately. Key selection, overlap length and revocation audit require agreement. The mock supports bounded overlap as detailed below. Preserve replay keys across rotation. Agree a retention period covering the full provider redelivery and dispute horizon before any purge.
 
 Before any outcome, bind verified identity, correlation, transaction and evidence to the original payment. Atomically claim the event, classify duplicates or conflicts, record audit and commit the eligible Payment-owned operation or a durable handoff. Acknowledge only after commit. A failed transaction must leave the event retryable. A handoff consumer must use Payment idempotency so a crash, retry or concurrent status inquiry cannot double post. Duplicates and conflicts require audit without a second financial effect. The current receipt port has no such handoff or financial authority.
 
@@ -99,3 +99,17 @@ At [PR #49 commit 408cf56](https://github.com/ahmed4khaled/PayLink/pull/49/commi
 The #49 dispatcher preserves PENDING, but `PaymentOutcomeProcessor` currently moves both PENDING and UNCERTAIN from SENT_TO_BILLER to UNKNOWN. Ahmed owns the mapping correction and lost-callback path. After integration, exercise the existing worker against a missing callback and race it against verified outcomes. Confirm one financial disposition and no resubmission. PR4 exercises receipts only.
 
 PR3 #52 is a sibling on #48. Its `SettlementPort.SettlementRecordInput` uses exact amount and currency plus payment, correlation or transaction references. The mocks retain correlation, amount, currency, provider reference, evidence and observation time in their process. Provider identity comes from the selected adapter. PR4's neutral result carries correlation and evidence only alongside outcome/reason and optional customer receipt. A future mapper must join durable Payment quote/history with authoritative provider records and timestamps. PR3 currently matches correlation or PayLink reference, retaining the transaction reference only as evidence. No import or financial action is implied.
+
+## Academic authorization and rotation
+
+Ahmed authorized this HMAC envelope for academic mocks. No external contract
+or production credential policy follows from this choice. Use a different random
+TOPUPNET_MOCK_CALLBACK_SECRET per test environment. Set the API-only
+TOPUPNET_MOCK_CALLBACK_PREVIOUS, TOPUPNET_MOCK_CALLBACK_ROTATION_START (UTC ISO
+instant at whole seconds) and TOPUPNET_MOCK_CALLBACK_ROTATION_PERIOD (positive
+whole-second ISO duration) together for rotation. Deploy the verifier before
+switching the signer during overlap. The current key always verifies. The old key
+verifies only from the inclusive start to the exclusive absolute end by receiver
+time, even after restart. Remove all three settings to revoke it. The same
+freshness window applies to both keys. Keep event receipts through rotation and
+for the project lifetime. Never use these keys for outbound ElectroCo calls.
