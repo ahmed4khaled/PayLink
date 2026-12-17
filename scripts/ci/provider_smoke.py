@@ -56,6 +56,10 @@ def water(trace):
 
 def mobile(trace):
     host = "topupnet-mock:8083"
+    response = execute("api", "curl", "-sS", "--max-time", "10", "-o", "/dev/null", "-w", "%{http_code}",
+                       "-H", "Content-Type: application/json", "--data-binary", "{}",
+                       "http://localhost:8080/api/v1/callbacks/topupnet")
+    check(response == b"401", "Unsigned callback should fail before JSON validation")
     inquiry = {"traceId": trace, "providerServiceCode": "mobile", "subscriberFields": {"account": "fixture"}}
     quote = json.loads(call(host, "/v1/inquiries", inquiry))
     correlation = "mobile-" + trace
@@ -78,7 +82,30 @@ def mobile(trace):
     status = json.loads(call(host, "/v1/payments/" + correlation))
     check(status["outcome"] == "success" and status["correlation"] == correlation,
           "TopUpNet status mismatch")
-    print("PASS TopUpNet acceptance, final status and callback receipt in PostgreSQL")
+    receipt = execute("db", "psql", "-U", os.environ["POSTGRES_USER"], "-d", os.environ["POSTGRES_DB"],
+                      "-Atc", "SELECT evidence_reference FROM biller_callback_receipts "
+                      f"WHERE provider_code='TopUpNet' AND event_id='tn-event-{correlation}'")
+    check(receipt.decode() == status["evidenceReference"], "Status and signed callback evidence differ")
+    print("PASS unsigned callback rejected and signed TopUpNet receipt matches final status evidence")
+
+    lost = dict(payment, correlation="lost-" + trace)
+    reply = json.loads(call(host, "/v1/payments", lost, "missing"))
+    check(reply["outcome"] == "accepted", "Expected lost callback scenario to accept submission")
+    deadline = time.monotonic() + 60
+    while True:
+        result = json.loads(call(host, "/v1/payments/" + lost["correlation"]))
+        if result["outcome"] != "pending":
+            break
+        check(time.monotonic() < deadline, "Lost callback scenario did not finalize")
+        time.sleep(1)
+    check(result["outcome"] == "success" and result["correlation"] == lost["correlation"]
+          and result["providerTransactionReference"] == reply["providerTransactionReference"]
+          and result["evidenceReference"].startswith("tn-p-"), "Lost callback status evidence mismatch")
+    count = execute("db", "psql", "-U", os.environ["POSTGRES_USER"], "-d", os.environ["POSTGRES_DB"],
+                    "-Atc", "SELECT count(*) FROM biller_callback_receipts "
+                    f"WHERE provider_code='TopUpNet' AND provider_correlation='lost-{trace}'")
+    check(count == b"0", "Suppressed callback unexpectedly produced a receipt")
+    print("PASS status inquiry recovered TopUpNet evidence with delivery suppressed")
 
 
 def main():

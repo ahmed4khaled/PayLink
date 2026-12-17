@@ -1,6 +1,6 @@
 # PR4 · PROPOSED PayLink provider simulations
 
-The [AquaCo XML](aquaco-contract.md) and [TopUpNet JSON](topupnet-contract.md) contracts are **PROPOSED PayLink-owned mock contracts**, not approved external provider specifications. The user approved AQC-01/02 and TUN-01/02 for mock implementation, provider-neutral outcomes, and mock-profile isolation. Those approvals authorize simulation only. The [decision register](team-decisions.md) remains authoritative for shared and production decisions.
+The requester approved [AquaCo XML](aquaco-contract.md) AQC-01/02 and [TopUpNet JSON](topupnet-contract.md) TUN-01/02 for local simulations. These **PROPOSED PayLink-owned mock contracts** have no external provider approval. The [decision register](team-decisions.md) governs shared and production decisions.
 
 ## Decision resolution and security status
 
@@ -8,25 +8,48 @@ The [AquaCo XML](aquaco-contract.md) and [TopUpNet JSON](topupnet-contract.md) c
 |---|---|
 | AQC-01/02 | User-approved mock implementation. Preserve the existing proposed XML schema, endpoint set, error/status mapping and AquaCo evidence fixture because they are independently executable and exercise the neutral adapter contract. No external AquaCo specification has been verified. |
 | TUN-01/02 | User-approved mock implementation. Preserve the existing proposed JSON operations, 202 acceptance, asynchronous status fixture, event payload and TopUpNet neutral `PENDING` outcome. No external TopUpNet specification has been verified. |
-| Neutral outcomes and isolation | User-approved. Continue mapping through `BillerAdapter`; adapters, mock ingress and mock secrets remain under `provider-mocks`, absent in normal and production profiles. |
-| Callback security direction | Approved by the requester as a recommendation for team confirmation, not as a shared production protocol. This branch implements the described signed envelope only for the TopUpNet mock. Callbacks remain receipt-only and never invoke Payment. |
+| Neutral outcomes and isolation | User-approved. Continue mapping through `BillerAdapter`. Only the mock profile registers both adapters and the TopUpNet callback route. |
+| Callback security direction | The requester endorsed the recommendation for team review. The signed envelope applies only to the TopUpNet mock. Callbacks remain receipt-only and never invoke Payment. |
 
 ### PROPOSED PayLink-owned mock callback authentication
 
-This fixture allows integration tests to check authentication before durable receipt insertion. It is not a claim about either provider and must not be enabled for production. `POST /api/v1/callbacks/topupnet` requires `X-PayLink-Mock-Timestamp` (canonical Unix epoch seconds), `X-PayLink-Mock-Delivery-Id` (stable TopUpNet event ID), and `X-PayLink-Mock-Signature` (`v1=` followed by 64 lowercase hexadecimal characters). The mock secret is UTF-8 bytes from `TOPUPNET_MOCK_CALLBACK_SECRET`, isolated to the TopUpNet mock profile and separate from ElectroCo credentials. The mock refuses startup without at least 32 bytes. Compose requires the operator to provide it; `.env.example` contains only a placeholder.
+The sender and receiver share one nonblank key from `TOPUPNET_MOCK_CALLBACK_SECRET` for this provider and environment. Use at least 32 UTF-8 bytes, without trimming or decoding. The overlay requires a value and CI generates a fresh random one. Only the TopUpNet mock and mock API need it. The mock profile excludes `prod` and `production`.
 
-The signature is HMAC-SHA256 over UTF-8/byte sequence `PAYLINK-MOCK-CALLBACK-V1\n`, followed by exactly four framed fields in this order: timestamp ASCII bytes, delivery ID UTF-8 bytes, provider identity `TopUpNet` UTF-8 bytes, and the exact raw HTTP payload bytes. Each field is encoded as its decimal byte length in ASCII, a colon byte, and the field bytes. There are no separators beyond framing. This binds provider, timestamp, delivery ID, and payload without JSON reserialization or concatenation ambiguity. The expected digest is compared with `MessageDigest.isEqual` after strict signature syntax validation. This does not reuse ElectroCo V2 outbound body-only signing.
+Send exactly one of each header. Use the values as received after HTTP header parsing.
 
-The mock accepts timestamps from 300 seconds in the past through 300 seconds in the future, inclusive, using the API host UTC clock and integer epoch seconds. This is the requested proposed five-minute freshness window plus symmetric clock skew allowance, and remains subject to team confirmation. The delivery ID is scoped by provider in V12's unique `(provider_code, event_id)` key and must exactly equal JSON `eventId`. The mock re-signs every retry with a current timestamp while preserving event ID and payload. A matching existing fingerprint is acknowledged as `DUPLICATE`; changed evidence returns `CONFLICT`. V12 receipts are append-only and retained for the lifetime of the table, so replay detection has no separate expiry policy. Invalid/missing/expired signatures return 401 before parsing or receipt insertion. An authenticated but malformed payload returns 400. The verifier authenticates structure only; it never asserts who controls the secret in a real provider deployment.
+| Header | Value |
+|---|---|
+| `X-PayLink-Mock-Timestamp` | UTC Unix seconds when sending, decimal ASCII matching `0` or `[1-9][0-9]{0,11}` with no leading zeroes. |
+| `X-PayLink-Mock-Delivery-Id` | Case-sensitive `tn-event-` plus provider correlation. Must equal JSON `eventId`. |
+| `X-PayLink-Mock-Signature` | `v1=` followed by the 32-byte HMAC-SHA256 digest in 64 lowercase hex characters. |
 
-Secrets must be independently generated per provider and environment. Rotation, overlapping-key acceptance, revocation and failed-key audit policy are unresolved. The mock has one configured key and no rotation path. For an eventual production flow, receipt dedupe and the Payment-owned outcome application must share an atomic transaction or a durable transactional handoff so a crash cannot apply an outcome twice or lose it after recording. This mock intentionally has no outcome application. No unverified callback can mutate Payment.
+Define `F(x)` as the unsigned decimal ASCII byte count (no leading zeroes), one byte `0x3a`, then exactly x. The prefix ends with one LF byte. Concatenate the following parts with no additional bytes.
+
+```text
+ASCII("PAYLINK-MOCK-CALLBACK-V1") || 0x0a
+|| F(timestamp) || F(deliveryId) || F("TopUpNet")
+|| F("POST") || F("/api/v1/callbacks/topupnet") || F("application/json")
+|| F(rawBody)
+```
+
+All fields before the body are ASCII. Sign the original UTF-8 JSON bytes including whitespace, up to 65,536 bytes. Require a single Content-Type matching `(?i)application/json(?:[ \t]*;[ \t]*charset=utf-8)?` in full. Both the bare media type and Spring's explicit UTF-8 form sign as `application/json`. Reject other parameters, query strings, alternate raw paths and content encodings. The route supplies the fixed provider identity. Host varies between Compose and loopback and carries no routing authority. Framing binds the request context and prevents field boundary ambiguity. ElectroCo V2 outbound body signing would omit this context.
+
+Compare fixed-size digests using `MessageDigest.isEqual`. Accept only when the API clock in whole epoch seconds differs from the signed timestamp by at most 300 seconds in either direction, including skew. This single proposed window limits the age of an attempt. The signed body’s `occurredAt` remains the original event time. Authentication proves possession of the mock key. Schema validation and public evidence hashes alone prove no sender identity.
+
+* Missing, repeated, malformed, stale, excessively future or invalid authentication at the handler returns 401 with `UNAUTHENTICATED` before parsing or reserving the event. Oversize or malformed authenticated payloads return 400. HTTP routing may reject an unsupported method or media type earlier. Log no secrets, signatures or raw payloads.
+* Sign each delivery attempt with its current timestamp. Keep the event ID and body stable so a later delivery can still deduplicate. There is no automatic retry schedule. V12 stores the first normalized receipt under the unique `(provider_code, event_id)` key. A matching normalized fingerprint returns 200 DUPLICATE. Different evidence returns 409 CONFLICT and preserves the first record. A first committed receipt returns 200 ACCEPTED. Storage errors must not acknowledge success.
+* The mock retains event keys for the life of its append-only database. There is no independent expiry, including across key replacement. Previous unsigned test receipts have no trust marker. Use an isolated mock database and never promote those rows to trusted evidence.
+
+**Proposed production requirements pending review.** Use independent provider and environment keys. Provision replacements securely, switch the signer after verifier rollout, bound the overlap for in-flight deliveries, then retire the old key. Revoke compromised keys immediately. Key selection, overlap length and revocation audit require agreement. The mock supports one active key with coordinated restart. Preserve replay keys across rotation. Agree a retention period covering the full provider redelivery and dispute horizon before any purge.
+
+Before any outcome, bind verified identity, correlation, transaction and evidence to the original payment. Atomically claim the event, classify duplicates or conflicts, record audit and commit the eligible Payment-owned operation or a durable handoff. Acknowledge only after commit. A failed transaction must leave the event retryable. A handoff consumer must use Payment idempotency so a crash, retry or concurrent status inquiry cannot double post. Duplicates and conflicts require audit without a second financial effect. The current receipt port has no such handoff or financial authority.
 
 ### Shared decisions still needed
 
 | Topic | Requester recommendation | Confirmation still needed |
 |---|---|---|
-| Shared inbound callback security (D33/AQ-09) | HMAC-SHA256, constant-time comparison, signed timestamp and stable delivery ID, proposed five-minute freshness, durable replay detection, environment secrets, and outcome application only through Payment-owned contracts. | Integration, Security, Payment and team/TA must approve canonical bytes, headers, encoding, time/skew, event identity scope, secret provisioning/rotation, replay retention, error behavior, and atomic receipt/outcome processing. The mock details above are a concrete proposal, not shared approval. |
-| Payment mapping and recovery (#49) | Confirmed asynchronous acceptance maps to `SentToBiller`; uncertain submission maps to `Unknown`; Payment owns all state transitions. Preserve provider-neutral TopUpNet `PENDING`. | Do not change Payment internals in PR4. Ahmed's PR #49 owns the correction. Reuse its recovery worker and existing status inquiry contract; verify correlation/evidence compatibility after its shared contract is available. No duplicate worker or retry schedule is introduced. |
+| Shared inbound callback security (D33/AQ-09) | HMAC-SHA256, constant-time comparison, signed timestamp and stable delivery ID, five-minute freshness, durable replay detection, environment secrets and Payment-owned outcome application. | Integration, Security, Payment and team/TA still need to confirm the envelope, skew, delivery identity, key lifecycle, replay retention, failure audit and atomic processing. |
+| Payment mapping and recovery (#49) | Keep confirmed asynchronous acceptance in `SentToBiller`. Move uncertain submissions to `Unknown`. Preserve provider-neutral TopUpNet `PENDING`. | Ahmed owns the correction in #49 and confirmation of how accepted payments recover when callbacks are lost. Reuse Payment’s worker and status inquiries. |
 | Catalog mapping | Catalog remains the authoritative service-to-provider source. | No production service mappings are embedded here. Registration remains mock-only until mappings are approved. |
 
 ## Running the three providers
@@ -55,7 +78,7 @@ For the bounded CI smoke run set `TOPUPNET_CALLBACK_DELAY_SECONDS=0` before star
 
 ## Decisions needed before production
 
-The following labels AQC and TUN identify proposals in this draft only. D32 approves three mocks, D34 approves deduplication, and D28 preserves held funds in Unknown. The implemented mock behavior can be tested independently of every open item.
+AQC and TUN approvals cover the mocks only. D32 approves three mocks, D34 approves deduplication, and D28 preserves held funds in Unknown.
 
 | Decision and evidence | Owner and alternatives | Recommendation, risk and blocked scope |
 |---|---|---|
@@ -63,7 +86,7 @@ The following labels AQC and TUN identify proposals in this draft only. D32 appr
 | TUN-01/02, FR-14/15 and US-017 | Basmala with Catalog and Payment. Mock implementation is user-approved. For any real TopUpNet connection, provide official JSON forms, credentials, lookup guarantees, subscriber schema and source-of-amount/event-identity rules. | Keep the principal a test fixture and status observational. Production routing, quote and payment authority remain blocked. #50 has no provider-specific seed to copy. |
 | AQ-09 / D33, instructor register pending | Basmala and security owner with TA. Review the exact mock proposal above and decide provider-specific production authentication. | The mock HMAC is implemented for tests only. Shared algorithm/canonicalization, headers, freshness, replay, key storage/rotation, failure handling and atomic outcome semantics remain unapproved. The production callback contract remains receipt-only. |
 | D34 and US-017 | Basmala and Ahmed. Decide how to preserve and audit authenticated duplicates and conflicts, and how to bind events to the original Payment. | Keep mock receipts separate. Require atomic verified receipt, disposition, audit and eligible Payment outcome before enabling real callbacks. |
-| D28, E12, AQ-15 and US-016 | Ahmed and Basmala with TA. Confirm accepted async submission maps to `SentToBiller`, uncertain submission to `Unknown`, and Payment owns transitions. Confirm existing #49 inquiry correlation/evidence compatibility and recovery behavior. | Preserve PENDING at the provider port and use #49's recovery worker and inquiry contract. PR4 changes no Payment internals and adds no worker/schedule. Verify compatibility when #49's shared contract is available. A missed callback or lookup failure does not prove non-payment. |
+| D28, E12, AQ-15 and US-016 | Ahmed and Basmala with TA. Confirm the accepted state and how lookup or settlement resolves a missing callback. | Use #49’s recovery worker. A missed callback or failed lookup cannot establish non-payment. Combined financial verification remains open. |
 | D31 / E19 and D30 / AQ-06 | Ahmed and Basmala. Confirm inquiry deadline and changed quote treatment with the instructor or revise the current baseline. | Retain configured D31 defaults and exact quote binding for tests. Reconfirm changed terms before live charging. |
 | D36 / E13–14, PR3 #52 | Basmala and Payment owner. Agree independent source identity, completeness, revisions and whether settlement absence can ever prove failure. | Keep reporting separate until definitive evidence is defined. No format, matching engine or V13 change belongs to PR4. |
 
@@ -71,6 +94,8 @@ The following labels AQC and TUN identify proposals in this draft only. D32 appr
 
 The verified stack starts at #48 `18116dfe8ff24de8a9d17347f94a68f59780d954`. The base has `PaymentInquiryService` with transaction propagation NEVER. Only its accepted quote is persisted after provider I/O. PR #49 owns the Payment state mapping and recovery integration. No Payment or Wallet imports are needed in Integration.
 
-When #49's shared contract is available, verify correlation and provider evidence compatibility against its existing `PaymentRecoveryWorker` and status inquiry path. Do not add a second worker or retry schedule. Any eventual authenticated outcome must use a Payment-owned contract and atomically coordinate with durable receipt processing. This PR only records authenticated mock receipts; callbacks cannot mutate Payment.
+At [PR #49 commit 408cf56](https://github.com/ahmed4khaled/PayLink/pull/49/commits/408cf564d809f88d9a2077dbff20f1b71ff6b38e), dispatch persists the public payment reference as provider correlation. Recovery calls `inquireStatus` with that same value and checks its echo. The shared result and `PaymentUseCases.OutcomeEvidence` shapes match. `ProviderMocksIT` exercises both lookups and constructs status evidence without calling Payment. Both adapters expose #49’s `paymentSubmissionTimeout()` and `statusQueryTimeout()` using their existing configured HTTP payment bound for both calls.
+
+The #49 dispatcher preserves PENDING, but `PaymentOutcomeProcessor` currently moves both PENDING and UNCERTAIN from SENT_TO_BILLER to UNKNOWN. Ahmed owns the mapping correction and lost-callback path. After integration, exercise the existing worker against a missing callback and race it against verified outcomes. Confirm one financial disposition and no resubmission. PR4 exercises receipts only.
 
 PR3 #52 is a sibling on #48. Its `SettlementPort.SettlementRecordInput` uses exact amount and currency plus payment, correlation or transaction references. The mocks retain correlation, amount, currency, provider reference, evidence and observation time in their process. Provider identity comes from the selected adapter. PR4's neutral result carries correlation and evidence only alongside outcome/reason and optional customer receipt. A future mapper must join durable Payment quote/history with authoritative provider records and timestamps. PR3 currently matches correlation or PayLink reference, retaining the transaction reference only as evidence. No import or financial action is implied.

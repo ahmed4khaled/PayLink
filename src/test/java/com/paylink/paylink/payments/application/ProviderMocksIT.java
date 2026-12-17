@@ -16,13 +16,15 @@ import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
+import javax.crypto.Mac;
+import javax.crypto.spec.SecretKeySpec;
 
 import com.paylink.paylink.integration.api.BillerAdapter;
 import com.paylink.paylink.integration.api.BillerAdapter.BillInquiry;
 import com.paylink.paylink.integration.api.BillerAdapter.BillerRequest;
 import com.paylink.paylink.integration.api.BillerAdapter.ProviderCorrelation;
 import com.paylink.paylink.integration.api.BillerAdapter.ResultKind;
-import com.paylink.paylink.integration.topupnet.TopUpNetMockCallbackAuthenticator;
+import com.paylink.paylink.payments.api.PaymentUseCases;
 import com.paylink.paylink.shared.ContractIds.CorrelationId;
 import com.paylink.paylink.shared.Money;
 import org.junit.jupiter.api.Test;
@@ -48,9 +50,10 @@ import org.testcontainers.utility.MountableFile;
 @Testcontainers
 class ProviderMocksIT {
     private static final String PATH = "/api/v1/callbacks/topupnet";
-    private static final String CALLBACK_SECRET = "integration-test-only-topupnet-secret-32-bytes";
-    private static final TopUpNetMockCallbackAuthenticator AUTHENTICATOR =
-            new TopUpNetMockCallbackAuthenticator(CALLBACK_SECRET);
+    private static final String CALLBACK_SECRET = UUID.randomUUID().toString() + UUID.randomUUID();
+    private static final String TIMESTAMP = "X-PayLink-Mock-Timestamp";
+    private static final String DELIVERY = "X-PayLink-Mock-Delivery-Id";
+    private static final String SIGNATURE = "X-PayLink-Mock-Signature";
     private static final String CALLBACK = """
             {"correlation":"p-1","providerTransactionReference":"tn-p-1","eventId":"tn-event-p-1",
             "outcome":"success","occurredAt":"2026-12-17T12:00:00Z","evidenceReference":"tn-p-%s"}
@@ -62,6 +65,7 @@ class ProviderMocksIT {
     static final GenericContainer<?> WATER = mock("aquaco", 8082);
     @Container
     static final GenericContainer<?> MOBILE = mock("topupnet", 8083)
+            .withEnv("TOPUPNET_MOCK_CALLBACK_SECRET", CALLBACK_SECRET)
             .withEnv("TOPUPNET_CALLBACK_DELAY_SECONDS", "0")
             .withEnv("TOPUPNET_MOCK_PRINCIPAL", "100.01");
 
@@ -70,7 +74,6 @@ class ProviderMocksIT {
                 .withCopyFileToContainer(MountableFile.forHostPath("mocks/mock_support.py"), "/app/mock_support.py")
                 .withCopyFileToContainer(MountableFile.forHostPath("mocks/" + name + "-v1/server.py"),
                         "/app/mock/server.py")
-                .withEnv("TOPUPNET_MOCK_CALLBACK_SECRET", CALLBACK_SECRET)
                 .withCommand("python", "/app/mock/server.py")
                 .withExposedPorts(port).waitingFor(Wait.forHttp("/health"));
     }
@@ -101,6 +104,7 @@ class ProviderMocksIT {
         var paid = water.submit(bill);
         assertEquals(ResultKind.CONFIRMED, paid.kind());
         assertEquals(paid, water.inquireStatus(bill.correlation()));
+        assertRecoveryEvidence(water, bill);
         var excess = new BillerRequest(new ProviderCorrelation("over"), bill.providerServiceCode(),
                 bill.subscriberFields(), new Money(new BigDecimal("100.01"), bill.principal().currency()),
                 bill.quotedEvidence());
@@ -118,7 +122,21 @@ class ProviderMocksIT {
         }
         assertEquals(ResultKind.CONFIRMED, finalResult.kind());
         assertEquals(finalResult, mobile.inquireStatus(topUp.correlation()));
+        assertRecoveryEvidence(mobile, topUp);
         assertEquals(ResultKind.UNCERTAIN, mobile.inquireStatus(new ProviderCorrelation("missing")).kind());
+    }
+
+    private static void assertRecoveryEvidence(BillerAdapter adapter, BillerRequest original) {
+        var result = adapter.inquireStatus(original.correlation());
+        assertEquals(original.correlation(), result.correlation());
+        var evidence = new PaymentUseCases.OutcomeEvidence(
+                new PaymentUseCases.PaymentReference(original.correlation().value()), adapter.code(),
+                PaymentUseCases.EvidenceSource.BILLER_STATUS_QUERY,
+                PaymentUseCases.EvidenceKind.valueOf(result.kind().name()), result.reasonCode(),
+                result.evidence().map(BillerAdapter.ProviderEvidence::reference), Instant.now(),
+                new CorrelationId(UUID.randomUUID()), result.receiptReference());
+        assertEquals(PaymentUseCases.EvidenceKind.CONFIRMED, evidence.kind());
+        assertTrue(evidence.evidenceRef().isPresent());
     }
 
     private BillerRequest request(BillerAdapter adapter, String service, String correlation) {
@@ -179,24 +197,26 @@ class ProviderMocksIT {
         long now = Instant.now().getEpochSecond();
         String id = "tn-event-p-auth";
         String body = CALLBACK.replace("p-1", "p-auth");
-        mvc.perform(signed(body, Long.toString(now), id)).andExpect(status().isOk());
-        assertEquals(1, jdbc.queryForObject(
-                "SELECT count(*) FROM biller_callback_receipts WHERE event_id=?", Integer.class, id));
-
         mvc.perform(signed(body, Long.toString(now), id).content(body.replace("success", "failed")))
                 .andExpect(status().isUnauthorized());
         mvc.perform(signed(body, Long.toString(now), id).headers(headers -> headers.set(
-                TopUpNetMockCallbackAuthenticator.TIMESTAMP_HEADER, Long.toString(now + 1))))
+                TIMESTAMP, Long.toString(now + 1))))
                 .andExpect(status().isUnauthorized());
         mvc.perform(signed(body, Long.toString(now), id).headers(headers -> headers.set(
-                TopUpNetMockCallbackAuthenticator.DELIVERY_ID_HEADER, id + "-modified")))
+                DELIVERY, id + "-modified")))
                 .andExpect(status().isUnauthorized());
         mvc.perform(signed(body, Long.toString(now), id).headers(headers -> headers.set(
-                TopUpNetMockCallbackAuthenticator.SIGNATURE_HEADER, "v1=" + "0".repeat(64))))
+                SIGNATURE, "v1=" + "0".repeat(64))))
                 .andExpect(status().isUnauthorized());
         mvc.perform(signed(body, Long.toString(now - 301), id)).andExpect(status().isUnauthorized());
-        mvc.perform(signed(body, Long.toString(now + 301), id)).andExpect(status().isUnauthorized());
+        mvc.perform(signed(body, Long.toString(now + 600), id)).andExpect(status().isUnauthorized());
         mvc.perform(post(PATH).contentType("application/json").content(body)).andExpect(status().isUnauthorized());
+        assertEquals(0, jdbc.queryForObject(
+                "SELECT count(*) FROM biller_callback_receipts WHERE event_id=?", Integer.class, id));
+        mvc.perform(signed(body, Long.toString(now - 1), id))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.disposition").value("ACCEPTED"));
+        mvc.perform(signed(body, Long.toString(now), id))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.disposition").value("DUPLICATE"));
         assertEquals(1, jdbc.queryForObject(
                 "SELECT count(*) FROM biller_callback_receipts WHERE event_id=?", Integer.class, id));
         assertEquals(0, jdbc.queryForObject("""
@@ -205,17 +225,48 @@ class ProviderMocksIT {
                 """, Integer.class));
     }
 
+    @Test
+    void ambiguousOrMisdirectedCallbacksCannotReserveAnEvent() throws Exception {
+        String id = "tn-event-p-context";
+        String body = CALLBACK.replace("p-1", "p-context");
+        String sent = timestamp();
+        for (String name : List.of(TIMESTAMP, DELIVERY, SIGNATURE)) {
+            mvc.perform(signed(body, sent, id).header(name, "another")).andExpect(status().isUnauthorized());
+        }
+        mvc.perform(signed(body, sent, id).queryParam("other", "value")).andExpect(status().isUnauthorized());
+        mvc.perform(signed(body, sent, id).header("Content-Encoding", "gzip")).andExpect(status().isUnauthorized());
+        mvc.perform(signed(body, sent, id).contentType("application/json;charset=ISO-8859-1"))
+                .andExpect(status().isUnauthorized());
+        mvc.perform(signed(body, sent, id).content(body + " ")).andExpect(status().isUnauthorized());
+        mvc.perform(signed(body, sent, id + "-other")).andExpect(status().isBadRequest());
+        for (String context : List.of("6:AquaCo4:POST" + frame(PATH), "8:TopUpNet3:GET" + frame(PATH),
+                "8:TopUpNet4:POST" + frame(PATH + "/other"))) {
+            mvc.perform(signed(body, sent, id, context)).andExpect(status().isUnauthorized());
+        }
+        assertEquals(0, jdbc.queryForObject(
+                "SELECT count(*) FROM biller_callback_receipts WHERE event_id=?", Integer.class, id));
+    }
+
     private static String timestamp() {
         return Long.toString(Instant.now().getEpochSecond());
     }
 
-    private static MockHttpServletRequestBuilder signed(String body, String timestamp, String deliveryId) {
-        byte[] bytes = body.getBytes(StandardCharsets.UTF_8);
-        String signature = "v1=" + HexFormat.of().formatHex(AUTHENTICATOR.hmac(timestamp, deliveryId,
-                TopUpNetMockCallbackAuthenticator.PROVIDER_ID, bytes));
-        return post(PATH).contentType("application/json").content(bytes)
-                .header(TopUpNetMockCallbackAuthenticator.TIMESTAMP_HEADER, timestamp)
-                .header(TopUpNetMockCallbackAuthenticator.DELIVERY_ID_HEADER, deliveryId)
-                .header(TopUpNetMockCallbackAuthenticator.SIGNATURE_HEADER, signature);
+    private static String frame(String value) {
+        return value.getBytes(StandardCharsets.UTF_8).length + ":" + value;
+    }
+
+    private static MockHttpServletRequestBuilder signed(String body, String sent, String id) throws Exception {
+        return signed(body, sent, id, "8:TopUpNet4:POST" + frame(PATH));
+    }
+
+    private static MockHttpServletRequestBuilder signed(String body, String sent, String id, String context)
+            throws Exception {
+        String message = "PAYLINK-MOCK-CALLBACK-V1\n" + frame(sent) + frame(id) + context
+                + "16:application/json" + frame(body);
+        Mac mac = Mac.getInstance("HmacSHA256");
+        mac.init(new SecretKeySpec(CALLBACK_SECRET.getBytes(StandardCharsets.UTF_8), "HmacSHA256"));
+        String signature = HexFormat.of().formatHex(mac.doFinal(message.getBytes(StandardCharsets.UTF_8)));
+        return post(PATH).contentType("application/json").content(body.getBytes(StandardCharsets.UTF_8))
+                .header(TIMESTAMP, sent).header(DELIVERY, id).header(SIGNATURE, "v1=" + signature);
     }
 }

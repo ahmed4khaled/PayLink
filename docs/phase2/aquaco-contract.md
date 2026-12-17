@@ -1,6 +1,6 @@
 # AquaCo water payments · PROPOSED PayLink mock v1
 
-This simulation is authorized for local development and testing only. Every wire detail and fixture below is proposed for review. External AquaCo specifications and production access remain unapproved. See [shared conventions, verification and open decisions](provider-mocks.md).
+The requester approved AQC-01/02 for mock implementation only. These PROPOSED PayLink-owned wire details have no external AquaCo approval. Production access remains blocked. See [shared conventions, verification and open decisions](provider-mocks.md).
 
 [Requirements](../requirements.md) §3.1.1, US-016 AC 3–4 and HC-03 establish SOAP-style XML over HTTP, a 2–4 second response and a definitive refusal above the bill. They do not specify WSDL, SOAP version, authentication, field names or codes.
 

@@ -91,6 +91,15 @@ class MockProviderAdapterTests {
         top = new TopUpNetAdapter(uri, PAYMENT, INQUIRY_TIME);
     }
 
+    @Test
+    void recoveryBoundsTrackConfiguredSubmissionAndStatusTimeouts() {
+        var water = new AquaCoAdapter(uri, INQUIRY_TIME, PAYMENT);
+        assertEquals(INQUIRY_TIME, water.paymentSubmissionTimeout());
+        assertEquals(INQUIRY_TIME, water.statusQueryTimeout());
+        assertEquals(PAYMENT, top.paymentSubmissionTimeout());
+        assertEquals(PAYMENT, top.statusQueryTimeout());
+    }
+
     @AfterEach
     void stop() {
         block.countDown();

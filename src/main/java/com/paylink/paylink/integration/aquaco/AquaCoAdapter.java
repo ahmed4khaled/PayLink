@@ -26,6 +26,15 @@ public final class AquaCoAdapter implements BillerAdapter {
         http = new MockHttp(origin, "aquaco-mock", "application/xml", inquiry, payment);
     }
 
+    // PR #49 uses these bounds to validate its dispatch and recovery leases.
+    public Duration paymentSubmissionTimeout() {
+        return http.paymentTimeout();
+    }
+
+    public Duration statusQueryTimeout() {
+        return http.paymentTimeout();
+    }
+
     @Override
     public String code() {
         return "AquaCo";

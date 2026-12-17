@@ -34,6 +34,10 @@ public final class MockHttp {
         this.payment = payment;
     }
 
+    public Duration paymentTimeout() {
+        return payment;
+    }
+
     public String inquiry(String body) throws IOException {
         return send("/v1/inquiries", body, inquiry, 200);
     }

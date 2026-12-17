@@ -1,17 +1,16 @@
 ﻿"""Deterministic HTTP and callback tests for the PROPOSED mobile mock."""
 
-import json
 import hashlib
 import hmac
+import json
+import secrets
 import threading
-import time
 import unittest
 from concurrent.futures import ThreadPoolExecutor
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
-import server
 from server import CALLBACK, Schedule, TopUps, create_server, destination
 
 INQUIRY = {"traceId": "00000000-0000-0000-0000-000000000001",
@@ -33,7 +32,7 @@ class TopUpNetTests(unittest.TestCase):
         cls.thread.join()
 
     def setUp(self):
-        server.CALLBACK_SECRET = b"python-test-only-topupnet-secret-32bytes"
+        self.secret = secrets.token_hex(32).encode()
         self.jobs = []
         self.sent = []
         self.state = TopUps("100.01", 120, lambda seconds, fn: self.jobs.append((seconds, fn)), self.deliver)
@@ -133,7 +132,12 @@ class TopUpNetTests(unittest.TestCase):
         for invalid in ("http://example.org:8080" + CALLBACK, "http://api:8080/other",
                         "http://api:8080" + CALLBACK + "?other", "http://u@api:8080" + CALLBACK):
             with self.assertRaises(ValueError):
-                destination(invalid)
+                destination(invalid, self.secret)
+
+    def test_callback_signer_requires_private_configuration(self):
+        for secret in (b"", b"short", b" " * 32):
+            with self.assertRaises(ValueError):
+                destination("http://api:8080" + CALLBACK, secret)
 
     def test_ambiguous_http_and_delivery_failure_preserve_status(self):
         def fail(_payload):
@@ -166,7 +170,7 @@ class TopUpNetTests(unittest.TestCase):
             try:
                 self.state.schedule = scheduler.add
                 self.state.delay = 0
-                self.state.deliver = destination("http://127.0.0.1:" + str(receiver.server_port) + CALLBACK)
+                self.state.deliver = destination(f"http://127.0.0.1:{receiver.server_port}{CALLBACK}", self.secret)
                 self.assertEqual(202, self.call("/v1/payments", self.payment())[0])
                 self.assertTrue(received.wait(5))
             finally:
@@ -182,8 +186,9 @@ class TopUpNetTests(unittest.TestCase):
         delivery_id = headers["X-PayLink-Mock-Delivery-Id"]
         self.assertEqual("success", payload["outcome"])
         self.assertEqual(payload["eventId"], delivery_id)
-        fields = (timestamp.encode("ascii"), delivery_id.encode("utf-8"), b"TopUpNet", seen[0][1])
+        fields = (timestamp.encode("ascii"), delivery_id.encode("utf-8"), b"TopUpNet",
+                  b"POST", seen[0][0].encode(), headers["Content-Type"].encode(), seen[0][1])
         canonical = b"PAYLINK-MOCK-CALLBACK-V1\n" + b"".join(
             str(len(field)).encode("ascii") + b":" + field for field in fields)
-        expected = hmac.new(server.CALLBACK_SECRET, canonical, hashlib.sha256).hexdigest()
+        expected = hmac.new(self.secret, canonical, hashlib.sha256).hexdigest()
         self.assertEqual("v1=" + expected, headers["X-PayLink-Mock-Signature"])

@@ -1,4 +1,4 @@
-"""PROPOSED PayLink-owned TopUpNet REST/JSON mock. Callback receipts are untrusted."""
+"""PROPOSED PayLink-owned TopUpNet mock with signed, receipt-only test callbacks."""
 
 import heapq
 import hashlib
@@ -19,7 +19,6 @@ sys.path.append(str(Path(__file__).resolve().parents[1]))
 from mock_support import MockHandler, amount, evidence, require, subscriber, token, trace
 
 CALLBACK = "/api/v1/callbacks/topupnet"
-CALLBACK_SECRET = os.environ.get("TOPUPNET_MOCK_CALLBACK_SECRET", "").encode("utf-8")
 SCENARIOS = {"success", "failed", "pending", "duplicate", "delayed", "missing",
              "conflict", "invalid-correlation", "unavailable", "malformed"}
 
@@ -30,7 +29,8 @@ def unique_object(pairs):
     return result
 
 
-def destination(url):
+def destination(url, secret):
+    require(len(secret) >= 32 and bool(secret.decode("utf-8").strip()))
     parsed = urlsplit(url)
     require(parsed.scheme == "http" and parsed.hostname in ("127.0.0.1", "localhost", "api")
             and parsed.port and parsed.path == CALLBACK and parsed.username is None
@@ -43,8 +43,9 @@ def destination(url):
         delivery_id = payload["eventId"]
         canonical = b"PAYLINK-MOCK-CALLBACK-V1\n" + b"".join(
             str(len(part)).encode("ascii") + b":" + part for part in (
-                timestamp.encode("ascii"), delivery_id.encode("utf-8"), b"TopUpNet", raw))
-        signature = hmac.new(CALLBACK_SECRET, canonical, hashlib.sha256).hexdigest()
+                timestamp.encode("ascii"), delivery_id.encode("ascii"), b"TopUpNet",
+                b"POST", CALLBACK.encode("ascii"), b"application/json", raw))
+        signature = hmac.new(secret, canonical, hashlib.sha256).hexdigest()
         connection = http.client.HTTPConnection(parsed.hostname, parsed.port, timeout=10)
         try:
             connection.request("POST", CALLBACK, raw, {
@@ -231,9 +232,10 @@ def create_server(address, topups):
 
 if __name__ == "__main__":
     logging.basicConfig(level=logging.INFO)
-    require(len(CALLBACK_SECRET) >= 32)
+    callback = destination(os.environ.get("TOPUPNET_CALLBACK_URL", "http://127.0.0.1:8080" + CALLBACK),
+                           os.environ.get("TOPUPNET_MOCK_CALLBACK_SECRET", "").encode("utf-8"))
     scheduler = Schedule()
     state = TopUps(os.environ.get("TOPUPNET_MOCK_PRINCIPAL", "100.00"),
                    int(os.environ.get("TOPUPNET_CALLBACK_DELAY_SECONDS", "120")), scheduler.add,
-                   destination(os.environ.get("TOPUPNET_CALLBACK_URL", "http://127.0.0.1:8080" + CALLBACK)))
+                   callback)
     create_server(("0.0.0.0", 8083), state).serve_forever()

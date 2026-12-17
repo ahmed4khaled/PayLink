@@ -2,13 +2,17 @@ package com.paylink.paylink.integration.topupnet;
 
 import static com.paylink.paylink.integration.mock.MockEvidence.require;
 import static com.paylink.paylink.integration.topupnet.TopUpNetJson.text;
+import static com.paylink.paylink.integration.topupnet.TopUpNetMockCallbackAuthenticator.MEDIA_TYPE;
+import static com.paylink.paylink.integration.topupnet.TopUpNetMockCallbackAuthenticator.PATH;
 
 import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
+import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.format.DateTimeParseException;
 import java.util.Optional;
+import java.util.regex.Pattern;
 
 import com.paylink.paylink.integration.api.BillerAdapter.ProviderCorrelation;
 import com.paylink.paylink.integration.api.BillerAdapter.ProviderEvidence;
@@ -19,36 +23,42 @@ import com.paylink.paylink.integration.api.BillerCallbackPort.CallbackPayload;
 import io.swagger.v3.oas.annotations.Hidden;
 import jakarta.servlet.http.HttpServletRequest;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Profile;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RestController;
 
-/** PROPOSED mock ingress. A receipt records an untrusted observation only. */
+/** PROPOSED mock ingress. Successful verification permits receipt storage only. */
 @Hidden
 @RestController
 @Profile("provider-mocks & !prod & !production")
 public final class TopUpNetCallbackController {
+    private static final Pattern JSON_UTF8 = Pattern.compile("(?i)application/json(?:[ \\t]*;[ \\t]*charset=utf-8)?");
     private final BillerCallbackPort receipts;
     private final TopUpNetMockCallbackAuthenticator authenticator;
 
     public TopUpNetCallbackController(BillerCallbackPort receipts,
-            @org.springframework.beans.factory.annotation.Value("${topupnet.mock-callback-secret:}") String secret) {
+            @Value("${topupnet.mock-callback-secret:}") String secret) {
         this.receipts = receipts;
         this.authenticator = new TopUpNetMockCallbackAuthenticator(secret);
     }
 
-    @PostMapping(path = "/api/v1/callbacks/topupnet", consumes = "application/json", produces = "application/json")
+    @PostMapping(path = PATH, consumes = MEDIA_TYPE, produces = MEDIA_TYPE)
     public ResponseEntity<Reply> receive(HttpServletRequest request) {
         final CallbackPayload payload;
         try {
             byte[] data = request.getInputStream().readNBytes(65537);
             require(data.length <= 65536);
-            String timestamp = request.getHeader(TopUpNetMockCallbackAuthenticator.TIMESTAMP_HEADER);
-            String deliveryId = request.getHeader(TopUpNetMockCallbackAuthenticator.DELIVERY_ID_HEADER);
-            String signature = request.getHeader(TopUpNetMockCallbackAuthenticator.SIGNATURE_HEADER);
-            if (!authenticator.authentic(timestamp, deliveryId, signature, data,
-                    java.time.Instant.now().getEpochSecond())) {
+            String timestamp = singleHeader(request, TopUpNetMockCallbackAuthenticator.TIMESTAMP_HEADER);
+            String deliveryId = singleHeader(request, TopUpNetMockCallbackAuthenticator.DELIVERY_ID_HEADER);
+            String signature = singleHeader(request, TopUpNetMockCallbackAuthenticator.SIGNATURE_HEADER);
+            String contentType = singleHeader(request, "Content-Type");
+            if (!"POST".equals(request.getMethod()) || !PATH.equals(request.getRequestURI())
+                    || request.getQueryString() != null || request.getHeader("Content-Encoding") != null
+                    || contentType == null || !JSON_UTF8.matcher(contentType).matches()
+                    || !authenticator.authentic(timestamp, deliveryId, signature, data,
+                            Instant.now().getEpochSecond())) {
                 return ResponseEntity.status(401).body(new Reply("UNAUTHENTICATED"));
             }
             payload = parse(StandardCharsets.UTF_8.newDecoder().decode(ByteBuffer.wrap(data)).toString(), deliveryId);
@@ -59,6 +69,12 @@ public final class TopUpNetCallbackController {
         LoggerFactory.getLogger(getClass()).info("Authenticated mock TopUpNet receipt disposition={}", disposition);
         return ResponseEntity.status(disposition == CallbackDisposition.CONFLICT ? 409 : 200)
                 .body(new Reply(disposition.name()));
+    }
+
+    private static String singleHeader(HttpServletRequest request, String name) {
+        var headers = request.getHeaders(name);
+        String value = headers.hasMoreElements() ? headers.nextElement() : null;
+        return headers.hasMoreElements() ? null : value;
     }
 
     private static CallbackPayload parse(String json, String deliveryId) {
@@ -79,7 +95,8 @@ public final class TopUpNetCallbackController {
         require(occurred.matches("[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]{1,6})?Z"));
         var timestamp = OffsetDateTime.parse(occurred);
         require(timestamp.getYear() > 0);
-        return new CallbackPayload("TopUpNet", correlation, Optional.empty(), Optional.of(event),
+        return new CallbackPayload(TopUpNetMockCallbackAuthenticator.PROVIDER_ID, correlation,
+                Optional.empty(), Optional.of(event),
                 Optional.of(transaction), kind, outcome, Optional.of(timestamp.toInstant()),
                 Optional.of(new ProviderEvidence(reference)));
     }
