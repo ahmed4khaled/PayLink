@@ -22,7 +22,7 @@ public interface BillerAdapter {
      */
     BillerResult submit(BillerRequest request);
 
-    /** Queries the existing provider correlation reference without submitting another payment. */
+    /** Queries only. PENDING is inconclusive and never confirms acceptance or settlement. */
     BillerResult inquireStatus(ProviderCorrelation correlation);
 
     /** Maximum execution timeout for this adapter's payment submission call. */

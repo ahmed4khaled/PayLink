@@ -140,6 +140,10 @@ jobs:
       - maven_verify
     env:
       COMPOSE_PROJECT_NAME: paylink-ci-docker-smoke-${{ github.run_id }}-${{ github.run_attempt }}
+      COMPOSE_FILE: docker-compose.yml:docker-compose.mocks.yml
+      TOPUPNET_CALLBACK_DELAY_SECONDS: '0'
+      AQUACO_MOCK_IMAGE: paylink-aquaco-v1-mock:ci-${{ github.run_id }}-${{ github.run_attempt }}
+      TOPUPNET_MOCK_IMAGE: paylink-topupnet-v1-mock:ci-${{ github.run_id }}-${{ github.run_attempt }}
       PAYLINK_API_IMAGE: paylink-api:ci-${{ github.run_id }}-${{ github.run_attempt }}
       ELECTROCO_MOCK_IMAGE: paylink-electroco-v1-mock:ci-${{ github.run_id }}-${{ github.run_attempt }}
       CARD_PROVIDER_MOCK_IMAGE: paylink-card-provider-mock:ci-${{ github.run_id }}-${{ github.run_attempt }}
@@ -151,6 +155,12 @@ jobs:
     steps:
       - name: Checkout Repository
         uses: actions/checkout@v7
+
+      - name: Generate ephemeral mock callback secret
+        run: |
+          key=$(python3 -c 'import secrets; print(secrets.token_urlsafe(48))')
+          echo "::add-mask::$key"
+          echo "TOPUPNET_MOCK_CALLBACK_SECRET=$key" >> "$GITHUB_ENV"
 
       - name: Download verified executable JAR
         uses: actions/download-artifact@v7
@@ -171,6 +181,8 @@ jobs:
 
       - name: Build deterministic card provider mock image
         run: docker build --pull --tag "$CARD_PROVIDER_MOCK_IMAGE" --file mocks/card-provider/Dockerfile mocks/card-provider
+      - name: Build proposed provider mocks
+        run: docker compose build --pull aquaco-mock topupnet-mock
 
       - name: Verify Java runtime version
         run: |
@@ -191,6 +203,7 @@ jobs:
       - name: Run bounded runtime smoke assertions
         run: |
           python3 scripts/ci/test_docker_smoke.py
+          python3 scripts/ci/provider_smoke.py
           python3 scripts/ci/docker_smoke.py --api-base-url http://127.0.0.1:8080 --provider-base-url http://127.0.0.1:8081 --card-provider-base-url http://127.0.0.1:8082 --timeout 60 --request-timeout 5
 
       - name: Collect Compose diagnostics on failure

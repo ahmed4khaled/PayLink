@@ -1,4 +1,5 @@
 
+# For local provider simulations add -f docker-compose.mocks.yml after -f docker-compose.yml.
 services:
   db:
     image: postgres:17

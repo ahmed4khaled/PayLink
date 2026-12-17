@@ -130,7 +130,7 @@ This route has no approved HMAC signature, timestamp freshness, canonical signat
 | `UNAVAILABLE` | `InquiryResult(UNAVAILABLE, empty, empty, reasonCode)` | No evidence required. |
 | `CONFIRMED` | `BillerResult(CONFIRMED, evidence, reasonCode, optional receipt)` | Same correlation and matching payment evidence required. Receipt optional. |
 | `DEFINITIVELY_FAILED` | `BillerResult(DEFINITIVELY_FAILED, evidence, reasonCode, empty receipt)` | Same correlation and matching payment evidence required. |
-| `PENDING` | `BillerResult(PENDING, optional evidence, reasonCode, empty receipt)` | Never treated as final. |
+| `PENDING` | `BillerResult(PENDING, optional evidence, reasonCode, empty receipt)` | Submission requires matching request-bound evidence, otherwise UNCERTAIN. Status is inconclusive and preserves state. |
 | `UNCERTAIN` | `BillerResult(UNCERTAIN, optional evidence, reasonCode, empty receipt)` | Never treated as failure; no automatic resubmission. |
 
 ElectroCo's documented normal payment behavior is immediate confirmation. Other payment outcomes above are mock contract scenarios for exercising the generic adapter contract, not claims about ElectroCo behavior.

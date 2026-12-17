@@ -1,11 +1,14 @@
 package com.paylink.paylink;
 
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import java.time.Clock;
+import java.util.List;
 
+import com.paylink.paylink.integration.api.BillerAdapter;
 import com.paylink.paylink.notifications.application.NotificationTransactions;
 import com.paylink.paylink.payments.application.PaymentInquiryService;
 import org.junit.jupiter.api.Assertions;
@@ -45,6 +48,14 @@ class PaylinkApplicationTests {
 
 	@Autowired
 	private ApplicationContext applicationContext;
+
+	@Test
+	void proposedMockProvidersAreAbsentByDefault() throws Exception {
+		Assertions.assertEquals(List.of("ElectroCo"), applicationContext.getBeansOfType(BillerAdapter.class)
+				.values().stream().map(BillerAdapter::code).toList());
+		mvc.perform(post("/api/v1/callbacks/topupnet").contentType("application/json").content("{}"))
+				.andExpect(status().isNotFound());
+	}
 
 	@Test
 	void contextLoads() {
