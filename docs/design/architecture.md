@@ -201,15 +201,26 @@ SMS and email notifications support three additional delivery retries before bei
 
 ### 5.7 Reconciliation
 
-The system supports daily reconciliation between PayLink payment records and available biller settlement evidence.
+The current foundation accepts normalized, provider-neutral settlement evidence and persists
+deterministic reconciliation reports against explicitly selected Payment snapshots and time
+windows. File identity is `(provider, source system, caller-supplied source identity)`. Matching
+uses only PayLink payment references and provider correlations available from Payment; provider
+transaction references are retained but are not assumed to be an authoritative Payment key.
+Amounts and currencies are compared exactly without tolerance or conversion. The report records
+exact matches, unmatched and missing evidence, amount/currency/reference mismatches, duplicates
+and conflicts. Repeated run keys return the original result or append a conflict; they do not
+overwrite results.
 
-Reconciliation identifies discrepancies and can resolve Unknown payments when definitive settlement evidence is available.
-
-The reconciliation process must maintain audit records and must not automatically change a payment outcome without sufficient evidence.
-
-A settlement record that lists a PayLink `Failed` payment is a reconciliation difference for Support review; it does not itself add a state transition or reverse the recorded outcome.
-
-The timezone for daily limits and reconciliation remains open (AQ-11). Behavior for payments already in flight when an account is blocked also remains open (AQ-10).
+This implementation does not prove that a settlement record is definitive or that absence from
+selected evidence means a provider failed to settle. E13 remains blocked and E14 remains proposed.
+Therefore reconciliation records evidence only: it does not resolve discrepancies or change
+Payment, Wallet or ledger state. Payment outcomes and status inquiries require a production
+Payment-owned orchestration and validated evidence boundary; callback receipts alone are not
+trusted outcome evidence. D35's daily 02:00 `Africa/Cairo` schedule has a default-off delegating
+shell; no scoped production use case is registered, so enabling it fails closed. File discovery,
+window/payment selection, durable failure auditing and an authorized manual trigger remain
+unimplemented because their contracts are unresolved. See
+[the implementation contract](../phase2/settlement-reconciliation.md).
 
 ### 5.8 Throughput and Phase 2 evolution
 

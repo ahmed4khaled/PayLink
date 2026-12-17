@@ -14,6 +14,7 @@ from urllib.parse import unquote, urlparse
 lock = threading.Lock()
 evidence_records = {}
 payments = {}
+callback_receipts = {}
 TOKEN = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:-]*")
 
 
@@ -90,6 +91,8 @@ class Handler(BaseHTTPRequestHandler):
                 self.inquiry(request, scenario)
             elif self.path == "/v1/payments":
                 self.submit(request, scenario)
+            elif self.path == "/v1/callbacks/electroco":
+                self.callback(request)
             else:
                 self.send_json(404, {"reasonCode": "not-found"})
         except (ValueError, KeyError, TypeError, json.JSONDecodeError):
@@ -198,6 +201,47 @@ class Handler(BaseHTTPRequestHandler):
         if delay_response:
             time.sleep(12)
         self.send_json(response_status, response_body)
+
+    def callback(self, request):
+        correlation = request.get("correlation")
+        event_id = request.get("eventId")
+        transaction_reference = request.get("providerTransactionReference")
+        outcome = request.get("outcome")
+        reason_code = request.get("reasonCode")
+        occurred_at = request.get("occurredAt")
+        evidence = request.get("evidence")
+        if (not valid_token(correlation, 64) or not valid_token(event_id, 128)
+                or outcome not in ("CONFIRMED", "DEFINITIVELY_FAILED", "PENDING", "UNCERTAIN")
+                or not valid_token(reason_code, 64)):
+            self.send_json(400, {"reasonCode": "invalid-callback"})
+            return
+        if outcome in ("CONFIRMED", "DEFINITIVELY_FAILED") and not evidence:
+            self.send_json(400, {"reasonCode": "evidence-required"})
+            return
+        with lock:
+            if correlation not in payments:
+                self.send_json(404, {"reasonCode": "unknown-correlation"})
+                return
+            fingerprint_payload = {
+                "provider": "ElectroCo",
+                "correlation": correlation,
+                "eventId": event_id,
+                "providerTransactionReference": transaction_reference,
+                "outcome": outcome,
+                "reasonCode": reason_code,
+                "occurredAt": occurred_at,
+                "evidence": evidence,
+            }
+            fingerprint = json.dumps(fingerprint_payload, sort_keys=True, separators=(",", ":"))
+            existing = callback_receipts.get(event_id)
+            if existing is not None:
+                if existing == fingerprint:
+                    self.send_json(200, {"disposition": "DUPLICATE"})
+                else:
+                    self.send_json(409, {"reasonCode": "conflicting-callback"})
+                return
+            callback_receipts[event_id] = fingerprint
+        self.send_json(200, {"disposition": "ACCEPTED"})
 
 
 if __name__ == "__main__":

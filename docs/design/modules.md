@@ -205,20 +205,18 @@ The wallet module remains responsible for enforcing available balance and preven
 
 **Responsibility:**
 
-Compares PayLink payment records with biller settlement information to identify discrepancies.
+Owns normalized provider-neutral settlement evidence and compares it with a caller-selected
+Payment snapshot to identify discrepancies. The implementation and its current limitations are
+specified in [Settlement and reconciliation foundation](../phase2/settlement-reconciliation.md).
 
 **Main Functions:**
 
-- Receive and process biller settlement information.
-- Process optional NetCo daily CSV files.
-- Compare internal payment records with biller settlement records.
-- Identify missing or mismatched transactions.
-- Identify payments that remain in Unknown status.
-- Use definitive settlement evidence to support payment outcome resolution.
-- Generate daily reconciliation reports.
-- Flag discrepancies for investigation.
-- If a settlement file lists a PayLink `Failed` payment, record a difference for Support review; do not create an unlisted payment-state transition.
-- Maintain reconciliation processing records and audit information.
+- Accept caller-normalized records and preserve original source bytes without assuming a provider file format.
+- Deduplicate by provider, source system and source identity; preserve changed content as conflict evidence.
+- Compare exact supported Payment references, provider correlations, amounts and currencies.
+- Persist immutable run results for exact matches, unmatched/missing records, mismatches and conflicting evidence.
+- Maintain audit and traceability records without resolving discrepancies or changing Payment or Wallet state.
+- Keep any future outcome transition within Payment-owned contracts and verified evidence boundaries.
 
 ### 3.3 Audit, Configuration and Statistics Module
 

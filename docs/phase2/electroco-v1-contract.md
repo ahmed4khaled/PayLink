@@ -111,6 +111,14 @@ Evidence references are unique registry keys. Every mock registry entry records 
 
 The adapter requires evidence for `QUOTED`, `REFUSED`, `CONFIRMED` and `DEFINITIVELY_FAILED`, and checks its `operation`, correlation, result and operation data against the request and outcome before returning it. A mismatch cannot be returned as a definitive result: inquiry becomes `UNAVAILABLE`; submit/status becomes `UNCERTAIN`. `ProviderEvidence` carries only the reference into the existing public contract. These checks establish internal mock/response consistency, not cryptographic authenticity of an external provider.
 
+### Callback boundary
+
+ElectroCo V1 exposes a PayLink-owned callback route at `POST /api/v1/callbacks/electroco` for contract testing. The route accepts normalized callback fields: provider correlation, optional payment reference, event identity, provider transaction reference, event kind, reason code, optional occurrence timestamp and optional provider evidence reference.
+
+`BillerCallbackPort` records an append-only normalized receipt and returns `ACCEPTED`, `DUPLICATE` or `CONFLICT`. Equivalent sequential or concurrent delivery is recorded once. A repeated event identity or no-event correlation with conflicting normalized content is not overwritten. Callback receipt recording does not apply a Payment transition, capture funds, release funds or post commissions.
+
+This route has no approved HMAC signature, timestamp freshness, canonical signature serialization or replay-policy implementation. D33 remains proposed. A callback is not treated as cryptographically authenticated provider evidence until an approved security contract exists.
+
 ### Outcome mapping
 
 | Wire `outcome` | Java result | Requirements |
