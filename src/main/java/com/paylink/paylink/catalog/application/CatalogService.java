@@ -72,7 +72,11 @@ public class CatalogService implements CatalogPort {
 
     @Override
     public void validateSubscriberFields(ServiceDefinition service, Map<String, String> subscriberFields) {
-        subscriberInputValidator.validate(service, subscriberFields);
+        try {
+            subscriberInputValidator.validate(service, subscriberFields);
+        } catch (IllegalArgumentException invalid) {
+            throw new CatalogPort.InvalidSubscriberFieldsException(invalid.getMessage());
+        }
     }
 
     private BillerServiceEntity findService(ServiceId serviceId) {

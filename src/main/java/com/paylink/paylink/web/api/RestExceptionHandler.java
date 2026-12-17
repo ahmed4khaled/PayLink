@@ -19,6 +19,8 @@ import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.MissingRequestHeaderException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+
+import com.paylink.paylink.payments.api.PaymentUseCases.PaymentFailure;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 
 /** Maps application failures to stable public errors without returning exception contents. */
@@ -90,6 +92,18 @@ public class RestExceptionHandler {
         };
     }
 
+    @ExceptionHandler(PaymentFailure.class)
+    ResponseEntity<ApiProblem> paymentFailure(PaymentFailure failure, HttpServletRequest request) {
+        var status = switch (failure.error()) {
+            case FORBIDDEN, ACCOUNT_BLOCKED -> HttpStatus.FORBIDDEN;
+            case NOT_FOUND -> HttpStatus.NOT_FOUND;
+            case QUOTE_EXPIRED -> HttpStatus.GONE;
+            case IDEMPOTENCY_CONFLICT, RECONFIRMATION_REQUIRED, PAYER_WALLET_MISSING -> HttpStatus.CONFLICT;
+        };
+        return response(status, status.getReasonPhrase(), "The payment request could not be completed.",
+                failure.error().name(), request, null);
+    }
+
     @ExceptionHandler(IllegalArgumentException.class)
     ResponseEntity<ApiProblem> invalidArgument(IllegalArgumentException exception, HttpServletRequest request) {
         return response(HttpStatus.BAD_REQUEST, "Request validation failed",
@@ -101,6 +115,18 @@ public class RestExceptionHandler {
         return response(HttpStatus.CONFLICT, "Operation conflict",
                 "The requested operation conflicts with the current resource state.", "OPERATION_CONFLICT",
                 request, null);
+    }
+
+    @ExceptionHandler({org.springframework.web.HttpRequestMethodNotSupportedException.class,
+            org.springframework.web.HttpMediaTypeNotSupportedException.class,
+            org.springframework.web.HttpMediaTypeNotAcceptableException.class})
+    ResponseEntity<ApiProblem> protocolFailure(org.springframework.web.ErrorResponse failure,
+            HttpServletRequest request) {
+        var status = HttpStatus.valueOf(failure.getStatusCode().value());
+        var problem = response(status, status.getReasonPhrase(), "The request cannot be served.",
+                status.name(), request, null);
+        return ResponseEntity.status(status).headers(failure.getHeaders()).headers(problem.getHeaders())
+                .body(problem.getBody());
     }
 
     @ExceptionHandler(Exception.class)

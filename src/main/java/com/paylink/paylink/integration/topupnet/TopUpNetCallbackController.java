@@ -16,7 +16,8 @@ import java.util.regex.Pattern;
 
 import com.paylink.paylink.integration.api.BillerAdapter.ProviderCorrelation;
 import com.paylink.paylink.integration.api.BillerAdapter.ProviderEvidence;
-import com.paylink.paylink.integration.api.BillerCallbackPort;
+import com.paylink.paylink.integration.api.AuthenticatedCallbackPort;
+import com.paylink.paylink.integration.mock.MockEvidence;
 import com.paylink.paylink.integration.api.BillerCallbackPort.CallbackDisposition;
 import com.paylink.paylink.integration.api.BillerCallbackPort.CallbackKind;
 import com.paylink.paylink.integration.api.BillerCallbackPort.CallbackPayload;
@@ -29,18 +30,18 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RestController;
 
-/** PROPOSED mock ingress. Successful verification permits receipt storage only. */
+/** PROPOSED mock ingress. Only signed terminal evidence reaches Payment. */
 @Hidden
 @RestController
 @Profile("provider-mocks & !prod & !production")
 public final class TopUpNetCallbackController {
     private static final Pattern JSON_UTF8 = Pattern.compile("(?i)application/json(?:[ \\t]*;[ \\t]*charset=utf-8)?");
-    private final BillerCallbackPort receipts;
+    private final AuthenticatedCallbackPort deliveries;
     private final TopUpNetMockCallbackAuthenticator authenticator;
 
-    public TopUpNetCallbackController(BillerCallbackPort receipts,
+    public TopUpNetCallbackController(AuthenticatedCallbackPort deliveries,
             @Value("${topupnet.mock-callback-secret:}") String secret) {
-        this.receipts = receipts;
+        this.deliveries = deliveries;
         this.authenticator = new TopUpNetMockCallbackAuthenticator(secret);
     }
 
@@ -65,7 +66,17 @@ public final class TopUpNetCallbackController {
         } catch (IllegalArgumentException | DateTimeParseException | IOException invalid) {
             return ResponseEntity.badRequest().body(new Reply("INVALID_CALLBACK"));
         }
-        var disposition = receipts.record(payload);
+        var disposition = deliveries.deliver(payload, requestData -> {
+            try {
+                MockEvidence.check(payload.evidence().orElseThrow().reference(), "tn-p-",
+                        requestData.correlation().value(), payload.reasonCode(), requestData.providerServiceCode(),
+                        requestData.subscriberFields(), requestData.principal().amount().toPlainString(),
+                        requestData.quotedEvidence().reference());
+                return true;
+            } catch (IllegalArgumentException mismatch) {
+                return false;
+            }
+        });
         LoggerFactory.getLogger(getClass()).info("Authenticated mock TopUpNet receipt disposition={}", disposition);
         return ResponseEntity.status(disposition == CallbackDisposition.CONFLICT ? 409 : 200)
                 .body(new Reply(disposition.name()));

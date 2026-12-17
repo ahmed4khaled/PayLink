@@ -239,8 +239,8 @@ class PaymentInquiryServiceTests {
 
         when(fixture.electroCo.inquire(any())).thenReturn(new InquiryResult(
                 InquiryKind.REFUSED, Optional.empty(),
-                Optional.of(new ProviderEvidence("ev-refused")), "meter-not-found"));
-        assertEquals(new InquiryProblem(InquiryFailure.REFUSED, "meter-not-found"),
+                Optional.of(new ProviderEvidence("ev-refused")), "account-1234567890-secret"));
+        assertEquals(new InquiryProblem(InquiryFailure.REFUSED, "bill-not-payable"),
                 fixture.service.inquire(command, fixture.actor));
 
         when(fixture.electroCo.inquire(any())).thenReturn(new InquiryResult(
@@ -249,11 +249,11 @@ class PaymentInquiryServiceTests {
                 fixture.service.inquire(command, fixture.actor));
 
         when(fixture.electroCo.inquire(any())).thenReturn(null);
-        assertEquals(new InquiryProblem(InquiryFailure.UNAVAILABLE, "invalid-provider-response"),
+        assertEquals(new InquiryProblem(InquiryFailure.UNAVAILABLE, "provider-unavailable"),
                 fixture.service.inquire(command, fixture.actor));
 
         when(fixture.electroCo.inquire(any())).thenThrow(new IllegalArgumentException("bad provider payload"));
-        assertEquals(new InquiryProblem(InquiryFailure.UNAVAILABLE, "invalid-provider-response"),
+        assertEquals(new InquiryProblem(InquiryFailure.UNAVAILABLE, "provider-unavailable"),
                 fixture.service.inquire(command, fixture.actor));
 
         verify(fixture.electroCo, times(4)).inquire(any());

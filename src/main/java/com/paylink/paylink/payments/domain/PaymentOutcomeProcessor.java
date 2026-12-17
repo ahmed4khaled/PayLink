@@ -77,6 +77,18 @@ public class PaymentOutcomeProcessor {
 
     @Transactional(propagation = Propagation.REQUIRES_NEW, isolation = Isolation.READ_COMMITTED)
     public OutcomeResult apply(OutcomeEvidence evidence, Optional<StatusInquiryAttemptEntity.Id> recoveryAttempt) {
+        return applyLocked(evidence, recoveryAttempt);
+    }
+
+    @Transactional(propagation = Propagation.MANDATORY)
+    public OutcomeResult applyCallback(OutcomeEvidence evidence) {
+        if (evidence.source() != EvidenceSource.AUTHENTICATED_CALLBACK || target(evidence.kind()) == null) {
+            throw new IllegalArgumentException("Expected definitive callback evidence");
+        }
+        return applyLocked(evidence, Optional.empty());
+    }
+
+    private OutcomeResult applyLocked(OutcomeEvidence evidence, Optional<StatusInquiryAttemptEntity.Id> recoveryAttempt) {
         var payment = payments.findByPublicReferenceForUpdate(evidence.reference().value())
                 .orElseThrow(() -> new IllegalArgumentException("Unknown payment reference"));
         var quote = quotes.findByIdAndPayerAccountId(payment.quoteId(), payment.payerAccountId())

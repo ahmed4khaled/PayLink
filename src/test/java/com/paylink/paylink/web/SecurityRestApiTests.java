@@ -111,6 +111,15 @@ class SecurityRestApiTests {
     }
 
     @Test
+    void authenticationInfrastructureFailuresAreSanitized() throws Exception {
+        when(authentication.validate(any(), any())).thenThrow(new IllegalStateException("database details"));
+        mvc.perform(get("/api/v1/wallet/balance").header("Authorization", "bEaReR   " + TOKEN))
+                .andExpect(status().isInternalServerError())
+                .andExpect(jsonPath("$.code").value("INTERNAL_ERROR"))
+                .andExpect(jsonPath("$.detail").value("The request could not be completed."));
+    }
+
+    @Test
     void rejectsExpiredOrRevokedSessionAsUnauthorized() throws Exception {
         when(authentication.validate(any(), any())).thenThrow(new SessionInvalidException());
         mvc.perform(get("/api/v1/wallet/balance").header("Authorization", "Bearer " + TOKEN))

@@ -105,7 +105,7 @@ public interface PaymentUseCases {
         }
     }
 
-    enum EvidenceSource { BILLER_SUBMISSION, BILLER_STATUS_QUERY }
+    enum EvidenceSource { BILLER_SUBMISSION, BILLER_STATUS_QUERY, AUTHENTICATED_CALLBACK }
 
     enum EvidenceKind { CONFIRMED, DEFINITIVELY_FAILED, PENDING, UNCERTAIN }
 

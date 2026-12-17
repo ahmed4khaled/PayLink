@@ -21,7 +21,7 @@ import org.springframework.web.filter.OncePerRequestFilter;
 
 /** Resolves opaque sessions through Authentication and builds a server-trusted Spring principal. */
 public class BearerTokenAuthenticationFilter extends OncePerRequestFilter {
-    private static final Pattern BEARER = Pattern.compile("(?i)^Bearer ([A-Za-z0-9_-]{43})$");
+    private static final Pattern BEARER = Pattern.compile("(?i)^Bearer +([A-Za-z0-9_-]{43})$");
 
     private final AuthenticationUseCases authentication;
     private final ApiProblemWriter problems;
@@ -60,6 +60,10 @@ public class BearerTokenAuthenticationFilter extends OncePerRequestFilter {
                 SecurityContextHolder.getContext().setAuthentication(springAuthentication);
             } catch (AuthenticationUseCases.SessionInvalidException | IllegalArgumentException invalid) {
                 unauthorized(request, response);
+                return;
+            } catch (RuntimeException unavailable) {
+                problems.write(request, response, 500, "Internal server error",
+                        "The request could not be completed.", "INTERNAL_ERROR");
                 return;
             }
             filterChain.doFilter(request, response);

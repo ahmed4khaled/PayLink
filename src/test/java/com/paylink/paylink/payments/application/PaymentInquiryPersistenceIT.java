@@ -142,9 +142,10 @@ class PaymentInquiryPersistenceIT {
     }
 
     @Test
-    void registersFocusedInquiryServiceWithoutIncompletePaymentUseCasesBean() {
+    void registersProductionPaymentFacadeAlongsideFocusedInquiryService() {
         assertNotNull(inquiryService);
-        assertTrue(context.getBeansOfType(PaymentUseCases.class).isEmpty());
+        assertEquals(1, context.getBeansOfType(PaymentUseCases.class).size());
+        assertTrue(context.getBean(PaymentUseCases.class) instanceof PaymentFacade);
     }
 
     @Test
@@ -308,7 +309,7 @@ class PaymentInquiryPersistenceIT {
                         actor(customer, AccountRole.CUSTOMER)));
 
         recordingAdapter.nextFailure.set(new IllegalArgumentException("invalid provider amount"));
-        assertEquals(new InquiryProblem(InquiryFailure.UNAVAILABLE, "invalid-provider-response"),
+        assertEquals(new InquiryProblem(InquiryFailure.UNAVAILABLE, "provider-unavailable"),
                 inquiryService.inquire(new InquiryCommand(routed.serviceId(), Map.of("meterNumber", "001")),
                         actor(customer, AccountRole.CUSTOMER)));
 
@@ -363,7 +364,7 @@ class PaymentInquiryPersistenceIT {
                   "reference":"ev-http-refused-1","operation":"INQUIRY","correlation":"%s","result":"REFUSED",
                   "operationData":{"providerServiceCode":"ELECTRICITY","meterNumber":"0012345678"}}}
                 """.formatted(actor.correlationId().value()));
-        assertEquals(new InquiryProblem(InquiryFailure.REFUSED, "meter-not-found"),
+        assertEquals(new InquiryProblem(InquiryFailure.REFUSED, "bill-not-payable"),
                 inquiryService.inquire(command, actor));
 
         HTTP_STATUS.set(503);

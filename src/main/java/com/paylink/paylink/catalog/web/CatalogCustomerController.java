@@ -23,7 +23,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 /** Customer discovery adapter, activated only alongside the official authenticated HTTP boundary. */
-@ConditionalOnClass(name = "com.paylink.paylink.rest.RestSecurityConfiguration")
+@ConditionalOnClass(name = "com.paylink.paylink.web.security.SecurityConfiguration")
 @RestController
 @RequestMapping("/api/v1/catalog")
 public class CatalogCustomerController {
@@ -51,7 +51,7 @@ public class CatalogCustomerController {
 
     @ExceptionHandler(NoSuchElementException.class)
     public ResponseEntity<ProblemDetail> notFound(NoSuchElementException exception) {
-        var problem = ProblemDetail.forStatusAndDetail(HttpStatus.NOT_FOUND, exception.getMessage());
+        var problem = ProblemDetail.forStatusAndDetail(HttpStatus.NOT_FOUND, "The requested catalog item is unavailable or invalid.");
         problem.setTitle("Catalog item not found");
         problem.setProperty("code", "CATALOG_ITEM_NOT_FOUND");
         return ResponseEntity.status(HttpStatus.NOT_FOUND).body(problem);
@@ -59,7 +59,7 @@ public class CatalogCustomerController {
 
     @ExceptionHandler(IllegalArgumentException.class)
     public ResponseEntity<ProblemDetail> invalidIdentifier(IllegalArgumentException exception) {
-        var problem = ProblemDetail.forStatusAndDetail(HttpStatus.BAD_REQUEST, exception.getMessage());
+        var problem = ProblemDetail.forStatusAndDetail(HttpStatus.BAD_REQUEST, "The requested catalog item is unavailable or invalid.");
         problem.setTitle("Invalid Catalog identifier");
         problem.setProperty("code", "INVALID_CATALOG_IDENTIFIER");
         return ResponseEntity.badRequest().body(problem);

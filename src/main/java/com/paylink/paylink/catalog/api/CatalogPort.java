@@ -30,6 +30,11 @@ public interface CatalogPort {
      */
     void validateSubscriberFields(ServiceDefinition service, Map<String, String> subscriberFields);
 
+    /** A caller's subscriber values do not satisfy the catalog schema. */
+    final class InvalidSubscriberFieldsException extends IllegalArgumentException {
+        public InvalidSubscriberFieldsException(String message) { super(message); }
+    }
+
     record ServiceId(UUID value) {
         public ServiceId {
             ContractValues.id(value);
