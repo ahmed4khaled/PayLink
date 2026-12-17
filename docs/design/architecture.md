@@ -219,9 +219,9 @@ For Phase 1, payment events are handled inside the application through the event
 
 ### 5.9 Authentication and Session Management
 
-Authentication is implemented internally with Spring Security. PayLink stores account credentials separately from account business data in `account_credentials`, and persists stateful sessions in `login_sessions`. The selected password encoder is Spring Security's `PasswordEncoder` interface, injected through dependency injection and implemented by `Argon2PasswordEncoder` (Argon2id). Passwords are never stored in plaintext. No external authentication provider or JWT-only stateless session scheme is used.
+Authentication application use cases are implemented internally. PayLink stores account credentials separately from account business data in `account_credentials`, and persists sessions in `login_sessions`. Spring Security Crypto supplies the `PasswordEncoder` interface implemented by `Argon2PasswordEncoder` (Argon2id). This repository has no Spring Security request filter, `SecurityFilterChain`, or authentication controller. Passwords are never stored in plaintext. No external authentication provider or JWT-only stateless session scheme is used.
 
-`SessionManager` generates cryptographically secure random session tokens. It returns the raw token only to the authentication response/cookie path and stores only a secure token hash in the database. Protected requests must present a session that is both unexpired and unrevoked. Logout revokes the current session; logout from all devices revokes all active sessions for the account. Database-backed persistence is provided explicitly through `LoginSessionRepository`; Spring Security is not assumed to persist sessions in the relational database automatically.
+`AuthenticationService` generates cryptographically secure random session tokens. It returns the raw token only in the internal login result and stores only a token digest in the database. Its validation use case rejects expired, idle-expired, or revoked sessions and resolves the current persisted account role. A future HTTP adapter must validate bearer sessions before creating trusted request actor context. Logout revokes the current session; logout-all is not implemented. Database-backed persistence is provided explicitly through `LoginSessionRepository`.
 
 #### Request Authentication Flow
 
@@ -253,7 +253,7 @@ Session expiration duration, inactivity timeout, maximum concurrent sessions, lo
 | Internal Structure | Business modules |
 | Communication | Defined module interfaces |
 | Database | Relational database |
-| Authentication | Internal Spring Security; database-backed stateful sessions; Argon2PasswordEncoder |
+| Authentication | Internal application use cases; database-backed opaque bearer sessions; Spring Security Crypto Argon2PasswordEncoder |
 | Current implementation baseline | Java / Spring Boot with PostgreSQL (repository configuration) |
 | External Integration | Isolated adapters |
 | Financial Consistency | Transactions, idempotency, and ledger records |

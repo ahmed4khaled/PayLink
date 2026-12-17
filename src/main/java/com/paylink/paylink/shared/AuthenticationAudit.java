@@ -7,4 +7,7 @@ import java.util.UUID;
 public interface AuthenticationAudit {
     void record(UUID accountId, AccountIdentity.AccountRole role, UUID correlationId,
             String action, Instant occurredAt, UUID sessionId);
+
+    void recordFailure(UUID accountId, UUID correlationId, String action, String reason,
+            Instant occurredAt, UUID eventId);
 }

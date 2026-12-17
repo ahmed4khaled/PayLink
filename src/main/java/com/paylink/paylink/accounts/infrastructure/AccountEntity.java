@@ -73,6 +73,13 @@ public class AccountEntity {
         return verificationLevel;
     }
 
+    public void verify() {
+        if (role != AccountRole.CUSTOMER || verificationLevel != VerificationLevel.BASIC) {
+            throw new IllegalStateException("Only BASIC customers can be verified");
+        }
+        verificationLevel = VerificationLevel.VERIFIED;
+    }
+
     public Instant createdAt() {
         return createdAt;
     }
