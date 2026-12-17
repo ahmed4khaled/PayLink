@@ -90,6 +90,21 @@ class DatabaseSchemaIT {
     }
 
     @Test
+    void upgradesCurrentDevelopWithoutLosingExistingPayer() {
+        var schema = "develop_upgrade";
+        assertEquals(11, flyway(schema, "11").migrate().migrationsExecuted);
+        var db = jdbc(schema);
+        var existing = payer(db);
+        var integrated = flyway(schema, "latest");
+        assertEquals(6, integrated.migrate().migrationsExecuted);
+        integrated.validate();
+        assertCompatibleVersions(appliedVersions(db));
+        assertEquals("CUSTOMER", db.queryForObject("SELECT role FROM accounts WHERE account_id = ?",
+                String.class, existing.accountId()));
+        assertEquals(0, integrated.migrate().migrationsExecuted);
+    }
+
+    @Test
     void upgradesFromV4V5AndV6WithExistingRows() {
         var upgradeSchema = "upgrade_test";
         assertEquals(4, flyway(upgradeSchema, "4").migrate().migrationsExecuted);
