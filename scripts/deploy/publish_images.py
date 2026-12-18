@@ -52,14 +52,14 @@ def _local_image_id(runner: Callable, image: str) -> str:
     return image_id
 
 
-def _remote_manifest_exists(runner: Callable, reference: str) -> bool:
+def _remote_manifest(runner: Callable, reference: str, *, allow_missing: bool) -> dict | None:
     result = _invoke(runner, ["docker", "buildx", "imagetools", "inspect", reference, "--raw"],
                      "registry tag inspection")
     if result.returncode:
         detail = (result.stderr or result.stdout or "").strip()
         if AUTH_RE.search(detail):
             raise PublicationError("registry tag inspection: registry authentication or authorization failed")
-        if MANIFEST_UNKNOWN_RE.search(detail):
+        if allow_missing and MANIFEST_UNKNOWN_RE.search(detail):
             return None
         if NETWORK_RE.search(detail):
             raise PublicationError("registry tag inspection: registry network request failed")
@@ -71,7 +71,46 @@ def _remote_manifest_exists(runner: Callable, reference: str) -> bool:
     if not isinstance(manifest, dict) or not isinstance(manifest.get("schemaVersion"), int) \
             or not (isinstance(manifest.get("config"), dict) or isinstance(manifest.get("manifests"), list)):
         raise PublicationError("registry returned an unsupported or incomplete image manifest")
-    return True
+    return manifest
+
+
+def _remote_config_digest(runner: Callable, repository: str, manifest: dict,
+                          platform: str, depth: int = 0) -> str:
+    config = manifest.get("config")
+    if isinstance(config, dict):
+        digest = config.get("digest")
+        if not isinstance(digest, str) or not DIGEST_RE.fullmatch(digest):
+            raise PublicationError("registry image manifest has an invalid config digest")
+        return digest
+
+    descriptors = manifest.get("manifests")
+    if not isinstance(descriptors, list) or depth >= 3:
+        raise PublicationError("registry image index has no supported platform image manifest")
+    try:
+        operating_system, architecture = platform.split("/", maxsplit=1)
+    except ValueError as error:
+        raise PublicationError("local image platform is invalid") from error
+    matching = [descriptor for descriptor in descriptors
+                if isinstance(descriptor, dict)
+                and isinstance(descriptor.get("platform"), dict)
+                and descriptor["platform"].get("os") == operating_system
+                and descriptor["platform"].get("architecture") == architecture]
+    if len(matching) != 1:
+        raise PublicationError("registry image index does not identify exactly one local platform image")
+    child_digest = matching[0].get("digest")
+    if not isinstance(child_digest, str) or not DIGEST_RE.fullmatch(child_digest):
+        raise PublicationError("registry image index has an invalid platform manifest digest")
+    child = _remote_manifest(runner, f"{repository}@{child_digest}", allow_missing=False)
+    if child is None:
+        raise PublicationError("registry platform image manifest is missing")
+    return _remote_config_digest(runner, repository, child, platform, depth + 1)
+
+
+def _verify_remote_image(runner: Callable, repository: str, manifest: dict,
+                         local_id: str, platform: str) -> None:
+    remote_config = _remote_config_digest(runner, repository, manifest, platform)
+    if remote_config != local_id:
+        raise PublicationError("refusing to overwrite or record a registry tag with different image content")
 
 
 def _remote_manifest_digest(runner: Callable, reference: str) -> str:
@@ -94,7 +133,7 @@ def _check_push_error(detail: str) -> PublicationError:
 
 
 def publish_image(local_image: str, repository: str, source_sha: str,
-                  runner: Callable = subprocess.run) -> str:
+                  runner: Callable = subprocess.run, platform: str = "linux/amd64") -> str:
     if not re.fullmatch(r"[0-9a-f]{40}", source_sha):
         raise PublicationError("source SHA must be a full lowercase commit SHA")
     local_id = _local_image_id(runner, local_image)
@@ -106,21 +145,20 @@ def publish_image(local_image: str, repository: str, source_sha: str,
     if _local_image_id(runner, reference) != local_id:
         raise PublicationError("tagged registry reference does not identify the smoke-tested image")
 
-    if _remote_manifest_exists(runner, reference):
-        remote_digest = _remote_manifest_digest(runner, reference)
-        if remote_digest != local_id:
-            raise PublicationError("refusing to overwrite an existing SHA tag with different image content")
-        return remote_digest
+    manifest = _remote_manifest(runner, reference, allow_missing=True)
+    if manifest is not None:
+        _verify_remote_image(runner, repository, manifest, local_id, platform)
+        return _remote_manifest_digest(runner, reference)
 
     pushed = _invoke(runner, ["docker", "push", reference], "registry push")
     if pushed.returncode:
         raise _check_push_error((pushed.stderr or pushed.stdout or "").strip())
 
-    if not _remote_manifest_exists(runner, reference):
+    manifest = _remote_manifest(runner, reference, allow_missing=True)
+    if manifest is None:
         raise PublicationError("registry tag is still missing after a successful image push")
+    _verify_remote_image(runner, repository, manifest, local_id, platform)
     remote_digest = _remote_manifest_digest(runner, reference)
-    if remote_digest != local_id:
-        raise PublicationError("registry tag content changed during publication; refusing to record it")
     return remote_digest
 
 

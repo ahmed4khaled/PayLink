@@ -6,6 +6,8 @@ This runbook documents the D45 direction: hosted CI verifies changes, verified i
 
 `Maven Verify` creates the executable JAR and SHA-256 checksum. The Docker job downloads and verifies that exact artifact, builds the app and ElectroCo V1 mock once, and smoke-tests those image IDs. On trusted pushes to `develop` or `main`, after Maven, Python, OpenAPI, and Docker validation succeed, it tags and pushes those same images with the full commit SHA. The registry's returned `sha256` digests are recorded. Deployment never uses mutable `latest`. PRs and feature-branch pushes do not publish.
 
+Publication verifies the registry manifest's platform image config digest against Docker's local image ID. It records the registry manifest digest separately; these digests identify different objects and must not be compared directly.
+
 The release manifest binds the source URL and full commit SHA, application and ElectroCo image digests, each source migration's SHA-256, and Flyway's separate signed CRC32 checksum. Deployment verifies the exact persistent PostgreSQL history: version, script identity, successful state, SQL type, checksum, no missing rows, and no additional rows. A source SHA-256 is never treated as a Flyway checksum. Unknown, failed, additional, missing, or mismatched database history blocks candidate deployment and every automatic or manual application rollback. A restored release is checked against PostgreSQL again after health succeeds.
 
 ```mermaid

@@ -9,26 +9,37 @@ import publish_images
 
 SHA = "a" * 40
 LOCAL_ID = "sha256:" + "1" * 64
-REMOTE_DIGEST = LOCAL_ID
-DIFFERENT_REMOTE_DIGEST = "sha256:" + "2" * 64
+REMOTE_DIGEST = "sha256:" + "2" * 64
+DIFFERENT_REMOTE_DIGEST = "sha256:" + "4" * 64
+DIFFERENT_CONFIG_DIGEST = "sha256:" + "5" * 64
 CHILD_MANIFEST_DIGEST = "sha256:" + "3" * 64
+DIFFERENT_CHILD_MANIFEST_DIGEST = "sha256:" + "6" * 64
 REMOTE_INDEX = {
     "schemaVersion": 2,
     "mediaType": "application/vnd.oci.image.index.v1+json",
     "manifests": [{"digest": CHILD_MANIFEST_DIGEST,
                     "platform": {"os": "linux", "architecture": "amd64"}}],
 }
+DIFFERENT_REMOTE_INDEX = {
+    "schemaVersion": 2,
+    "mediaType": "application/vnd.oci.image.index.v1+json",
+    "manifests": [{"digest": DIFFERENT_CHILD_MANIFEST_DIGEST,
+                    "platform": {"os": "linux", "architecture": "amd64"}}],
+}
 
 
 class FakeRegistry:
     def __init__(self, existing=None, inspect_error=None, push_error=None, post_push=None,
-                 remote_digest=REMOTE_DIGEST, post_push_digest=REMOTE_DIGEST):
+                 remote_digest=REMOTE_DIGEST, post_push_digest=REMOTE_DIGEST,
+                 remote_config_digest=LOCAL_ID, post_push_config_digest=LOCAL_ID):
         self.existing = existing
         self.inspect_error = inspect_error
         self.push_error = push_error
         self.post_push = post_push
         self.remote_digest = remote_digest
         self.post_push_digest = post_push_digest
+        self.remote_config_digest = remote_config_digest
+        self.post_push_config_digest = post_push_config_digest
         self.commands = []
         self.pushes = 0
 
@@ -50,7 +61,16 @@ class FakeRegistry:
                 result.returncode = 1
                 result.stderr = self.inspect_error
             else:
-                data = self.post_push if self.pushes and self.post_push is not None else self.existing
+                reference = command[4]
+                if reference.endswith("@" + CHILD_MANIFEST_DIGEST):
+                    config_digest = self.post_push_config_digest if self.pushes else self.remote_config_digest
+                    data = {"schemaVersion": 2, "mediaType": "application/vnd.oci.image.manifest.v1+json",
+                            "config": {"digest": config_digest}, "layers": []}
+                elif reference.endswith("@" + DIFFERENT_CHILD_MANIFEST_DIGEST):
+                    data = {"schemaVersion": 2, "mediaType": "application/vnd.oci.image.manifest.v1+json",
+                            "config": {"digest": DIFFERENT_CONFIG_DIGEST}, "layers": []}
+                else:
+                    data = self.post_push if self.pushes and self.post_push is not None else self.existing
                 if data is None:
                     result.returncode = 1
                     result.stderr = "ERROR: no such manifest"
@@ -88,7 +108,8 @@ class PublicationTests(unittest.TestCase):
         self.assertEqual(REMOTE_DIGEST, digest)
 
     def test_different_existing_sha_tag_is_never_overwritten(self):
-        registry = FakeRegistry(existing=REMOTE_INDEX, remote_digest=DIFFERENT_REMOTE_DIGEST)
+        registry = FakeRegistry(existing=DIFFERENT_REMOTE_INDEX, remote_digest=DIFFERENT_REMOTE_DIGEST,
+                                remote_config_digest=DIFFERENT_CONFIG_DIGEST)
         with self.assertRaisesRegex(publish_images.PublicationError, "refusing to overwrite"):
             publish_images.publish_image("local/app", "ghcr.io/paylink/app", SHA, registry)
         self.assertEqual(0, registry.pushes)
@@ -121,9 +142,9 @@ class PublicationTests(unittest.TestCase):
         self.assertEqual(1, registry.pushes)
 
     def test_tag_with_wrong_remote_content_after_push_fails(self):
-        registry = FakeRegistry(post_push=REMOTE_INDEX,
-                                post_push_digest=DIFFERENT_REMOTE_DIGEST)
-        with self.assertRaisesRegex(publish_images.PublicationError, "content changed"):
+        registry = FakeRegistry(post_push=REMOTE_INDEX, post_push_digest=DIFFERENT_REMOTE_DIGEST,
+                                post_push_config_digest=DIFFERENT_CONFIG_DIGEST)
+        with self.assertRaisesRegex(publish_images.PublicationError, "different image content"):
             publish_images.publish_image("local/app", "ghcr.io/paylink/app", SHA, registry)
         self.assertEqual(1, registry.pushes)
 
