@@ -29,21 +29,26 @@ public final class ElectroCoV2Adapter implements BillerAdapter {
     private final URI baseUri;
     private final Duration paymentTimeout;
     private final Duration inquiryTimeout;
+    private final Duration statusTimeout;
     private final String signingSecret;
     private final HttpClient httpClient = HttpClient.newHttpClient();
     private final ObjectMapper objectMapper;
 
     public ElectroCoV2Adapter(URI baseUri, Duration paymentTimeout, Duration inquiryTimeout,
-            String signingSecret, ObjectMapper objectMapper) {
+            Duration statusTimeout, String signingSecret, ObjectMapper objectMapper) {
         if (baseUri == null || signingSecret == null || signingSecret.isBlank() || objectMapper == null) {
             throw new IllegalArgumentException("V2 mock URL, signing secret, and JSON mapper are required");
         }
         this.baseUri = baseUri;
         this.paymentTimeout = positive(paymentTimeout, "payment timeout");
         this.inquiryTimeout = positive(inquiryTimeout, "inquiry timeout");
+        this.statusTimeout = positive(statusTimeout, "status timeout");
         this.signingSecret = signingSecret;
         this.objectMapper = objectMapper;
     }
+
+    @Override public Duration paymentSubmissionTimeout() { return paymentTimeout; }
+    @Override public Duration statusQueryTimeout() { return statusTimeout; }
 
     @Override public String code() { return "ElectroCo"; }
 
@@ -106,7 +111,7 @@ public final class ElectroCoV2Adapter implements BillerAdapter {
     @Override
     public BillerResult inquireStatus(ProviderCorrelation correlation) {
         try {
-            var response = send("GET", "/v2/payments/" + correlation.value(), null, paymentTimeout);
+            var response = send("GET", "/v2/payments/" + correlation.value(), null, statusTimeout);
             if (response.statusCode() != 200) return uncertain(correlation, "status-unavailable");
             var body = objectMapper.readTree(response.body());
             if (!correlation.value().equals(text(body, "correlationId"))) {
@@ -131,7 +136,9 @@ public final class ElectroCoV2Adapter implements BillerAdapter {
         var builder = HttpRequest.newBuilder(baseUri.resolve(path)).header("Accept", "application/json")
                 .timeout(timeout);
         if (body == null) {
-            builder.method(method, HttpRequest.BodyPublishers.noBody());
+            var signedPath = (method + "\n" + path).getBytes(java.nio.charset.StandardCharsets.UTF_8);
+            builder.header("X-ElectroCo-Signature", ElectroCoRequestSigner.sign(signedPath, signingSecret))
+                    .method(method, HttpRequest.BodyPublishers.noBody());
         } else {
             // Serialize exactly once. These bytes are both signed and transmitted.
             var bytes = objectMapper.writeValueAsBytes(body);

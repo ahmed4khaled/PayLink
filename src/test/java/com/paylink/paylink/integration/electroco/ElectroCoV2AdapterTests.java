@@ -11,7 +11,6 @@ import java.time.Duration;
 import java.util.Currency;
 import java.util.Map;
 import java.util.Optional;
-import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicReference;
 
 import com.paylink.paylink.integration.api.BillerAdapter.BillerRequest;
@@ -37,7 +36,6 @@ class ElectroCoV2AdapterTests {
         observedBody = new AtomicReference<>();
         observedSignature = new AtomicReference<>();
         server = HttpServer.create(new InetSocketAddress("localhost", 0), 0);
-        server.setExecutor(Executors.newCachedThreadPool());
         server.createContext("/", exchange -> {
             observedBody.set(exchange.getRequestBody().readAllBytes());
             observedSignature.set(exchange.getRequestHeaders().getFirst("X-ElectroCo-Signature"));
@@ -58,7 +56,7 @@ class ElectroCoV2AdapterTests {
         });
         server.start();
         adapter = new ElectroCoV2Adapter(URI.create("http://localhost:" + server.getAddress().getPort()),
-                Duration.ofSeconds(2), Duration.ofSeconds(2), SECRET, new ObjectMapper());
+                Duration.ofSeconds(2), Duration.ofSeconds(2), Duration.ofSeconds(2), SECRET, new ObjectMapper());
     }
 
     @AfterEach

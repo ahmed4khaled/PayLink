@@ -55,7 +55,7 @@ Response fields are `correlationId`, `result`, `reason`, `operationData`, option
 
 ### Status
 
-`GET /v2/payments/{correlationId}` returns the stored payment response without resubmitting. Missing references return 404. The approved signature covers exact request body bytes; GET has no request body, so this fixture does not claim method/path authentication or replay protection.
+`GET /v2/payments/{correlationId}` returns the stored payment response without resubmitting. Missing references return 404. In the consolidated mock each GET signs the UTF-8 bytes of GET, one LF, and the exact request path including correlation. The mock rejects missing or invalid signatures. This extends the PR #55 fixture to satisfy ?2.4. POST signatures remain over exact body bytes. There is no freshness or replay guarantee. The adapter rejects production profiles and remote V2 hosts.
 
 ## Signing and money
 

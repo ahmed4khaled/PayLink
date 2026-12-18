@@ -154,7 +154,13 @@ class ElectroCoMockTests(unittest.TestCase):
             "subscriberId": "0012345678", "amountPiasters": 10000,
             "quoteReference": quote["evidence"]["providerReference"],
         })
-        status = self.get("/v2/payments/payment-v2")
+        path = "/v2/payments/payment-v2"
+        with self.assertRaises(HTTPError) as missing:
+            self.get(path)
+        self.assertEqual(401, missing.exception.code)
+        sig = hmac.new(b"test-only-electroco-v2-secret", ("GET\n" + path).encode(), hashlib.sha256).hexdigest()
+        with urlopen(Request(self.base + path, headers={"X-ElectroCo-Signature": sig}), timeout=3) as reply:
+            status = json.loads(reply.read())
         self.assertEqual("CONFIRMED", payment["result"])
         self.assertEqual(payment, status)
 

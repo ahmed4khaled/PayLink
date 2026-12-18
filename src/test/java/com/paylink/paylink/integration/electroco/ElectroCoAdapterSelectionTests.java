@@ -34,6 +34,15 @@ class ElectroCoAdapterSelectionTests {
     void rejectsUnsupportedAndProductionV2Selection() {
         var selection = new ElectroCoAdapterSelection();
         selection.setEnvironment(new StandardEnvironment());
+        for (var profile : new String[] {"prod", "production"}) {
+            var mixed = new StandardEnvironment();
+            mixed.setActiveProfiles("electroco-mock", profile);
+            selection.setEnvironment(mixed);
+            assertThrows(IllegalStateException.class, () -> selection.electroCoAdapter("v2",
+                    URI.create("http://localhost:8081"), Duration.ofSeconds(10), Duration.ofSeconds(5),
+                    URI.create("http://localhost:8081"), "test-secret", new ObjectMapper()));
+        }
+        selection.setEnvironment(new StandardEnvironment());
         var unsupported = assertThrows(IllegalStateException.class, () -> selection.electroCoAdapter("v3",
                 URI.create("http://localhost:8081"), Duration.ofSeconds(10), Duration.ofSeconds(5),
                 URI.create("http://localhost:8081"), "", new ObjectMapper()));

@@ -34,18 +34,24 @@ class ElectroCoAdapterSelection implements EnvironmentAware {
             ObjectMapper objectMapper) {
         ContractValues.token(version, 8);
         return switch (version) {
-            case "v1" -> new ElectroCoV1Adapter(v1BaseUri, paymentTimeout, inquiryTimeout, objectMapper);
+            case "v1" -> new ElectroCoV1Adapter(v1BaseUri, paymentTimeout, inquiryTimeout, statusTimeout(), objectMapper);
             case "v2" -> selectV2(v2BaseUri, paymentTimeout, inquiryTimeout, v2Secret, objectMapper);
             default -> throw new IllegalStateException("Unsupported ElectroCo version: " + version);
         };
     }
 
+    private Duration statusTimeout() {
+        return environment.getProperty("electroco.v1.status-timeout", Duration.class, Duration.ofSeconds(5));
+    }
+
     private ElectroCoV2Adapter selectV2(URI baseUri, Duration paymentTimeout, Duration inquiryTimeout,
             String secret, ObjectMapper objectMapper) {
         List<String> profiles = List.of(environment.getActiveProfiles());
-        if (!profiles.contains("electroco-mock")) {
+        if (!profiles.contains("electroco-mock") || profiles.contains("prod") || profiles.contains("production")
+                || !"http".equals(baseUri.getScheme()) || baseUri.getHost() == null
+                || !List.of("localhost", "127.0.0.1", "electroco-mock").contains(baseUri.getHost())) {
             throw new IllegalStateException("ElectroCo V2 is restricted to the electroco-mock Spring profile");
         }
-        return new ElectroCoV2Adapter(baseUri, paymentTimeout, inquiryTimeout, secret, objectMapper);
+        return new ElectroCoV2Adapter(baseUri, paymentTimeout, inquiryTimeout, statusTimeout(), secret, objectMapper);
     }
 }
