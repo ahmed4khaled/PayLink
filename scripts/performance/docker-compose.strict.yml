@@ -1,0 +1,19 @@
+services:
+  db:
+    command: [postgres, -c, track_commit_timestamp=on, -c, shared_preload_libraries=pg_stat_statements,
+              -c, track_io_timing=on, -c, log_lock_waits=on, -c, deadlock_timeout=10ms]
+    ports: !override
+      - "127.0.0.1:27432:5432"
+  api:
+    ports: !override
+      - "127.0.0.1:27880:8080"
+    environment:
+      PAYLINK_PAYMENTS_QUOTE_LIFETIME: PT30M
+      JAVA_TOOL_OPTIONS: "-Xlog:gc:file=/tmp/strict-gc.log:time,uptime -XX:StartFlightRecording=settings=profile,maxsize=120m,dumponexit=true,filename=/tmp/strict.jfr"
+  electroco-mock:
+    ports: !reset []
+  card-provider-mock:
+    ports: !reset []
+  topupnet-mock:
+    environment:
+      TOPUPNET_CALLBACK_DELAY_SECONDS: '120'

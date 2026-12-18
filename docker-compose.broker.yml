@@ -16,6 +16,8 @@ services:
   api:
     environment:
       PAYLINK_BROKER_ENABLED: 'true'
+      SPRING_DATASOURCE_HIKARI_MAXIMUM_POOL_SIZE: '32'
+      SERVER_TOMCAT_THREADS_MAX: '300'
       PAYLINK_BROKER_HOST: rabbit
       PAYLINK_BROKER_USERNAME: paylink
       PAYLINK_BROKER_PASSWORD: ${PAYLINK_BROKER_PASSWORD:?Supply a private broker password}

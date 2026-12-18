@@ -1,5 +1,26 @@
 # PayLink
 
+## Run the local payment demo
+
+Use Java 27, Python 3.11+ and Docker Desktop with Linux containers and Compose 2.24.4+.
+Run from a clean checkout with ports 27980, 27981 and 27982 free. The Maven wrapper
+needs network access for its first build. In PowerShell run these two commands.
+
+```powershell
+.\mvnw.cmd -B clean verify
+python scripts/demo.py
+```
+
+On Linux use ./mvnw and python3. The CLI creates an isolated PostgreSQL database,
+starts the API, four mocks and RabbitMQ, signs in a generated customer, funds a wallet,
+pays ElectroCo and verifies a failed TopUpNet callback and full hold release after two minutes.
+The replay must return the original payment. The console shows the ledger and balances.
+Press Enter at the end to remove only this demo project. Use python scripts/demo.py --check
+for unattended smoke verification with a two-second callback. Performance runs use 120 seconds.
+
+See [the broker decision](docs/adr/ADR-006-durable-work-delivery.md),
+[the V2 boundary](docs/phase2/electroco-v2-boundary.md), and [performance instructions](scripts/performance/README.md).
+
 PayLink is a payment platform project developed as part of a university year-work project.
 
 ## Project Overview

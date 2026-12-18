@@ -6,7 +6,7 @@
 
 Repository design docs assign ElectroCo V2 renamed fields, piaster amounts, and signed requests to the ElectroCo adapter (`docs/design/architecture.md`, `modules.md`, `design-patterns.md`, and `traceability.md`). The official wire details were absent. The user explicitly approved this provisional protocol: REST/JSON, EGP integer piasters, 1 EGP = 100 piasters, HMAC-SHA256 over exact raw body bytes, lowercase hex, `X-ElectroCo-Signature`, environment-only secret, constant-time mock verification, and mock-profile-only V2 selection.
 
-The user approval does not establish provider, instructor, or team approval. It does not resolve callback security (D33/AQ-09), timestamp freshness, replay protection, key rotation, production credential management, or signing method/path authentication.
+The user approval does not establish provider, instructor, or team approval. Consolidation added GET status authentication over method and path. POST signatures remain body-only. Neither mock signing form claims timestamp freshness or replay protection, and neither resolves callback security (D33/AQ-09), key rotation, or production credential management.
 
 ## V1 to V2 mapping
 
@@ -55,7 +55,7 @@ Response fields are `correlationId`, `result`, `reason`, `operationData`, option
 
 ### Status
 
-`GET /v2/payments/{correlationId}` returns the stored payment response without resubmitting. Missing references return 404. In the consolidated mock each GET signs the UTF-8 bytes of GET, one LF, and the exact request path including correlation. The mock rejects missing or invalid signatures. This extends the PR #55 fixture to satisfy ?2.4. POST signatures remain over exact body bytes. There is no freshness or replay guarantee. The adapter rejects production profiles and remote V2 hosts.
+`GET /v2/payments/{correlationId}` returns the stored payment response without resubmitting. Missing references return 404. In the consolidated mock each GET signs the UTF-8 bytes of GET, one LF, and the exact request path including correlation. The mock rejects missing or invalid signatures. This extends the PR #55 fixture to satisfy section 2.4. POST signatures remain over exact body bytes. There is no freshness or replay guarantee. The adapter rejects production profiles and remote V2 hosts.
 
 ## Signing and money
 
@@ -73,7 +73,7 @@ Compose keeps the existing `electroco-mock` service and V1 routes. V2 is opt-in 
 
 Inbound callback receipt remains receipt-only. Receipt deduplication is not callback-origin authentication, and unverified callbacks cannot mutate Payment. No HMAC callback scheme or freshness window is inferred from request signing. Payment state transitions remain Payment-owned. Adapter HTTP is performed in adapter methods and does not add database transaction behavior. Provider status lookup only queries existing correlation.
 
-The available PR5 base has ElectroCo V1 and the provider-neutral callback receipt contracts. AquaCo/TopUpNet, full Payment outcome orchestration, and settlement/reconciliation implementation are separate dependency branches and must be tested on their integrated base before declaring complete cross-module behavior. E13 settlement finality, E14 file revision semantics, and D35 discovery/scope/authorization detail remain subject to their repository decisions and owner review.
+The current PR #56 candidate integrates ElectroCo V1/V2 mocks with AquaCo, TopUpNet, Payment orchestration and settlement/reconciliation modules. Full PostgreSQL, RabbitMQ, provider and security tests run on the integrated candidate. E13 settlement finality, E14 file revision semantics, and D35 discovery/scope/authorization detail remain subject to their repository decisions and owner review.
 
 ## Implementation files
 
@@ -96,4 +96,4 @@ The available PR5 base has ElectroCo V1 and the provider-neutral callback receip
 
 ## Outstanding approval and limitations
 
-External ElectroCo endpoint/schema compatibility, production signing details and credential lifecycle are still unapproved. Body-only signing does not authenticate method, path, freshness, or replay. Callback authentication remains unresolved separately. V2 remains disabled unless the explicit mock profile and environment configuration are supplied. Cross-language tests use deterministic test-only secret material and do not establish production security.
+External ElectroCo endpoint/schema compatibility, production signing details and credential lifecycle are still unapproved. POST body signatures do not authenticate method or path; neither POST nor GET signing includes freshness or replay protection. Callback authentication remains unresolved separately. V2 remains disabled unless the explicit mock profile and environment configuration are supplied. Cross-language tests use deterministic test-only secret material and do not establish production security.

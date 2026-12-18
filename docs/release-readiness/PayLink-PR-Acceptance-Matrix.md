@@ -1,5 +1,7 @@
 # PayLink PR Acceptance and Consolidation Matrix
 
+**Historical PR inventory snapshot from the first 18 December audit.** The current PR #56 contains the reviewed unique PR #55 commits and architecture/benchmark follow-up. See the [current publication status](PayLink-Final-Release-Readiness-Report.md#current-publication-status). The table preserves earlier head/check facts; the current exact PR #56 SHA and checks are recorded below after publication.
+
 **Refreshed:** 18 December 2026. All listed open PRs were mergeable and had green hosted checks on their listed heads at the refresh time. “Green” does not replace the required teammate review. PR #56 source-fix commit `778bdc399df8521d2fd66d45ef05b07b449169c8` passed all hosted checks on that exact SHA. Active rulesets require one approving review and `Build and Test` for `develop`, with last-push approval and thread resolution; `main` additionally requires code-owner review. The final report-only tip `8b4ddb597ff30bd11505e3e22c18dafae9653249` also passed all ten hosted jobs; the live PR page remains authoritative for later changes.
 
 ## Open PRs
@@ -37,3 +39,7 @@
 5. After #56 is merged, close the now-redundant open ancestor PRs (#43, #44, #46, #48, #49, #50, #52, #53, #54) only with user approval. Close #55 only if its unique code is incorporated and accepted.
 
 **No merge or close was performed during this audit.**
+
+## Current publication status
+
+User approval allowed only PR #55's two unique V2 commits to enter PR #56. They were reviewed and consolidated as `d46e233`, `06f83a2` and integration fix `b792c11`; the exact provider-only boundary is in [ElectroCo V2 boundary inventory](../phase2/electroco-v2-boundary.md). The full stack still leaves PR #51 independent. The branch now also includes the authorized RabbitMQ/Transactional Outbox architecture evolution and benchmark-backed safe tuning. Current exact-head status is recorded in the release report. No PR is merged or closed, and no final tag is created.

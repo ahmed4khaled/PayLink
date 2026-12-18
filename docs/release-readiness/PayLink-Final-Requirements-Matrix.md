@@ -20,7 +20,7 @@
 | FR-12 Must | Hold before provider call; release on failure | Implemented | Payment/Wallet transactional lifecycle and AquaCo refusal/release tests. |
 | FR-13 Must | Timeout becomes Unknown and uses retry schedule | Implemented with policy limits | Payment recovery worker, retry schedule and unknown-state tests. Verify provider-specific operational schedule before production use. |
 | FR-14 Must | TopUpNet asynchronous callbacks; ignore duplicates | Implemented for mock | Mock-profile HMAC callback authentication, binding, receipt/outcome transaction, durable deduplication and duplicate/conflict tests. Production provider callback contract remains unapproved. |
-| FR-15 Must | ElectroCo, AquaCo and TopUpNet integrations | Implemented V1/mock | All three adapters, mocks and contract journeys pass. ElectroCo V2 is uniquely in PR #55 and is not in PR #56. |
+| FR-15 Must | ElectroCo, AquaCo and TopUpNet integrations | Implemented V1/mock and provisional V2 | All three V1 adapters and mocks pass. PR #55's two unique V2 commits are in PR #56 with mock-profile selection, signed POST/GET and contract tests. External provider approval remains open. |
 | FR-16 Must | Fixed, tiered and promotional fee rules | Implemented; business interpretation tracked | Fee/commission rules, versioned changes and tests exist. Preserve exact official values and resolve E19 any unclear fee/inquiry boundary before treating policy as externally approved. |
 | FR-17 Should | Agent pays for customer and earns commission | Implemented | Agent payment path and once-only commission posting; ledger and actor audit tests. |
 | FR-18 Must | Reject single/daily limit breach with reason | Implemented | V18 exact-decimal daily/single limits, admission checks, Admin runtime edit and REST rejection tests. |
@@ -46,36 +46,36 @@
 | HC-05 | SMS outage does not reverse completed payment; retry then undelivered | Pass for durable intent/retry model | Payment outcome and notification persistence tests; delivery failure is isolated after the atomic intent commit. |
 | HC-06 | Duplicate TopUpNet success callback completes once and is logged | Pass for mock callback | Authenticated callback binding, receipt dedupe and outcome lock/concurrency tests. |
 | HC-07 | Settlement marks FAILED payment; report flags discrepancy | Pass | F-001 fix and matcher/persistence regression; no Payment or Wallet state mutation. |
-| HC-08 | Add a biller with only Integration/config changes | Partial | Adapter/router boundary supports independent providers and all three mocks run. Required ElectroCo V2 change is in PR #55, not the candidate; exact file-diff evidence awaits approved integration. |
+| HC-08 | Add a biller with only Integration/config changes | Pass for the V2 mock extension | PR #55's two unique commits are incorporated in PR #56. The production change boundary is limited to Integration plus mock/config/tests; V1 remains default and V2 is mock-profile only. See [boundary inventory](../phase2/electroco-v2-boundary.md). |
 
 ## Non-functional requirements (§3.3)
 
 | NFR | Official target | Evidence and status |
 |---|---|---|
-| NFR-01 Correctness | Zero double charges and negative balances | Passed local concurrency/idempotency coverage; E17 reported 0 duplicate financial effects, 0 duplicate commissions and 0 negative customer wallets. |
-| NFR-02 Performance | 100 payments/s sustained for 1 minute against mocks | Demonstrated once at exactly 6,000 accepted/60 seconds. Two audit-traced repeats measured 5,999/60 seconds (99.983/s), with one late client start each. See [performance report](PayLink-Performance-Report.md); repeatable headroom is not established. |
+| NFR-01 Correctness | Zero double charges and negative balances | Passed local concurrency/idempotency coverage and 55,500 payments across three clean strict repeats; zero duplicate effects and negative available balances. Two UNKNOWN payments remain held after provider-side status 404, with no speculative capture/release. |
+| NFR-02 Performance | 100 payments/s sustained for 1 minute against mocks | **FAIL: not repeatable in all three clean runs.** Database commit-time windows recorded 6,019, 6,029 and 5,999 (100.317, 100.483, 99.983/s); mean 100.261/s, 2/3 at target. Five-minute cumulative-history run averaged 99.19/s. Strict report includes latency, drain, DB/JFR/resource evidence and financial checks. |
 | NFR-03 Resilience | One biller outage does not stop other billers | Provider-specific unavailable scenarios and isolated adapter tests; Compose exposes independent mocks. Evidence is local mock behavior, not a production availability SLO. |
-| NFR-04 Modifiability | Adding a biller touches Integration and configuration only | Adapter separation and three provider adapters demonstrate the direction. ElectroCo V2 change-boundary review remains pending PR #55 integration and exact changed-file report. |
+| NFR-04 Modifiability | Adding a biller touches Integration and configuration only | Mock V2 extension has the reviewed Integration/config/mock/tests boundary. V1 remains default; external provider deployment approval is separate. |
 | NFR-05 Auditability | 100% of money movements have actor/time/reason audit | E17 audited repeat: 12,020/12,020 payment HOLD/CAPTURE movements had an `audit_log_entries.movement_id` link; 0 missing. This is payment-load evidence, not a proof over every possible Admin/funding path. |
-| NFR-06 Testability | At least 70% domain line coverage measured in CI | CI JaCoCo domain-line gate passed. Whole production line report: 5,041/5,456 (92.39%). Coverage scope/gate is documented in CI; do not equate the whole-production ratio with the domain-only denominator. |
+| NFR-06 Testability | At least 70% domain line coverage measured in CI | Final JaCoCo domain-line gate passed. Whole production line report: 5,275/5,733 (92.01%). Coverage scope/gate is documented in CI; do not equate the whole-production ratio with the domain-only denominator. |
 
 ## Technical and academic deliverables
 
 | Brief item | Status | Remaining work |
 |---|---|---|
-| Java/Spring Boot; relational DB; 10+ tables; repository migrations | Implemented | Fresh PostgreSQL V1–V18 and tested upgrades passed. |
+| Java/Spring Boot; relational DB; 10+ tables; repository migrations | Implemented | Fresh PostgreSQL V1–V19 and tested upgrade paths pass in the final Maven run. |
 | At least 20 REST operations and OpenAPI | Implemented | 31 paths / 33 operations; OpenAPI validation passed with two metadata/server-url warnings. |
-| Async flow; Dockerfile and Compose stack | Implemented baseline | Persisted payment outcomes drive async notification delivery; three local provider mocks run in Compose. |
-| Five design patterns with before/prompt/critique/final code evidence | Code patterns present; academic evidence incomplete | Complete genuine prompt critique and pattern-to-folder catalogue for final report. Do not fabricate AI rejections. |
-| Three ADRs and quality attribute analysis | Existing documentation; final evidence needs review | Confirm ADR coverage/ownership and add measured performance, availability and modifiability analysis. |
-| Evolved Notifications and Reconciliation via broker/event bus/service split | Not started in this execution | Explicit next-stage work. Current notification delivery is asynchronous inside the monolith; reconciliation is not an approved scheduled production use case. |
-| ElectroCo V2 integration-only change | Partial in current candidate | PR #55 implements a provisional mock contract; integrate only after the consolidation/V2 decision and rerun the complete suite. |
+| Async flow; Dockerfile and Compose stack | Implemented and evolved | V19 durable outbox, RabbitMQ overlay, notification workers and reconciliation report requests; base stack keeps existing operation. |
+| Five design patterns with before/prompt/critique/final code evidence | Patterns traced with genuine implementation review | See docs/phase2/implementation-evidence.md. This distinguishes the team's prompt history from the integration's review and rejected or fixed suggestions. |
+| Three ADRs and quality attribute analysis | ADR-001?003 plus ADR-006 | See docs/phase2/quality-deployment.md for performance, availability, modifiability and local/VM/managed-container comparison. |
+| Evolved Notifications and Reconciliation via broker/event bus/service split | Implemented and tested locally | V19 outbox, RabbitMQ Compose overlay, Notification workers and explicit report-only Reconciliation consumer. RabbitWorkIT verifies rollback, outage/recovery and duplicates. Daily production scope remains unresolved. |
+| ElectroCo V2 integration-only change | Implemented for mock/test | Reviewed PR #55 commits incorporated. See exact file boundary in docs/phase2/electroco-v2-boundary.md. Production provider approval is pending. |
 | CI, image publication and local deploy/health/rollback | CI present; deployment PR separate | PR #51 is independently green and needs review/merge approval. The candidate does not yet include its publication/deployment fix. |
-| Final report, demo, submission PDF and `final` tag | Not started | Explicitly deferred until the release-readiness decisions and user's authorization. |
+| Final report, demo, submission PDF and final tag | Report/PDF draft and runnable demo prepared | Local evidence is in docs/phase2/final-report.md. Actual video and main deploy are not recorded. Final review, tag and upload remain gates. |
 
 ## Authority and scope notes
 
 - The Student Brief is the sole authoritative source for requirement wording and numeric values.
 - E13 (what settlement evidence is definitive and what absence proves) and E14 (provider file identity/revision semantics) remain open. The safe current behavior is immutable evidence and report-only findings.
-- User-approved provisional ElectroCo mock behavior in PR #55 is not provider, instructor or team approval. Body-only HMAC on V2 POSTs does not authenticate GET status, method/path, freshness or replay.
+- User-approved provisional ElectroCo mock behavior in PR #55 is not provider, instructor or team approval. Consolidated V2 signs GET status method/path; POST signatures remain body-only. Freshness, replay, key lifecycle and the external contract remain unapproved.
 - Requirement status describes the integrated candidate's local behavior. A PR check, local test, or implementation decision does not substitute for required teammate review or instructor approval.

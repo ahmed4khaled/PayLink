@@ -1,5 +1,7 @@
 # PayLink Performance and Financial-Invariant Report
 
+**Historical E17 HTTP result.** The [strict performance validation](Strict-Performance-Validation-Report.md) supersedes any claim that eventual completion proves 100 committed completions inside the minute. It includes five-minute PostgreSQL commit windows, financial checks and current bottleneck evidence.
+
 **Requirement:** Student Brief §3.3, NFR-02 — 100 payments/second sustained for one minute against mock billers.
 **Execution date:** 18 December 2026
 **Implementation:** [`scripts/performance/e17_payment_load.py`](../../scripts/performance/e17_payment_load.py), [run instructions](../../scripts/performance/README.md), [final raw JSON](e17-performance-results.json).

@@ -1,0 +1,21 @@
+﻿epoch=1797572243.438831 to 1797572303.438831 samples=3638 parks=37960 hikariParks=13665
+java.util.HashMap.getNode=137
+java.lang.invoke.Invokers$Holder.invokeExact_MT=105
+java.lang.invoke.DirectMethodHandle$Holder.invokeSpecial=99
+java.util.concurrent.ConcurrentHashMap.get=85
+java.util.HashMap.putVal=72
+java.lang.ThreadLocal$ThreadLocalMap.getEntry=55
+org.springframework.util.ObjectUtils.nullSafeEquals=47
+org.springframework.util.ConcurrentReferenceHashMap$Segment.findInChain=43
+org.springframework.aop.framework.ReflectiveMethodInvocation.proceed=42
+ch.qos.logback.classic.LoggerContext.getTurboFilterChainDecision_0_3OrMore=37
+java.lang.invoke.LambdaForm$MH.0x000000009f960000.invokeExact_MT=34
+org.hibernate.event.internal.DefaultFlushEntityEventListener.onFlushEntity=32
+java.util.HashMap$HashIterator.<init>=30
+java.util.HashMap.removeNode=30
+org.springframework.core.ResolvableType.getGenerics=29
+org.hibernate.type.descriptor.java.AbstractClassJavaType.getJavaTypeClass=28
+jdk.internal.util.ArraysSupport.mismatch=25
+java.lang.invoke.Invokers.checkCustomized=24
+java.util.regex.Matcher.reset=22
+ch.qos.logback.classic.Logger.isInfoEnabled=22
