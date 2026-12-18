@@ -50,3 +50,4 @@ jobs:
           --application-repository ghcr.io/ahmed4khaled/paylink
           --provider-local paylink-electroco-v1-mock:ci-50347745629-1
           --provider-repository ghcr.io/ahmed4khaled/paylink-electroco-v1-mock
+# Revalidate Docker 29 descriptor identity against the exact original archive.

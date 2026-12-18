@@ -53,6 +53,23 @@ def _local_image_id(runner: Callable, image: str) -> str:
     return image_id
 
 
+def _descriptor_identity(runner: Callable, image: str, local_id: str) -> bool:
+    """Docker 29 containerd IDs identify a manifest/index, not its config blob."""
+    result = _invoke(runner, ["docker", "image", "inspect", image, "--format", "{{json .Descriptor}}"],
+                     "local descriptor inspection")
+    if result.returncode:
+        raise PublicationError("could not inspect local image descriptor")
+    try:
+        descriptor = json.loads(result.stdout)
+    except json.JSONDecodeError:
+        descriptor = None  # Classic image stores render an absent Descriptor as <nil>.
+    if not descriptor:
+        return False
+    if not isinstance(descriptor, dict) or descriptor.get("digest") != local_id:
+        raise PublicationError("local image descriptor does not match its image identity")
+    return True
+
+
 def _remote_manifest(runner: Callable, reference: str, *, allow_missing: bool) -> dict | None:
     result = _invoke(runner, ["docker", "buildx", "imagetools", "inspect", reference, "--raw"],
                      "registry tag inspection")
@@ -108,7 +125,11 @@ def _remote_config_digest(runner: Callable, repository: str, manifest: dict,
 
 
 def _verify_remote_image(runner: Callable, repository: str, manifest: dict,
-                         local_id: str, platform: str) -> None:
+                         local_id: str, platform: str, descriptor_reference: str | None = None) -> None:
+    if descriptor_reference:
+        if _remote_manifest_digest(runner, descriptor_reference) != local_id:
+            raise PublicationError("refusing to overwrite or record a registry tag with different image content")
+        return
     remote_config = _remote_config_digest(runner, repository, manifest, platform)
     if remote_config != local_id:
         raise PublicationError("refusing to overwrite or record a registry tag with different image content")
@@ -146,6 +167,7 @@ def publish_image(local_image: str, repository: str, source_sha: str,
         raise PublicationError("source SHA must be a full lowercase commit SHA")
     local_id = _local_image_id(runner, local_image)
     reference = f"{repository}:{source_sha}"
+    descriptor_reference = reference if _descriptor_identity(runner, local_image, local_id) else None
 
     tagged = _invoke(runner, ["docker", "image", "tag", local_image, reference], "local image tagging")
     if tagged.returncode:
@@ -155,7 +177,7 @@ def publish_image(local_image: str, repository: str, source_sha: str,
 
     manifest = _remote_manifest(runner, reference, allow_missing=True)
     if manifest is not None:
-        _verify_remote_image(runner, repository, manifest, local_id, platform)
+        _verify_remote_image(runner, repository, manifest, local_id, platform, descriptor_reference)
         return _remote_manifest_digest(runner, reference)
 
     pushed = _invoke(runner, ["docker", "push", reference], "registry push")
@@ -165,7 +187,7 @@ def publish_image(local_image: str, repository: str, source_sha: str,
     manifest = _remote_manifest(runner, reference, allow_missing=True)
     if manifest is None:
         raise PublicationError("registry tag is still missing after a successful image push")
-    _verify_remote_image(runner, repository, manifest, local_id, platform)
+    _verify_remote_image(runner, repository, manifest, local_id, platform, descriptor_reference)
     remote_digest = _remote_manifest_digest(runner, reference)
     return remote_digest
 
