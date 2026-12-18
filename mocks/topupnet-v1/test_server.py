@@ -63,6 +63,19 @@ class TopUpNetTests(unittest.TestCase):
                 "subscriberFields": INQUIRY["subscriberFields"], "currency": "EGP",
                 "principal": quote["principal"], "quotedEvidenceReference": quote["evidenceReference"]}
 
+    def test_demo_rejection_uses_regular_payment_request_and_callback(self):
+        request = self.payment()
+        self.httpd.payment_scenario = "failed"
+        self.addCleanup(setattr, self.httpd, "payment_scenario", "success")
+        req = Request(self.url + "/v1/payments", data=json.dumps(request).encode(),
+                      headers={"Content-Type": "application/json"})
+        with urlopen(req, timeout=5) as reply:
+            self.assertEqual(202, reply.status)
+        self.assertEqual(120, self.jobs[0][0])
+        self.jobs[0][1]()
+        self.assertEqual("failed", self.sent[0]["outcome"])
+        self.assertEqual("failed", self.call("/v1/payments/p-1")[1]["outcome"])
+
     def test_health_refused_and_outage(self):
         self.assertEqual((200, {"status": "UP"}), self.call("/health"))
         refused = self.call("/v1/inquiries", INQUIRY, "refused")[1]
