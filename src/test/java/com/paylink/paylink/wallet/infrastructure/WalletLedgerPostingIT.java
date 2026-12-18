@@ -118,23 +118,27 @@ class WalletLedgerPostingIT {
                 inTransaction(() -> wallet.capture(capture));
                 continue;
             }
-            try (var executor = java.util.concurrent.Executors.newSingleThreadExecutor()) {
-                inTransaction(() -> {
-                    ledgerAccounts.lockSystemAccount("FEE_INCOME").orElseThrow();
-                    var other = executor.submit(() -> inTransaction(() -> {
-                        jdbc.execute("SET LOCAL lock_timeout = '1s'");
-                        return wallet.capture(capture);
-                    }));
-                    try {
-                        return other.get(5, java.util.concurrent.TimeUnit.SECONDS);
-                    } catch (Exception failure) {
-                        throw new AssertionError("Independent posting blocked", failure);
-                    }
-                });
-            }
+            captureWhileFeeAccountIsLocked(capture);
         }
         assertEquals(egp("0.00"), wallet.balance(walletId).held());
         assertEquals(egp("0.00"), wallet.balance(walletId).available());
+    }
+
+    private void captureWhileFeeAccountIsLocked(CaptureCommand capture) {
+        try (var executor = java.util.concurrent.Executors.newSingleThreadExecutor()) {
+            inTransaction(() -> {
+                ledgerAccounts.lockSystemAccount("FEE_INCOME").orElseThrow();
+                var other = executor.submit(() -> inTransaction(() -> {
+                    jdbc.execute("SET LOCAL lock_timeout = '1s'");
+                    return wallet.capture(capture);
+                }));
+                try {
+                    return other.get(5, java.util.concurrent.TimeUnit.SECONDS);
+                } catch (Exception failure) {
+                    throw new AssertionError("Independent posting blocked", failure);
+                }
+            });
+        }
     }
 
     @Test
