@@ -145,14 +145,14 @@ jobs:
       - python_provider_tests
       - openapi_validation
     env:
-      COMPOSE_PROJECT_NAME: paylink-ci-docker-smoke-${{ github.run_id }}-${{ github.run_attempt }}
+      COMPOSE_PROJECT_NAME: paylink-ci-docker-smoke-${{ github.run_id }}
       COMPOSE_FILE: docker-compose.yml:docker-compose.mocks.yml:docker-compose.broker.yml
       TOPUPNET_CALLBACK_DELAY_SECONDS: '0'
-      AQUACO_MOCK_IMAGE: paylink-aquaco-v1-mock:ci-${{ github.run_id }}-${{ github.run_attempt }}
-      TOPUPNET_MOCK_IMAGE: paylink-topupnet-v1-mock:ci-${{ github.run_id }}-${{ github.run_attempt }}
-      PAYLINK_API_IMAGE: paylink-api:ci-${{ github.run_id }}-${{ github.run_attempt }}
-      ELECTROCO_MOCK_IMAGE: paylink-electroco-v1-mock:ci-${{ github.run_id }}-${{ github.run_attempt }}
-      CARD_PROVIDER_MOCK_IMAGE: paylink-card-provider-mock:ci-${{ github.run_id }}-${{ github.run_attempt }}
+      AQUACO_MOCK_IMAGE: paylink-aquaco-v1-mock:ci-${{ github.run_id }}
+      TOPUPNET_MOCK_IMAGE: paylink-topupnet-v1-mock:ci-${{ github.run_id }}
+      PAYLINK_API_IMAGE: paylink-api:ci-${{ github.run_id }}
+      ELECTROCO_MOCK_IMAGE: paylink-electroco-v1-mock:ci-${{ github.run_id }}
+      CARD_PROVIDER_MOCK_IMAGE: paylink-card-provider-mock:ci-${{ github.run_id }}
       POSTGRES_DB: paylink_ci
       POSTGRES_USER: paylink_ci
       POSTGRES_PASSWORD: paylink-ci-test-only
@@ -225,7 +225,7 @@ jobs:
 
       - name: Exercise isolated deployment, rollback, and PostgreSQL preservation
         env:
-          PAYLINK_CI03_PROVIDER_IMAGE: paylink-electroco-v1-mock:ci-${{ github.run_id }}-${{ github.run_attempt }}
+          PAYLINK_CI03_PROVIDER_IMAGE: paylink-electroco-v1-mock:ci-${{ github.run_id }}
         run: python3 scripts/deploy/test_deployment_docker.py
 
       - name: Verify complete deployment stack, broker, providers and migrations
@@ -320,9 +320,9 @@ jobs:
       - name: Publish or verify exact smoke-tested image tags
         id: publish
         env:
-          APP_LOCAL_IMAGE: paylink-api:ci-${{ github.run_id }}-${{ github.run_attempt }}
+          APP_LOCAL_IMAGE: paylink-api:ci-${{ github.run_id }}
           APP_IMAGE: ghcr.io/ahmed4khaled/paylink
-          MOCK_LOCAL_IMAGE: paylink-electroco-v1-mock:ci-${{ github.run_id }}-${{ github.run_attempt }}
+          MOCK_LOCAL_IMAGE: paylink-electroco-v1-mock:ci-${{ github.run_id }}
           MOCK_IMAGE: ghcr.io/ahmed4khaled/paylink-electroco-v1-mock
         run: >-
           python3 scripts/deploy/publish_images.py
@@ -331,9 +331,9 @@ jobs:
           --application-repository "$APP_IMAGE"
           --provider-local "$MOCK_LOCAL_IMAGE"
           --provider-repository "$MOCK_IMAGE"
-          --extra-image "aquaco-v1=paylink-aquaco-v1-mock:ci-${{ github.run_id }}-${{ github.run_attempt }}"
-          --extra-image "topupnet-v1=paylink-topupnet-v1-mock:ci-${{ github.run_id }}-${{ github.run_attempt }}"
-          --extra-image "card-provider=paylink-card-provider-mock:ci-${{ github.run_id }}-${{ github.run_attempt }}"
+          --extra-image "aquaco-v1=paylink-aquaco-v1-mock:ci-${{ github.run_id }}"
+          --extra-image "topupnet-v1=paylink-topupnet-v1-mock:ci-${{ github.run_id }}"
+          --extra-image "card-provider=paylink-card-provider-mock:ci-${{ github.run_id }}"
           --infrastructure-file target/infrastructure-images.json
           --manifest-output target/release-manifest.json
 
