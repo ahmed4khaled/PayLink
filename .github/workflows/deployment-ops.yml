@@ -1,0 +1,104 @@
+name: PayLink Deployment Operations
+
+on:
+  workflow_dispatch:
+    inputs:
+      operation:
+        description: Deploy a previously verified main release or restore the known-good previous release
+        required: true
+        type: choice
+        options: [deploy, rollback]
+      release_sha:
+        description: Full 40-character SHA from a successful trusted main push (rollback must equal previous release)
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: paylink-production-deployment
+  queue: max
+  cancel-in-progress: false
+
+jobs:
+  operate:
+    name: Operator Deployment Operation
+    # Disabled for the public repository until a private, workflow-restricted deployment controller is approved.
+    if: ${{ false }}
+    runs-on: [self-hosted, linux, x64, paylink-deployment]
+    environment: paylink-production
+    permissions:
+      contents: read
+      packages: read
+      actions: read
+    steps:
+      - name: Validate trusted ref and release SHA
+        env:
+          RELEASE_SHA: ${{ inputs.release_sha }}
+        run: |
+          test "$GITHUB_REF" = refs/heads/main
+          [[ "$RELEASE_SHA" =~ ^[0-9a-f]{40}$ ]]
+
+      - name: Verify requested release passed trusted main CI
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_SHA: ${{ inputs.release_sha }}
+        run: |
+          count="$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?head_sha=$RELEASE_SHA&per_page=100" \
+            --jq "[.workflow_runs[] | select(.event == \"push\" and .head_branch == \"main\" and .conclusion == \"success\" and .head_sha == \"$RELEASE_SHA\")] | length")"
+          test "$count" -gt 0
+
+      - name: Checkout exact verified release source
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.release_sha }}
+
+      - name: Validate dedicated deployment host configuration
+        env:
+          PAYLINK_DEPLOY_ROOT: ${{ vars.PAYLINK_DEPLOY_ROOT }}
+          PAYLINK_DEPLOY_ENV: ${{ vars.PAYLINK_DEPLOY_ENV }}
+        run: |
+          test -n "$PAYLINK_DEPLOY_ROOT"
+          test -d "$PAYLINK_DEPLOY_ROOT"
+          test -f "$PAYLINK_DEPLOY_ENV"
+          test "$(stat -c '%a' "$PAYLINK_DEPLOY_ENV")" = 600
+
+      - name: Authenticate runner to GHCR
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: printf '%s' "$GHCR_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+
+      - name: Resolve immutable published image digests
+        id: digests
+        env:
+          APP_IMAGE: ghcr.io/ahmed4khaled/paylink
+          MOCK_IMAGE: ghcr.io/ahmed4khaled/paylink-electroco-v1-mock
+          RELEASE_SHA: ${{ inputs.release_sha }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          app_digest="$(docker buildx imagetools inspect "$APP_IMAGE:$RELEASE_SHA" | awk '/^Digest:/ {print $2; exit}')"
+          mock_digest="$(docker buildx imagetools inspect "$MOCK_IMAGE:$RELEASE_SHA" | awk '/^Digest:/ {print $2; exit}')"
+          [[ "$app_digest" =~ ^sha256:[0-9a-f]{64}$ ]]
+          [[ "$mock_digest" =~ ^sha256:[0-9a-f]{64}$ ]]
+          printf 'app=%s\nmock=%s\n' "$app_digest" "$mock_digest" >> "$GITHUB_OUTPUT"
+
+      - name: Create release manifest
+        env:
+          APP_DIGEST: ${{ steps.digests.outputs.app }}
+          MOCK_DIGEST: ${{ steps.digests.outputs.mock }}
+          RELEASE_SHA: ${{ inputs.release_sha }}
+        run: |
+          python3 scripts/deploy/release.py manifest --source-sha "$RELEASE_SHA" \
+            --application-digest "$APP_DIGEST" --provider-digest "$MOCK_DIGEST" > release-manifest.json
+
+      - name: Run controlled deployment or compatible rollback
+        env:
+          PAYLINK_DEPLOY_ROOT: ${{ vars.PAYLINK_DEPLOY_ROOT }}
+          PAYLINK_DEPLOY_ENV: ${{ vars.PAYLINK_DEPLOY_ENV }}
+          OPERATION: ${{ inputs.operation }}
+        run: |
+          python3 scripts/deploy/release.py "$OPERATION" --manifest release-manifest.json \
+            --root "$PAYLINK_DEPLOY_ROOT" --env-file "$PAYLINK_DEPLOY_ENV" \
+            --compose-file deploy/compose.yml --timeout 180

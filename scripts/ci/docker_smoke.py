@@ -67,13 +67,15 @@ def wait_for_health(
         time.sleep(min(interval, remaining))
 
 
-def run_smoke(api_base_url: str, provider_base_url: str, card_provider_base_url: str | None,
-              timeout: float, request_timeout: float) -> None:
+def run_smoke(api_base_url: str, provider_base_url: str, timeout: float, request_timeout: float,
+              card_provider_base_url: str | None = None,
+              require_database_health: bool = True) -> None:
     wait_for_health(
         f"{api_base_url}/actuator/health", "PayLink application", timeout, request_timeout,
-        require_database=True,
+        require_database=require_database_health,
     )
-    print("PASS: Actuator reports application and PostgreSQL health UP", flush=True)
+    health_scope = "application and PostgreSQL" if require_database_health else "application"
+    print(f"PASS: Actuator reports {health_scope} health UP", flush=True)
 
     api_description = get_json(f"{api_base_url}/v3/api-docs", request_timeout)
     if not isinstance(api_description.get("openapi"), str) or not isinstance(api_description.get("paths"), dict):
@@ -99,13 +101,19 @@ def main() -> int:
     parser.add_argument("--card-provider-base-url")
     parser.add_argument("--timeout", type=float, default=60.0)
     parser.add_argument("--request-timeout", type=float, default=5.0)
+    parser.add_argument(
+        "--database-health-checked-separately", action="store_true",
+        help="Do not require Actuator to expose database component details; deployment checks PostgreSQL separately.",
+    )
     args = parser.parse_args()
     if args.timeout <= 0 or args.request_timeout <= 0:
         parser.error("timeouts must be positive")
     try:
         run_smoke(args.api_base_url.rstrip("/"), args.provider_base_url.rstrip("/"),
-                  args.card_provider_base_url.rstrip("/") if args.card_provider_base_url else None,
-                  args.timeout, args.request_timeout)
+                  args.timeout, args.request_timeout,
+                  card_provider_base_url=(args.card_provider_base_url.rstrip("/")
+                                          if args.card_provider_base_url else None),
+                  require_database_health=not args.database_health_checked_separately)
     except SmokeCheckError as error:
         print(f"SMOKE FAILURE: {error}", file=sys.stderr)
         return 1
