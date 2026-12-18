@@ -103,6 +103,41 @@ class WalletLedgerPostingIT {
     }
 
     @Test
+    void existingBillerCaptureDoesNotWaitForUnrelatedFeeAccountWriter() throws Exception {
+        var payer = account(AccountRole.CUSTOMER);
+        var walletId = wallet(payer);
+        var actor = actor(payer, AccountRole.CUSTOMER);
+        seedFunds(walletId, "105.00");
+        for (int i = 0; i < 2; i++) {
+            var key = "parallel-fee-" + i;
+            var paymentId = payment(payer, walletId, key);
+            var held = assertInstanceOf(Held.class, inTransaction(() ->
+                    wallet.hold(hold(payer, walletId, paymentId, actor, key))));
+            var capture = new CaptureCommand(paymentId, held.holdId(), new OperationKey("capture-" + key), actor);
+            if (i == 0) {
+                inTransaction(() -> wallet.capture(capture));
+                continue;
+            }
+            try (var executor = java.util.concurrent.Executors.newSingleThreadExecutor()) {
+                inTransaction(() -> {
+                    ledgerAccounts.lockSystemAccount("FEE_INCOME").orElseThrow();
+                    var other = executor.submit(() -> inTransaction(() -> {
+                        jdbc.execute("SET LOCAL lock_timeout = '1s'");
+                        return wallet.capture(capture);
+                    }));
+                    try {
+                        return other.get(5, java.util.concurrent.TimeUnit.SECONDS);
+                    } catch (Exception failure) {
+                        throw new AssertionError("Independent posting blocked", failure);
+                    }
+                });
+            }
+        }
+        assertEquals(egp("0.00"), wallet.balance(walletId).held());
+        assertEquals(egp("0.00"), wallet.balance(walletId).available());
+    }
+
+    @Test
     void releasesHeldFundsAndReturnsInsufficientFundsWithoutPosting() {
         var payer = account(AccountRole.CUSTOMER);
         var walletId = wallet(payer);
