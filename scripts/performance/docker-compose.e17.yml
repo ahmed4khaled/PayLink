@@ -1,0 +1,7 @@
+services:
+  api:
+    environment:
+      PAYLINK_PAYMENTS_QUOTE_LIFETIME: PT30M
+  topupnet-mock:
+    environment:
+      TOPUPNET_CALLBACK_DELAY_SECONDS: '0'

@@ -1,0 +1,9 @@
+services:
+  api:
+    environment:
+      SPRING_PROFILES_INCLUDE: provider-mocks,electroco-v2
+      ELECTROCO_V2_SECRET: ${ELECTROCO_V2_SECRET:?Set a dedicated ElectroCo mock secret}
+  electroco-mock:
+    environment:
+      ELECTROCO_MOCK_VERSION: "2"
+      ELECTROCO_V2_SECRET: ${ELECTROCO_V2_SECRET:?Set a dedicated ElectroCo mock secret}

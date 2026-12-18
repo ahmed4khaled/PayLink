@@ -7,4 +7,6 @@ import org.springframework.data.repository.Repository;
 
 public interface FeeTierRepository extends Repository<FeeTierEntity, UUID> {
     List<FeeTierEntity> findAllByFeeRuleIdOrderByUpperBoundAsc(UUID feeRuleId);
+
+    List<FeeTierEntity> saveAll(Iterable<FeeTierEntity> tiers);
 }

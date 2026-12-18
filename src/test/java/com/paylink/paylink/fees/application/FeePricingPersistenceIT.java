@@ -7,17 +7,30 @@ import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.Currency;
 import java.util.UUID;
+import java.util.Arrays;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 
+import com.paylink.paylink.auth.api.ActorContext;
 import com.paylink.paylink.catalog.api.CatalogPort.ServiceId;
+import com.paylink.paylink.fees.api.FeeConfigurationPort;
 import com.paylink.paylink.fees.api.FeePort.FeeQuote;
 import com.paylink.paylink.fees.infrastructure.jpa.FeeRuleRepository;
 import com.paylink.paylink.fees.infrastructure.jpa.FeeTierRepository;
+import com.paylink.paylink.shared.AccountIdentity.AccountId;
+import com.paylink.paylink.shared.AccountIdentity.AccountRole;
+import com.paylink.paylink.shared.ContractIds.CorrelationId;
 import com.paylink.paylink.shared.Money;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.api.Assertions;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
@@ -26,6 +39,7 @@ import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 
 @Testcontainers
+@DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.NONE)
 class FeePricingPersistenceIT {
     private static final Currency EGP = Currency.getInstance("EGP");
@@ -42,6 +56,9 @@ class FeePricingPersistenceIT {
 
     @Autowired
     private FeeTierRepository feeTiers;
+
+    @Autowired
+    private FeeConfigurationPort feeConfiguration;
 
     @Autowired
     private JdbcTemplate jdbc;
@@ -177,6 +194,135 @@ class FeePricingPersistenceIT {
                 () -> pricing.quote(service, money("350.00"), BUSINESS_DATE));
 
         assertEquals("No active fee rule is configured for service", missingRule.getMessage());
+    }
+
+    @Test
+    void runtimeRuleChangeAppliesToNewQuotesAndKeepsTheAcceptedQuoteEvidence() {
+        var billerId = UUID.randomUUID();
+        insertBiller(billerId);
+        var service = new ServiceId(insertService(billerId));
+        var oldRuleId = insertFeeRule(service, "FIXED", "2.50", null, null);
+        jdbc.update("INSERT INTO service_input_fields (service_id, field_name, required, max_length) "
+                + "VALUES (?, 'account', true, 32)", service.value());
+        var acceptedQuote = pricing.quote(service, money("100.00"), BUSINESS_DATE);
+        var adminId = UUID.randomUUID();
+        jdbc.update("INSERT INTO accounts (account_id, normalized_phone, full_name, role) "
+                + "VALUES (?, ?, 'Catalog Admin', 'ADMIN')", adminId,
+                "+201" + Math.abs(adminId.hashCode() % 1_000_000_000));
+        var actor = new ActorContext.Authenticated(new AccountId(adminId), AccountRole.ADMIN,
+                new CorrelationId(UUID.randomUUID()));
+
+        var configured = feeConfiguration.configureRule(new FeeConfigurationPort.RuleChange(service,
+                java.util.Optional.of(oldRuleId),
+                FeeConfigurationPort.FeeKind.PERCENTAGE, java.util.Optional.empty(),
+                java.util.Optional.of(new BigDecimal("0.015")),
+                java.util.Optional.of(new BigDecimal("1.00")), java.util.List.of()), actor);
+        var nextQuote = pricing.quote(service, money("100.00"), BUSINESS_DATE);
+
+        assertEquals("fee-rule:" + oldRuleId, acceptedQuote.pricingEvidenceRef());
+        assertEquals(new BigDecimal("2.50"), acceptedQuote.fee().amount());
+        assertEquals("fee-rule:" + configured.ruleId(), nextQuote.pricingEvidenceRef());
+        assertEquals(new BigDecimal("1.50"), nextQuote.fee().amount());
+        assertEquals(false, jdbc.queryForObject("SELECT active FROM fee_rules WHERE fee_rule_id = ?",
+                Boolean.class, oldRuleId));
+        assertEquals(true, jdbc.queryForObject("SELECT active FROM fee_rules WHERE fee_rule_id = ?",
+                Boolean.class, configured.ruleId()));
+        assertEquals(1, jdbc.queryForObject("SELECT count(*) FROM audit_log_entries WHERE "
+                + "object_reference = ?", Integer.class, "fee-rule:" + configured.ruleId()));
+    }
+
+    @Test
+    void concurrentFeeReplacementsRejectTheStaleAdministratorAndKeepHistory() throws Exception {
+        var billerId = UUID.randomUUID();
+        insertBiller(billerId);
+        var service = new ServiceId(insertService(billerId));
+        var oldRule = insertFeeRule(service, "FIXED", "2.50", null, null);
+        var actor = createAdmin();
+        var change = new FeeConfigurationPort.RuleChange(service, java.util.Optional.of(oldRule),
+                FeeConfigurationPort.FeeKind.FIXED, java.util.Optional.of(new BigDecimal("3.00")),
+                java.util.Optional.empty(), java.util.Optional.empty(), java.util.List.of());
+
+        var outcomes = raceFeeUpdates(change, actor);
+
+        assertFeeConflict(outcomes);
+        assertEquals(2, jdbc.queryForObject("SELECT count(*) FROM fee_rules WHERE service_id = ?",
+                Integer.class, service.value()));
+        assertEquals(1, jdbc.queryForObject("SELECT count(*) FROM fee_rules WHERE service_id = ? AND active",
+                Integer.class, service.value()));
+        assertEquals(1, jdbc.queryForObject("SELECT count(*) FROM audit_log_entries WHERE source_module = 'fees' "
+                + "AND object_reference LIKE 'fee-rule:%' AND actor_account_id = ?", Integer.class, actor.accountId().value()));
+        assertEquals(new BigDecimal("3.00"), pricing.quote(service, money("100.00"), BUSINESS_DATE).fee().amount());
+        assertEquals(1, jdbc.queryForObject("SELECT count(*) FROM fee_rules WHERE fee_rule_id = ?",
+                Integer.class, oldRule));
+    }
+
+    @Test
+    void concurrentFirstFeeConfigurationsAllowOneVersionAndRejectTheOther() throws Exception {
+        var billerId = UUID.randomUUID();
+        insertBiller(billerId);
+        var service = new ServiceId(insertService(billerId));
+        var actor = createAdmin();
+        var change = new FeeConfigurationPort.RuleChange(service, java.util.Optional.empty(),
+                FeeConfigurationPort.FeeKind.FIXED, java.util.Optional.of(new BigDecimal("2.50")),
+                java.util.Optional.empty(), java.util.Optional.empty(), java.util.List.of());
+
+        var outcomes = raceFeeUpdates(change, actor);
+
+        assertFeeConflict(outcomes);
+        assertEquals(1, jdbc.queryForObject("SELECT count(*) FROM fee_rules WHERE service_id = ?",
+                Integer.class, service.value()));
+        assertEquals(1, jdbc.queryForObject("SELECT count(*) FROM fee_rules WHERE service_id = ? AND active",
+                Integer.class, service.value()));
+    }
+
+    private ActorContext.Authenticated createAdmin() {
+        var adminId = UUID.randomUUID();
+        jdbc.update("INSERT INTO accounts (account_id, normalized_phone, full_name, role) "
+                + "VALUES (?, ?, 'Fee Admin', 'ADMIN')", adminId,
+                "+201" + Long.toUnsignedString(adminId.getLeastSignificantBits()));
+        return new ActorContext.Authenticated(new AccountId(adminId), AccountRole.ADMIN,
+                new CorrelationId(UUID.randomUUID()));
+    }
+
+    private java.util.List<Throwable> raceFeeUpdates(FeeConfigurationPort.RuleChange change,
+            ActorContext.Authenticated actor) throws Exception {
+        var ready = new CountDownLatch(2);
+        var start = new CountDownLatch(1);
+        try (ExecutorService executor = Executors.newFixedThreadPool(2)) {
+            Future<Throwable> one = executor.submit(() -> runFeeChange(ready, start, change, actor));
+            Future<Throwable> two = executor.submit(() -> runFeeChange(ready, start, change, actor));
+            Assertions.assertTrue(ready.await(10, TimeUnit.SECONDS));
+            start.countDown();
+            return Arrays.asList(one.get(20, TimeUnit.SECONDS), two.get(20, TimeUnit.SECONDS));
+        }
+    }
+
+    private Throwable runFeeChange(CountDownLatch ready, CountDownLatch start,
+            FeeConfigurationPort.RuleChange change, ActorContext.Authenticated actor) {
+        ready.countDown();
+        try {
+            if (!start.await(10, TimeUnit.SECONDS)) {
+                return new IllegalStateException("Concurrent test start timed out");
+            }
+            feeConfiguration.configureRule(change, actor);
+            return null;
+        } catch (Throwable failure) {
+            return failure;
+        }
+    }
+
+    private static void assertFeeConflict(java.util.List<Throwable> outcomes) {
+        assertEquals(1, outcomes.stream().filter(failure -> failure == null).count());
+        assertEquals(1, outcomes.stream().filter(FeePricingPersistenceIT::isFeeConflict).count(), outcomes.toString());
+    }
+
+    private static boolean isFeeConflict(Throwable failure) {
+        for (var cause = failure; cause != null; cause = cause.getCause()) {
+            if (cause instanceof FeeConfigurationConflictException) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private void insertPromotion(UUID id, UUID billerId, int startOffset, int endOffset, boolean active) {

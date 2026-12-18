@@ -105,11 +105,21 @@ The mock checks that `quotedEvidenceReference` exists in its registry, is an `IN
 
 `GET /v1/payments/{correlation}` returns the stored submit result, including the same correlation and evidence, and performs no submission. Unknown correlation returns HTTP 404; the adapter maps an unknown/unparseable status response to `UNCERTAIN`, since absence from the mock registry does not prove that a real provider did not process a payment.
 
+An HTTP 404 for an unknown status correlation is absence of registry evidence, not proof that the original payment failed. The adapter maps it to `UNCERTAIN`; funds remain held and no automatic submit retry occurs.
+
 ### Evidence checks
 
 Evidence references are unique registry keys. Every mock registry entry records reference, operation, correlation, result and operation data. Inquiry evidence is bound to the inquiry `traceId`; payment evidence is bound to the payment `ProviderCorrelation`. The mock rejects an unknown reference, a reference of the wrong operation, or quote evidence whose recorded data does not match the submit request.
 
 The adapter requires evidence for `QUOTED`, `REFUSED`, `CONFIRMED` and `DEFINITIVELY_FAILED`, and checks its `operation`, correlation, result and operation data against the request and outcome before returning it. A mismatch cannot be returned as a definitive result: inquiry becomes `UNAVAILABLE`; submit/status becomes `UNCERTAIN`. `ProviderEvidence` carries only the reference into the existing public contract. These checks establish internal mock/response consistency, not cryptographic authenticity of an external provider.
+
+### Callback boundary
+
+ElectroCo V1 exposes a PayLink-owned callback route at `POST /api/v1/callbacks/electroco` for contract testing. The route accepts normalized callback fields: provider correlation, optional payment reference, event identity, provider transaction reference, event kind, reason code, optional occurrence timestamp and optional provider evidence reference.
+
+`BillerCallbackPort` records an append-only normalized receipt and returns `ACCEPTED`, `DUPLICATE` or `CONFLICT`. Equivalent sequential or concurrent delivery is recorded once. A repeated event identity or no-event correlation with conflicting normalized content is not overwritten. Callback receipt recording does not apply a Payment transition, capture funds, release funds or post commissions.
+
+This route has no approved HMAC signature, timestamp freshness, canonical signature serialization or replay-policy implementation. D33 remains proposed. A callback is not treated as cryptographically authenticated provider evidence until an approved security contract exists.
 
 ### Outcome mapping
 
@@ -120,7 +130,7 @@ The adapter requires evidence for `QUOTED`, `REFUSED`, `CONFIRMED` and `DEFINITI
 | `UNAVAILABLE` | `InquiryResult(UNAVAILABLE, empty, empty, reasonCode)` | No evidence required. |
 | `CONFIRMED` | `BillerResult(CONFIRMED, evidence, reasonCode, optional receipt)` | Same correlation and matching payment evidence required. Receipt optional. |
 | `DEFINITIVELY_FAILED` | `BillerResult(DEFINITIVELY_FAILED, evidence, reasonCode, empty receipt)` | Same correlation and matching payment evidence required. |
-| `PENDING` | `BillerResult(PENDING, optional evidence, reasonCode, empty receipt)` | Never treated as final. |
+| `PENDING` | `BillerResult(PENDING, optional evidence, reasonCode, empty receipt)` | Submission requires matching request-bound evidence, otherwise UNCERTAIN. Status is inconclusive and preserves state. |
 | `UNCERTAIN` | `BillerResult(UNCERTAIN, optional evidence, reasonCode, empty receipt)` | Never treated as failure; no automatic resubmission. |
 
 ElectroCo's documented normal payment behavior is immediate confirmation. Other payment outcomes above are mock contract scenarios for exercising the generic adapter contract, not claims about ElectroCo behavior.
@@ -132,6 +142,7 @@ ElectroCo's documented normal payment behavior is immediate confirmation. Other 
 - Submit timeout, connection loss, HTTP 5xx, malformed response or correlation/evidence mismatch map to `UNCERTAIN` when delivery/processing cannot be ruled out. No such result maps to `DEFINITIVELY_FAILED`; the adapter never retries submit.
 - Status transport/protocol errors map to `UNCERTAIN` using the requested correlation. Status lookup never resubmits.
 - Submit and status-inquiry request deadlines use `ELECTROCO_V1_PAYMENT_TIMEOUT`, which defaults to 10 seconds. Subscriber inquiry has a separate configurable five-second default through `ELECTROCO_V1_INQUIRY_TIMEOUT`. Connect/read failure before the adapter can prove non-delivery is treated as ambiguous for submit.
+- The payment dispatch stale threshold defaults to 15 seconds and must be strictly greater than `ELECTROCO_V1_PAYMENT_TIMEOUT`; application startup rejects an unsafe relationship. The recovery claim lease must also exceed that timeout. Stale dispatch recovery only moves the payment to `UNKNOWN`; it does not release funds or resubmit. A later status lookup remains bounded and uses the same provider correlation.
 - When migrating a local `.env` from the previous configuration, replace a blank `ELECTROCO_V1_INQUIRY_TIMEOUT` with `PT5S` or remove the setting. Compose applies the five-second default to an empty value; direct application launches should not pass an empty duration.
 - `reasonCode` values are protocol tokens, not raw provider messages; subscriber data and raw response bodies are not copied into errors.
 

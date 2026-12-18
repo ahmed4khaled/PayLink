@@ -17,7 +17,7 @@ import com.paylink.paylink.auth.api.ActorContext.Authenticated;
 import com.paylink.paylink.fraud.api.FraudPort;
 import com.paylink.paylink.fraud.api.FraudPort.AttemptContext;
 import com.paylink.paylink.fraud.api.FraudPort.FraudContext;
-import com.paylink.paylink.fraud.configuration.FraudProperties;
+import com.paylink.paylink.fraud.api.LimitConfigurationPort;
 import com.paylink.paylink.payments.api.PaymentUseCases;
 import com.paylink.paylink.payments.api.PaymentUseCases.PayCommand;
 import com.paylink.paylink.payments.api.PaymentUseCases.PayDisposition;
@@ -39,13 +39,14 @@ class PaymentAdmissionService {
     private static final ZoneId BUSINESS_ZONE = ZoneId.of("Africa/Cairo");
     private static final Set<String> CUSTOMER_SAFE_RESULT_CODES = Set.of(
             "INSUFFICIENT_FUNDS", "DAILY_LIMIT_EXCEEDED", "PAYMENT_BELOW_MINIMUM",
-            "PAYMENT_ABOVE_MAXIMUM", "VELOCITY_LIMIT_EXCEEDED", "BILLER_DECLINED", "BILLER_TIMEOUT");
+            "PAYMENT_ABOVE_MAXIMUM", "VELOCITY_LIMIT_EXCEEDED", "BILLER_DECLINED", "BILLER_TIMEOUT",
+            "BILL_AMOUNT_EXCEEDED");
 
     private final PersistentPaymentAdmission admission;
     private final PaymentStatusHistoryRepository history;
     private final DailyExposureService exposure;
     private final FraudPort fraud;
-    private final FraudProperties fraudProperties;
+    private final LimitConfigurationPort limitConfiguration;
     private final AccountVelocityBlockPort blocks;
     private final WalletPort wallet;
     private final AuditPort audit;
@@ -53,13 +54,13 @@ class PaymentAdmissionService {
 
     PaymentAdmissionService(PersistentPaymentAdmission admission, PaymentStatusHistoryRepository history,
             DailyExposureService exposure, FraudPort fraud,
-            FraudProperties fraudProperties, AccountVelocityBlockPort blocks, WalletPort wallet,
+            LimitConfigurationPort limitConfiguration, AccountVelocityBlockPort blocks, WalletPort wallet,
             AuditPort audit, Clock clock) {
         this.admission = admission;
         this.history = history;
         this.exposure = exposure;
         this.fraud = fraud;
-        this.fraudProperties = fraudProperties;
+        this.limitConfiguration = limitConfiguration;
         this.blocks = blocks;
         this.wallet = wallet;
         this.audit = audit;
@@ -80,7 +81,7 @@ class PaymentAdmissionService {
                 created.admittedAt()));
         var admissionDate = LocalDate.ofInstant(created.admittedAt(), BUSINESS_ZONE);
         var currentExposure = exposure.dailyExposure(payer.accountId().value(), admissionDate);
-        var limits = fraudProperties.limitsFor(created.accountSnapshot().account().verificationLevel());
+        var limits = limitConfiguration.limitsFor(created.accountSnapshot().account().verificationLevel());
         var decision = fraud.evaluate(new FraudContext(created.accountSnapshot(), attempt, quote.principal(),
                 quote.fee(), currentExposure, limits, admissionDate));
         if (decision instanceof FraudPort.Rejected rejected) {
@@ -120,7 +121,7 @@ class PaymentAdmissionService {
                 "PAYMENT", payment.id().toString(), Optional.empty()));
     }
 
-    private static PaymentView view(PaymentEntity payment, PaymentQuoteEntity quote) {
+    static PaymentView view(PaymentEntity payment, PaymentQuoteEntity quote) {
         var resultCode = Optional.ofNullable(payment.resultCode()).filter(CUSTOMER_SAFE_RESULT_CODES::contains);
         var receiptReference = payment.status() == PaymentStatus.COMPLETED
                 ? Optional.ofNullable(payment.receiptReference()) : Optional.<String>empty();

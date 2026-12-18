@@ -60,6 +60,62 @@ for (const [path, method, id, statuses] of operations) {
   check(Boolean(forbidden.examples?.accountBlocked) === (id === 'executePayment'), id + ' block scope');
 }
 
+const restOperations = [
+  ['/api/v1/auth/login', 'post', 'login', '200,400,401,500', null],
+  ['/api/v1/auth/logout', 'post', 'logout', '204,401,403,500', 'CUSTOMER,AGENT,SUPPORT,ADMIN'],
+  ['/api/v1/accounts', 'post', 'registerCustomer', '201,400,409,500', null],
+  ['/api/v1/accounts/me', 'get', 'getCurrentAccount', '200,401,403,500', 'CUSTOMER,AGENT,SUPPORT,ADMIN'],
+  ['/api/v1/accounts/{accountId}', 'get', 'getAccount', '200,400,401,403,404,500', 'SUPPORT,ADMIN'],
+  ['/api/v1/accounts/{accountId}/blocks', 'get', 'getAccountBlockHistory',
+    '200,400,401,403,404,500', 'SUPPORT'],
+  ['/api/v1/accounts/{accountId}/blocks', 'post', 'blockAccount',
+    '201,400,401,403,404,500', 'SUPPORT'],
+  ['/api/v1/accounts/{accountId}/blocks/{blockId}/lift', 'post', 'liftManualAccountBlock',
+    '200,400,401,403,404,409,500', 'SUPPORT'],
+  ['/api/v1/wallet/balance', 'get', 'getWalletBalance', '200,401,403,404,500', 'CUSTOMER,AGENT'],
+  ['/api/v1/wallet/movements', 'get', 'getWalletMovementHistory',
+    '200,400,401,403,404,500', 'CUSTOMER,AGENT'],
+  ['/api/v1/agents/cash-top-ups', 'post', 'createAgentCashTopUp',
+    '200,201,400,401,403,404,409,422,500', 'AGENT'],
+];
+for (const [path, method, id, statuses, roles] of restOperations) {
+  const operation = doc.paths[path]?.[method];
+  check(Boolean(operation), id + ' exists');
+  check(operation.operationId === id, id + ' operationId');
+  check(Object.keys(operation.responses).sort().join(',') === statuses,
+    id + ' response statuses: ' + Object.keys(operation.responses).sort().join(','));
+  check(operation['x-implementation-status'] === 'implemented', id + ' implementation status');
+  if (roles) {
+    check(operation['x-permitted-roles']?.join(',') === roles, id + ' roles');
+    check(operation.security?.length === 1 && Object.hasOwn(operation.security[0], 'bearerAuth'),
+      id + ' bearer authentication');
+  } else {
+    check(Array.isArray(operation.security) && operation.security.length === 0, id + ' public allowlist');
+  }
+  content(operation.requestBody?.content, id + ' request');
+  for (const [status, responseRef] of Object.entries(operation.responses)) {
+    const response = resolve(responseRef);
+    check(Boolean(response.headers?.['X-Correlation-Id']), id + ' ' + status + ' correlation header');
+    content(response.content, id + ' ' + status);
+    if (status === '200' || status === '201') {
+      check(Boolean(response.content?.['application/json']?.schema), id + ' ' + status + ' response schema');
+    }
+    if (status === '401' && id !== 'login') {
+      check(response.headers['WWW-Authenticate']?.required === true, id + ' bearer challenge');
+    }
+  }
+}
+const invalidCredentials = resolve(doc.paths['/api/v1/auth/login'].post.responses['401']);
+check(!Object.hasOwn(invalidCredentials.headers, 'WWW-Authenticate'), 'login does not advertise bearer challenge');
+check(invalidCredentials.content['application/problem+json'].example.code === 'INVALID_CREDENTIALS',
+  'generic invalid credentials response');
+check(doc.paths['/api/v1/accounts'].post.responses['201'].headers['Cache-Control'].schema.const === 'no-store',
+  'registration no-store');
+check(doc.paths['/api/v1/wallet/balance'].get.responses['200'].headers['Cache-Control'].schema.const === 'no-store',
+  'wallet balance no-store');
+check(doc.paths['/api/v1/agents/cash-top-ups'].post.parameters.some(parameter =>
+  parameter.name === 'Idempotency-Key' && parameter.required), 'D47 idempotency key required');
+
 const pay = doc.paths['/api/v1/payments'].post.responses;
 const conflict = pay['409'].content['application/problem+json'].examples;
 check(Object.values(conflict).map(example => example.value.code).sort().join(',') ===
@@ -88,6 +144,31 @@ for (const state of ['INITIATED', 'FUNDS_HELD', 'SENT_TO_BILLER', 'COMPLETED',
   component('PaymentView', { ...payment(state), receiptReference: 'receipt-000001' }, state === 'COMPLETED');
 }
 component('PaymentState', 'CANCELLED', false);
+component('AccountRole', 'CUSTOMER');
+component('AccountRole', 'AGENT');
+component('AccountRole', 'SUPPORT');
+component('AccountRole', 'ADMIN');
+component('AccountRole', 'SUPERUSER', false);
+component('VerificationLevel', 'BASIC');
+component('VerificationLevel', 'VERIFIED');
+component('LoginResponse', {
+  accessToken: 'A'.repeat(43), tokenType: 'Bearer', accountId: '11111111-1111-4111-8111-111111111111',
+  role: 'CUSTOMER', expiresAt: '2026-12-17T18:00:00Z'
+});
+component('RegistrationRequest', {
+  fullName: 'Example Customer', phoneNumber: '+201000000001', password: 'synthetic-password'
+});
+component('RegistrationRequest', {
+  fullName: 'Example Customer', phoneNumber: '+201000000001', password: 'synthetic-password', role: 'ADMIN'
+}, false);
+component('CashTopUpRequest', {
+  customerAccountId: '11111111-1111-4111-8111-111111111111', amount: '0.01'
+});
+for (const amount of ['0', '0.0', '0.00', '-1.00', '1.001']) {
+  component('CashTopUpRequest', {
+    customerAccountId: '11111111-1111-4111-8111-111111111111', amount
+  }, false);
+}
 component('NonNilUuid', '22222222-2222-4222-8222-222222222222');
 component('NonNilUuid', '00000000-0000-0000-0000-000000000000', false);
 component('NonNilUuid', 'invalid-uuid', false);

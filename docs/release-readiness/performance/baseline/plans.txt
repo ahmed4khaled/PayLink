@@ -1,0 +1,60 @@
+﻿Limit  (cost=5004.22..5015.72 rows=100 width=24) (actual time=14.320..17.954 rows=100 loops=1)
+  Buffers: shared hit=2126
+  ->  Gather Merge  (cost=5004.22..8493.55 rows=30342 width=24) (actual time=14.318..17.933 rows=100 loops=1)
+        Workers Planned: 1
+        Workers Launched: 1
+        Buffers: shared hit=2126
+        ->  Sort  (cost=4004.21..4080.06 rows=30342 width=24) (actual time=12.196..12.216 rows=100 loops=2)
+              Sort Key: created_at, notification_id
+              Sort Method: top-N heapsort  Memory: 38kB
+              Buffers: shared hit=2126
+              Worker 0:  Sort Method: top-N heapsort  Memory: 33kB
+              ->  Parallel Seq Scan on notification_deliveries  (cost=0.00..2844.56 rows=30342 width=24) (actual time=0.011..9.188 rows=25774 loops=2)
+                    Filter: ((((delivery_state)::text = 'PENDING'::text) AND (next_attempt_at <= now())) OR (((delivery_state)::text = 'PROCESSING'::text) AND (lease_until <= now())))
+                    Rows Removed by Filter: 154
+                    Buffers: shared hit=2082
+Planning:
+  Buffers: shared hit=162
+Planning Time: 0.573 ms
+Execution Time: 18.023 ms
+Aggregate  (cost=154.34..154.35 rows=1 width=32) (actual time=0.194..0.196 rows=1 loops=1)
+  Buffers: shared hit=19 read=2
+  I/O Timings: shared read=0.057
+  InitPlan 1
+    ->  Limit  (cost=0.00..0.03 rows=1 width=16) (actual time=0.012..0.013 rows=1 loops=1)
+          Buffers: shared hit=2
+          ->  Seq Scan on wallets  (cost=0.00..51.48 rows=2048 width=16) (actual time=0.011..0.011 rows=1 loops=1)
+                Buffers: shared hit=2
+  ->  Nested Loop  (cost=4.88..154.22 rows=39 width=6) (actual time=0.133..0.180 rows=14 loops=1)
+        Buffers: shared hit=19 read=2
+        I/O Timings: shared read=0.057
+        ->  Index Scan using ledger_accounts_wallet_bucket_uk on ledger_accounts  (cost=0.28..8.30 rows=1 width=16) (actual time=0.104..0.105 rows=1 loops=1)
+              Index Cond: ((wallet_id = (InitPlan 1).col1) AND ((kind)::text = 'AVAILABLE'::text))
+              Buffers: shared hit=3 read=2
+              I/O Timings: shared read=0.057
+        ->  Bitmap Heap Scan on ledger_entries  (cost=4.60..145.52 rows=40 width=22) (actual time=0.027..0.071 rows=14 loops=1)
+              Recheck Cond: (ledger_account_id = ledger_accounts.ledger_account_id)
+              Heap Blocks: exact=14
+              Buffers: shared hit=16
+              ->  Bitmap Index Scan on ledger_entries_account_idx  (cost=0.00..4.59 rows=40 width=0) (actual time=0.016..0.016 rows=14 loops=1)
+                    Index Cond: (ledger_account_id = ledger_accounts.ledger_account_id)
+                    Buffers: shared hit=2
+Planning:
+  Buffers: shared hit=205 read=12
+  I/O Timings: shared read=0.191
+Planning Time: 1.322 ms
+Execution Time: 0.265 ms
+Limit  (cost=1259.11..1259.12 rows=1 width=24) (actual time=7.379..7.380 rows=0 loops=1)
+  Buffers: shared hit=935
+  ->  Sort  (cost=1259.11..1259.12 rows=1 width=24) (actual time=7.377..7.378 rows=0 loops=1)
+        Sort Key: created_at
+        Sort Method: quicksort  Memory: 25kB
+        Buffers: shared hit=935
+        ->  Seq Scan on payments  (cost=0.00..1259.10 rows=1 width=24) (actual time=7.373..7.373 rows=0 loops=1)
+              Filter: ((status)::text = 'FUNDS_HELD'::text)
+              Rows Removed by Filter: 25928
+              Buffers: shared hit=935
+Planning:
+  Buffers: shared hit=145
+Planning Time: 0.532 ms
+Execution Time: 7.397 ms

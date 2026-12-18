@@ -53,10 +53,6 @@ public class CatalogService implements CatalogPort {
             throw new IllegalStateException("Catalog persistence is not configured");
         }
         var storedFields = fieldRepository.findAllByServiceIdOrderByFieldName(serviceId.value());
-        if (storedFields.isEmpty()) {
-            throw new IllegalStateException(
-                    "Service has no subscriber fields; CatalogPort requires at least one");
-        }
         var fields = storedFields.stream()
                 .sorted(Comparator.comparing(field -> field.getFieldName()))
                 .map(field -> new SubscriberField(field.getFieldName(), field.isRequired(), field.getMaxLength()))
@@ -76,7 +72,11 @@ public class CatalogService implements CatalogPort {
 
     @Override
     public void validateSubscriberFields(ServiceDefinition service, Map<String, String> subscriberFields) {
-        subscriberInputValidator.validate(service, subscriberFields);
+        try {
+            subscriberInputValidator.validate(service, subscriberFields);
+        } catch (IllegalArgumentException invalid) {
+            throw new CatalogPort.InvalidSubscriberFieldsException(invalid.getMessage());
+        }
     }
 
     private BillerServiceEntity findService(ServiceId serviceId) {

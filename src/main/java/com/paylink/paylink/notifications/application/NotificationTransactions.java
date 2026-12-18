@@ -34,6 +34,9 @@ public class NotificationTransactions {
     private final NotificationMessageFactory messages;
     private final NotificationsProperties properties;
     private final Clock clock;
+    @org.springframework.beans.factory.annotation.Value("${paylink.broker.enabled:false}")
+    private boolean brokerEnabled;
+
     private final NotificationLifecycle lifecycle = new NotificationLifecycle();
 
     public NotificationTransactions(NotificationRepository notifications, DeliveryAttemptRepository attempts,
@@ -47,7 +50,7 @@ public class NotificationTransactions {
         this.clock = clock;
     }
 
-    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    @Transactional(propagation = Propagation.REQUIRED)
     public int record(PaymentOutcomeEvent notice) {
         var message = messages.create(notice);
         var now = clock.instant();
@@ -71,20 +74,32 @@ public class NotificationTransactions {
                     INSERT INTO notification_deliveries (
                         notification_id, event_id, payment_id, payment_reference, recipient_account_id,
                         outcome, channel, confirmed_total, currency, message, delivery_state, attempt_count,
-                        created_at, next_attempt_at, correlation_id)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'PENDING', 0, ?, ?, ?)
+                        created_at, next_attempt_at, correlation_id, ready)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'PENDING', 0, ?, ?, ?, ?)
                     ON CONFLICT ON CONSTRAINT notification_outcome_channel_uq DO NOTHING
                     """, UUID.randomUUID(), notice.eventId(), notice.paymentId().value(), notice.reference().value(),
                     notice.recipientAccountId().value(), notice.outcome().name(), channel.name(),
                     notice.confirmedTotal().amount(), notice.confirmedTotal().currency().getCurrencyCode(), message,
-                    java.sql.Timestamp.from(now), java.sql.Timestamp.from(now), notice.correlationId().value());
+                    java.sql.Timestamp.from(now), java.sql.Timestamp.from(now),
+                    notice.correlationId().value(), !brokerEnabled);
             if (inserted == 1) {
                 count++;
             } else {
                 validateChannelReplay(notice, channel, message);
             }
         }
+        if (brokerEnabled && outcomeInserted == 1) {
+            jdbc.update("INSERT INTO work_outbox(event_id, topic) VALUES (?, 'notifications')", notice.eventId());
+        }
         return count;
+    }
+
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void authorizeDispatch(UUID eventId) {
+        if (jdbc.update("UPDATE notification_deliveries SET ready=true WHERE event_id=? AND NOT ready",
+                eventId) == 0) {
+            throw new IllegalStateException("Missing notification intents");
+        }
     }
 
     @Transactional(propagation = Propagation.REQUIRES_NEW)
@@ -92,7 +107,7 @@ public class NotificationTransactions {
         var now = clock.instant();
         var maximumAttempts = properties.getMaxRetries() + 1;
         var eligible = notifications.findEligible(DeliveryState.PENDING, DeliveryState.PROCESSING, now,
-                PageRequest.of(0, 100));
+                PageRequest.of(0, brokerEnabled ? 1 : 100));
         for (var notification : eligible) {
             if (notification.state() == DeliveryState.PROCESSING) {
                 var expiredAttempt = attempts.findByNotificationIdAndAttemptNumberAndCompletedAtIsNull(

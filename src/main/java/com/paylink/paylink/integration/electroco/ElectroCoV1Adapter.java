@@ -21,19 +21,18 @@ import com.paylink.paylink.integration.api.BillerAdapter.ProviderEvidence;
 import com.paylink.paylink.integration.api.BillerAdapter.ResultKind;
 import com.paylink.paylink.shared.Money;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.stereotype.Component;
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.node.ObjectNode;
 
 /** ElectroCo V1 REST/JSON adapter. It returns provider observations and never changes payment state. */
-@Component
 public final class ElectroCoV1Adapter implements BillerAdapter {
     private static final Currency EGP = Currency.getInstance("EGP");
     private final URI baseUri;
     private final Duration paymentTimeout;
     private final Duration inquiryTimeout;
+    private final Duration statusTimeout;
     private final HttpClient httpClient;
     private final ObjectMapper objectMapper;
 
@@ -41,10 +40,12 @@ public final class ElectroCoV1Adapter implements BillerAdapter {
             @Value("${electroco.v1.base-url:http://localhost:8081}") URI baseUri,
             @Value("${electroco.v1.payment-timeout:PT10S}") Duration paymentTimeout,
             @Value("${electroco.v1.inquiry-timeout:PT5S}") Duration inquiryTimeout,
+            @Value("${electroco.v1.status-timeout:PT5S}") Duration statusTimeout,
             ObjectMapper objectMapper) {
         this.baseUri = baseUri;
         this.paymentTimeout = requirePositiveTimeout(paymentTimeout, "electroco.v1.payment-timeout");
         this.inquiryTimeout = requirePositiveTimeout(inquiryTimeout, "electroco.v1.inquiry-timeout");
+        this.statusTimeout = requirePositiveTimeout(statusTimeout, "electroco.v1.status-timeout");
         this.httpClient = HttpClient.newHttpClient();
         this.objectMapper = objectMapper;
     }
@@ -52,6 +53,16 @@ public final class ElectroCoV1Adapter implements BillerAdapter {
     @Override
     public String code() {
         return "ElectroCo";
+    }
+
+    @Override
+    public Duration paymentSubmissionTimeout() {
+        return paymentTimeout;
+    }
+
+    @Override
+    public Duration statusQueryTimeout() {
+        return statusTimeout;
     }
 
     @Override
@@ -114,7 +125,7 @@ public final class ElectroCoV1Adapter implements BillerAdapter {
     @Override
     public BillerResult inquireStatus(ProviderCorrelation correlation) {
         try {
-            var response = send("GET", "/v1/payments/" + correlation.value(), null, Optional.of(paymentTimeout));
+            var response = send("GET", "/v1/payments/" + correlation.value(), null, Optional.of(statusTimeout));
             if (response.statusCode() != 200) {
                 return uncertain(correlation, "status-unavailable");
             }
@@ -129,7 +140,9 @@ public final class ElectroCoV1Adapter implements BillerAdapter {
         }
     }
 
-    private HttpResponse<String> send(String method, String path, ObjectNode body, Optional<Duration> timeout)
+    record Reply(int statusCode, String body) { }
+
+    private Reply send(String method, String path, ObjectNode body, Optional<Duration> timeout)
             throws IOException, InterruptedException {
         var builder = HttpRequest.newBuilder(baseUri.resolve(path))
                 .header("Accept", "application/json");
@@ -140,7 +153,8 @@ public final class ElectroCoV1Adapter implements BillerAdapter {
             builder.header("Content-Type", "application/json")
                     .method(method, HttpRequest.BodyPublishers.ofString(objectMapper.writeValueAsString(body)));
         }
-        return httpClient.send(builder.build(), HttpResponse.BodyHandlers.ofString());
+        var reply = httpClient.send(builder.build(), HttpResponse.BodyHandlers.ofString());
+        return new Reply(reply.statusCode(), reply.body());
     }
 
     private InquiryResult mapInquiry(JsonNode body, BillInquiry inquiry, String meter) {
@@ -183,8 +197,10 @@ public final class ElectroCoV1Adapter implements BillerAdapter {
         if (!correlation.equals(request.correlation())) {
             return uncertain(request.correlation(), "correlation-mismatch");
         }
-        return mapBillerResult(body, correlation, request.providerServiceCode(), meter,
+        var result = mapBillerResult(body, correlation, request.providerServiceCode(), meter,
                 request.principal().amount().toPlainString(), request.quotedEvidence().reference());
+        return result.kind() == ResultKind.PENDING && result.evidence().isEmpty()
+                ? uncertain(correlation, "invalid-provider-evidence") : result;
     }
 
     private BillerResult mapStatus(JsonNode body, ProviderCorrelation correlation) {

@@ -1,0 +1,99 @@
+{
+  "fill": {
+    "seconds": 125,
+    "counts": {
+      "starts": 12500,
+      "accepted_http": 12428,
+      "funds_held": 12498,
+      "completed": 8401,
+      "cohort_completed": 8401,
+      "cohort_accepted_http": 12428,
+      "cohort_admitted": 12498
+    },
+    "rates": {
+      "starts": 100.0,
+      "accepted_http": 99.424,
+      "funds_held": 99.984,
+      "completed": 67.208,
+      "cohort_completed": 67.208,
+      "cohort_accepted_http": 99.424,
+      "cohort_admitted": 99.984
+    },
+    "responses": {
+      "201": 12500
+    },
+    "http_error_pct": 0.0,
+    "rejected_pct": 0.0,
+    "outcomes": {
+      "COMPLETED": 12499,
+      "UNKNOWN": 1
+    },
+    "backlogged_at_end": 4097,
+    "offered_rate": 100,
+    "planned": 12500,
+    "dropped": 0
+  },
+  "target": {
+    "seconds": 60,
+    "counts": {
+      "starts": 6000,
+      "accepted_http": 6002,
+      "funds_held": 6001,
+      "completed": 6029,
+      "cohort_completed": 3931,
+      "cohort_accepted_http": 5930,
+      "cohort_admitted": 5999
+    },
+    "rates": {
+      "starts": 100.0,
+      "accepted_http": 100.033333,
+      "funds_held": 100.016667,
+      "completed": 100.483333,
+      "cohort_completed": 65.516667,
+      "cohort_accepted_http": 98.833333,
+      "cohort_admitted": 99.983333
+    },
+    "responses": {
+      "201": 6000
+    },
+    "http_error_pct": 0.0,
+    "rejected_pct": 0.0,
+    "outcomes": {
+      "COMPLETED": 6000
+    },
+    "backlogged_at_end": 4069,
+    "offered_rate": 100,
+    "planned": 6000,
+    "dropped": 0
+  },
+  "all_measured": {
+    "seconds": 60,
+    "counts": {
+      "starts": 6000,
+      "accepted_http": 6002,
+      "funds_held": 6001,
+      "completed": 6029,
+      "cohort_completed": 3931,
+      "cohort_accepted_http": 5930,
+      "cohort_admitted": 5999
+    },
+    "rates": {
+      "starts": 100.0,
+      "accepted_http": 100.033333,
+      "funds_held": 100.016667,
+      "completed": 100.483333,
+      "cohort_completed": 65.516667,
+      "cohort_accepted_http": 98.833333,
+      "cohort_admitted": 99.983333
+    },
+    "responses": {
+      "201": 6000
+    },
+    "http_error_pct": 0.0,
+    "rejected_pct": 0.0,
+    "outcomes": {
+      "COMPLETED": 6000
+    },
+    "backlogged_at_end": 4069
+  }
+}

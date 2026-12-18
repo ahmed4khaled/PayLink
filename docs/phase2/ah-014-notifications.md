@@ -107,7 +107,7 @@ Initial setup evidence: before the Notifications event and message factory exist
 
 Focused unit coverage includes confirmed success/failure text, safe reason allowlisting, omission of unknown result codes, all payment states, state transitions, transient/permanent/uncertain outcomes, retry exhaustion bounds, terminal behavior, configuration validation, duplicate channel rejection and unsupported channel errors.
 
-PostgreSQL Testcontainers integration coverage verifies the exact production V1–V11 order. Tests also verify persistence and attempt history; database uniqueness for event-ID-independent replay and concurrent duplicate creation; concurrent SKIP LOCKED claims; success state; retry schedule and exhaustion; permanent failure; independent channel outcomes; expired lease recovery/fencing; and no event on transaction rollback versus creation after commit. These tests use a test transaction publisher because the production Payment coordinator is not complete.
+PostgreSQL Testcontainers integration coverage verifies the exact production V1–V11 order. Tests also verify persistence and attempt history; database uniqueness for event-ID-independent replay and concurrent duplicate creation; concurrent SKIP LOCKED claims; success state; retry schedule and exhaustion; permanent failure; independent channel outcomes; expired lease recovery/fencing; no event on transaction rollback; and atomic rollback when required intent persistence fails before commit. These tests use a test transaction publisher because the production Payment coordinator is not complete.
 
 Retry budget is read from current configuration when a row is claimed or an expired lease is recovered; each in-flight claim snapshots its budget for completion. Lowering the configured limit terminalizes eligible rows that have already consumed the new limit.
 
@@ -115,8 +115,8 @@ Final `.mvnw.cmd clean verify` against the integrated baseline passed: 332 Suref
 
 ## Future integration and compatibility
 
-1. Payment owns PaymentOutcomeEvent and its mapper. The production coordinator publishes the event inside the authoritative transaction; Notifications observes it only AFTER_COMMIT. Do not publish UNKNOWN, REJECTED, pre-release FAILED or intermediate states.
-2. Keep publisher errors from changing an already committed financial response; an outbox consumer is the later durable publication solution.
+1. Payment owns PaymentOutcomeEvent and its mapper. The production coordinator publishes the event inside the authoritative transaction; Notifications persists outcome and delivery intents in that same transaction before commit. Do not publish UNKNOWN, REJECTED, pre-release FAILED or intermediate states.
+2. Provider delivery remains asynchronous and outside the financial transaction. A failed local intent write rolls back the Payment outcome and financial effects together, so no committed final payment can lose its mandatory notification intents.
 3. Accounts owns recipient-routing contract and real provider details. Implement those adapters only after that boundary is agreed.
 4. V7–V10 are integrated on develop. Re-run full V1–V11 migration verification on the publication branch and again after any later schema integration.
 5. The local simulator is not real SMS, Push or Email. There is no end-to-end customer notification until Payment publication and recipient routing are integrated.

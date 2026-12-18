@@ -27,6 +27,9 @@ import com.paylink.paylink.wallet.api.WalletPort;
 import com.paylink.paylink.wallet.api.WalletPort.BalanceView;
 import com.paylink.paylink.wallet.api.WalletPort.CashTopUpCommand;
 import com.paylink.paylink.wallet.api.WalletPort.CashTopUpResult;
+import com.paylink.paylink.wallet.api.WalletPort.CardFundingReservation;
+import com.paylink.paylink.wallet.api.WalletPort.CardFundingStatus;
+import com.paylink.paylink.wallet.api.WalletPort.CardTopUpCommand;
 import com.paylink.paylink.wallet.api.WalletPort.CaptureCommand;
 import com.paylink.paylink.wallet.api.WalletPort.CommissionPosting;
 import com.paylink.paylink.wallet.api.WalletPort.ConfirmedCardTopUpCommand;
@@ -36,6 +39,10 @@ import com.paylink.paylink.wallet.api.WalletPort.HoldId;
 import com.paylink.paylink.wallet.api.WalletPort.HoldResult;
 import com.paylink.paylink.wallet.api.WalletPort.InsufficientFunds;
 import com.paylink.paylink.wallet.api.WalletPort.MovementRef;
+import com.paylink.paylink.wallet.api.WalletPort.MovementCursor;
+import com.paylink.paylink.wallet.api.WalletPort.MovementHistoryPage;
+import com.paylink.paylink.wallet.api.WalletPort.MovementKind;
+import com.paylink.paylink.wallet.api.WalletPort.WalletMovement;
 import com.paylink.paylink.wallet.api.WalletPort.ReleaseCommand;
 import com.paylink.paylink.wallet.api.WalletPort.TopUpResult;
 import org.springframework.context.annotation.Lazy;
@@ -60,10 +67,11 @@ class JpaWalletPort implements WalletPort {
     private final CommissionAwardRepository awards;
     private final AuditPort audit;
     private final Clock clock;
+    private final WalletHistoryRepository history;
 
     JpaWalletPort(WalletRepository wallets, LedgerAccountRepository ledgerAccounts,
             FinancialMovementRepository movements, LedgerEntryRepository entries, TopUpRepository topUps,
-            CommissionAwardRepository awards, AuditPort audit, Clock clock) {
+            CommissionAwardRepository awards, AuditPort audit, Clock clock, WalletHistoryRepository history) {
         this.wallets = wallets;
         this.ledgerAccounts = ledgerAccounts;
         this.movements = movements;
@@ -72,6 +80,7 @@ class JpaWalletPort implements WalletPort {
         this.awards = awards;
         this.audit = audit;
         this.clock = clock;
+        this.history = history;
     }
 
     @Override
@@ -82,6 +91,42 @@ class JpaWalletPort implements WalletPort {
         var available = amount(entries.balance(walletId.value(), LedgerAccountEntity.Kind.AVAILABLE));
         var held = amount(entries.balance(walletId.value(), LedgerAccountEntity.Kind.HELD));
         return new BalanceView(walletId, new Money(available, EGP), new Money(held, EGP));
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public BalanceView balanceForActor(Authenticated actor) {
+        var wallet = walletForActor(actor);
+        return balance(new WalletId(wallet.id()));
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public MovementHistoryPage movementHistory(Authenticated actor, Optional<MovementCursor> before, int limit) {
+        Objects.requireNonNull(before);
+        if (limit < 1 || limit > 100) {
+            throw new IllegalArgumentException("History page size must be from 1 through 100");
+        }
+        var wallet = walletForActor(actor);
+        var rows = history.findPage(wallet.id(), before, limit + 1);
+        boolean hasMore = rows.size() > limit;
+        var pageRows = hasMore ? rows.subList(0, limit) : rows;
+        var movements = pageRows.stream().map(row -> new WalletMovement(row.movementId(),
+                MovementKind.valueOf(row.kind()), new Money(row.availableChange(), EGP),
+                new Money(row.heldChange(), EGP), row.occurredAt())).toList();
+        Optional<MovementCursor> next = hasMore && !pageRows.isEmpty()
+                ? Optional.of(new MovementCursor(pageRows.getLast().occurredAt(), pageRows.getLast().movementId()))
+                : Optional.empty();
+        return new MovementHistoryPage(movements, next);
+    }
+
+    private WalletEntity walletForActor(Authenticated actor) {
+        Objects.requireNonNull(actor);
+        if (actor.role() != AccountRole.CUSTOMER && actor.role() != AccountRole.AGENT) {
+            throw failure(WalletPort.Error.ACCOUNT_ROLE_MISMATCH);
+        }
+        return wallets.findByAccountId(actor.accountId().value())
+                .orElseThrow(() -> failure(WalletPort.Error.WALLET_NOT_FOUND));
     }
 
     @Override
@@ -155,7 +200,7 @@ class JpaWalletPort implements WalletPort {
         lines.add(line(movement, 1, heldAccount.id(), total.negate()));
         lines.add(line(movement, 2, payable.id(), principal));
         if (fee.signum() > 0) {
-            var feeIncome = lockFeeIncome();
+            var feeIncome = feeIncome();
             lines.add(line(movement, 3, feeIncome.id(), fee));
         }
         persistMovement(movement, lines);
@@ -222,7 +267,7 @@ class JpaWalletPort implements WalletPort {
             throw failure(WalletPort.Error.OPERATION_CONFLICT);
         }
         var available = walletAccount(wallet.id(), LedgerAccountEntity.Kind.AVAILABLE);
-        var feeIncome = lockFeeIncome();
+        var feeIncome = feeIncome();
         var movement = new FinancialMovementEntity(UUID.randomUUID(), posting.key().value(), wallet.id(),
                 FinancialMovementEntity.Kind.COMMISSION, null, posting.paymentId().value(), null, now());
         persistMovement(movement, List.of(
@@ -293,9 +338,27 @@ class JpaWalletPort implements WalletPort {
         requireOwner(wallet, command.customerAccountId());
         var clearing = ledgerAccounts.lockSystemAccount("CARD_CLEARING")
                 .orElseThrow(() -> new IllegalStateException("Required CARD_CLEARING account is missing"));
-        var prior = topUps.findByMerchantReference(command.merchantReference());
+        var prior = topUps.lockByMerchantReference(command.merchantReference());
         if (prior.isPresent()) {
-            return replayCardTopUp(prior.orElseThrow(), wallet, command);
+            var existing = prior.orElseThrow();
+            requireMatchingCardTopUp(existing, wallet, command);
+            if (existing.status() == TopUpEntity.Status.CONFIRMED) {
+                return replayCardTopUp(existing, wallet, command);
+            }
+            if (existing.status() == TopUpEntity.Status.DECLINED) {
+                throw failure(WalletPort.Error.OPERATION_CONFLICT);
+            }
+            var savedProviderReference = existing.providerTransactionReference();
+            if (savedProviderReference != null && command.providerTransactionReference() != null
+                    && !savedProviderReference.equals(command.providerTransactionReference())) {
+                throw failure(WalletPort.Error.OPERATION_CONFLICT);
+            }
+            if (savedProviderReference == null) {
+                existing.setProviderTransactionReference(command.providerTransactionReference());
+            }
+            existing.setStatus(TopUpEntity.Status.CONFIRMED);
+            topUps.saveAndFlush(existing);
+            return postCardCredit(existing, wallet, command, clearing);
         }
 
         var topUpId = UUID.randomUUID();
@@ -303,15 +366,101 @@ class JpaWalletPort implements WalletPort {
         var topUp = new TopUpEntity(topUpId, wallet.id(), null, TopUpEntity.Kind.CARD_TOP_UP,
                 command.merchantReference(), null, command.amount().amount(), TopUpEntity.Status.CONFIRMED,
                 occurredAt);
+        topUp.setProviderTransactionReference(command.providerTransactionReference());
         topUps.saveAndFlush(topUp);
+        return postCardCredit(topUp, wallet, command, clearing);
+    }
+
+    @Override
+    public CardFundingReservation reserveCardTopUp(CardTopUpCommand command) {
+        Objects.requireNonNull(command);
+        if (command.actor().role() != AccountRole.CUSTOMER) {
+            throw failure(WalletPort.Error.ACCOUNT_ROLE_MISMATCH);
+        }
+        var found = wallets.findByAccountId(command.customerAccountId().value())
+                .orElseThrow(() -> failure(WalletPort.Error.WALLET_NOT_FOUND));
+        var wallet = lockWallet(found.id());
+        requireOwner(wallet, command.customerAccountId());
+        var prior = topUps.findByDestinationWalletIdAndIdempotencyKey(wallet.id(), command.idempotencyKey());
+        if (prior.isPresent()) {
+            var existing = prior.orElseThrow();
+            if (existing.kind() != TopUpEntity.Kind.CARD_TOP_UP
+                    || existing.amount().compareTo(command.amount().amount()) != 0
+                    || !Objects.equals(existing.cardReferenceFingerprint(), command.cardReferenceFingerprint())) {
+                throw failure(WalletPort.Error.OPERATION_CONFLICT);
+            }
+            return reservation(existing, wallet, false);
+        }
+        var record = new TopUpEntity(UUID.randomUUID(), wallet.id(), TopUpEntity.Kind.CARD_TOP_UP,
+                command.merchantReference(), command.idempotencyKey(), command.cardReferenceFingerprint(),
+                command.amount().amount(),
+                TopUpEntity.Status.PENDING, now());
+        topUps.saveAndFlush(record);
+        return reservation(record, wallet, true);
+    }
+
+    @Override
+    public void recordCardTopUpOutcome(String merchantReference, CardFundingStatus status, Authenticated actor) {
+        Objects.requireNonNull(merchantReference);
+        Objects.requireNonNull(status);
+        Objects.requireNonNull(actor);
+        if (actor.role() != AccountRole.CUSTOMER) {
+            throw failure(WalletPort.Error.ACCOUNT_ROLE_MISMATCH);
+        }
+        if (status != CardFundingStatus.UNKNOWN && status != CardFundingStatus.DECLINED) {
+            throw new IllegalArgumentException("Only non-credit provider outcomes can be recorded here");
+        }
+        var topUp = topUps.lockByMerchantReference(merchantReference)
+                .orElseThrow(() -> failure(WalletPort.Error.WALLET_NOT_FOUND));
+        if (topUp.kind() != TopUpEntity.Kind.CARD_TOP_UP) {
+            throw failure(WalletPort.Error.OPERATION_CONFLICT);
+        }
+        var destination = requireWallet(topUp.destinationWalletId());
+        requireOwner(destination, actor.accountId());
+        if (topUp.status() == TopUpEntity.Status.CONFIRMED) {
+            if (status == CardFundingStatus.UNKNOWN) {
+                return;
+            }
+            throw failure(WalletPort.Error.OPERATION_CONFLICT);
+        }
+        if (topUp.status() == TopUpEntity.Status.DECLINED) {
+            return;
+        }
+        var nextStatus = status == CardFundingStatus.UNKNOWN ? TopUpEntity.Status.UNKNOWN : TopUpEntity.Status.DECLINED;
+        if (topUp.status() == nextStatus) {
+            return;
+        }
+        topUp.setStatus(nextStatus);
+        topUps.saveAndFlush(topUp);
+        appendTopUpAudit(topUp, actor, status == CardFundingStatus.UNKNOWN
+                ? "CARD_TOP_UP_OUTCOME_UNKNOWN" : "CARD_TOP_UP_DECLINED");
+    }
+
+    private TopUpResult postCardCredit(TopUpEntity topUp, WalletEntity wallet, ConfirmedCardTopUpCommand command,
+            LedgerAccountEntity clearing) {
         var movement = new FinancialMovementEntity(UUID.randomUUID(), cardOperationKey(command.merchantReference()),
-                wallet.id(), FinancialMovementEntity.Kind.CARD_TOP_UP, topUpId, null, null, occurredAt);
+                wallet.id(), FinancialMovementEntity.Kind.CARD_TOP_UP, topUp.id(), null, null, now());
         var available = walletAccount(wallet.id(), LedgerAccountEntity.Kind.AVAILABLE);
         persistMovement(movement, List.of(
                 line(movement, 1, clearing.id(), command.amount().amount().negate()),
                 line(movement, 2, available.id(), command.amount().amount())));
         appendAudit(movement, command.actor(), "CARD_TOP_UP_CONFIRMED");
-        return new TopUpResult(topUpId, new WalletId(wallet.id()), new MovementRef(movement.id()), false);
+        return new TopUpResult(topUp.id(), new WalletId(wallet.id()), new MovementRef(movement.id()), false);
+    }
+
+    private static void requireMatchingCardTopUp(TopUpEntity topUp, WalletEntity wallet,
+            ConfirmedCardTopUpCommand command) {
+        if (topUp.kind() != TopUpEntity.Kind.CARD_TOP_UP
+                || !topUp.destinationWalletId().equals(wallet.id())
+                || !topUp.merchantReference().equals(command.merchantReference())
+                || topUp.amount().compareTo(command.amount().amount()) != 0) {
+            throw failure(WalletPort.Error.OPERATION_CONFLICT);
+        }
+    }
+
+    private static CardFundingReservation reservation(TopUpEntity topUp, WalletEntity wallet, boolean created) {
+        return new CardFundingReservation(topUp.id(), new WalletId(wallet.id()), topUp.merchantReference(),
+                CardFundingStatus.valueOf(topUp.status().name()), created);
     }
 
     private TopUpResult replayCardTopUp(TopUpEntity prior, WalletEntity wallet,
@@ -406,15 +555,22 @@ class JpaWalletPort implements WalletPort {
     }
 
     private LedgerAccountEntity billerPayable(String billerCode) {
-        lockFeeIncome();
         var code = "BILLER_PAYABLE." + UUID.nameUUIDFromBytes(billerCode.getBytes(StandardCharsets.UTF_8));
+        var existing = ledgerAccounts.findBySystemCodeAndKind(code, LedgerAccountEntity.Kind.BILLER_PAYABLE);
+        if (existing.isPresent()) {
+            return existing.orElseThrow();
+        }
+        // Serialize only first-use creation. Re-read after acquiring the shared creation lock.
+        ledgerAccounts.lockSystemAccount(FEE_INCOME_CODE)
+                .orElseThrow(() -> new IllegalStateException("Required FEE_INCOME account is missing"));
         return ledgerAccounts.findBySystemCodeAndKind(code, LedgerAccountEntity.Kind.BILLER_PAYABLE)
                 .orElseGet(() -> ledgerAccounts.saveAndFlush(new LedgerAccountEntity(UUID.randomUUID(), null,
                         LedgerAccountEntity.Kind.BILLER_PAYABLE, code)));
     }
 
-    private LedgerAccountEntity lockFeeIncome() {
-        return ledgerAccounts.lockSystemAccount(FEE_INCOME_CODE)
+    private LedgerAccountEntity feeIncome() {
+        // The bucket identity is immutable. Postings append entries, never read-modify-write a shared balance.
+        return ledgerAccounts.findBySystemCodeAndKind(FEE_INCOME_CODE, LedgerAccountEntity.Kind.FEE_INCOME)
                 .orElseThrow(() -> new IllegalStateException("Required FEE_INCOME account is missing"));
     }
 
@@ -434,6 +590,11 @@ class JpaWalletPort implements WalletPort {
     private void appendAudit(FinancialMovementEntity movement, ActorContext actor, String action) {
         audit.append(new AuditFact(UUID.randomUUID(), actor, action, action, movement.occurredAt(), "WALLET",
                 movement.id().toString(), Optional.of(movement.id())));
+    }
+
+    private void appendTopUpAudit(TopUpEntity topUp, Authenticated actor, String action) {
+        audit.append(new AuditFact(UUID.randomUUID(), actor, action, action, now(), "WALLET",
+                topUp.id().toString(), Optional.empty()));
     }
 
     private Instant now() {

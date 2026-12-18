@@ -1,0 +1,21 @@
+﻿epoch=1797572742.241372 to 1797572802.241372 samples=3677 parks=30091 hikariParks=2303
+java.util.HashMap.getNode=130
+java.lang.invoke.Invokers$Holder.invokeExact_MT=114
+java.lang.invoke.DirectMethodHandle$Holder.invokeSpecial=99
+org.springframework.util.ConcurrentReferenceHashMap$Segment.findInChain=61
+java.util.HashMap.putVal=56
+java.util.concurrent.ConcurrentHashMap.get=55
+org.springframework.aop.framework.ReflectiveMethodInvocation.proceed=36
+jdk.internal.util.ArraysSupport.mismatch=35
+java.lang.ThreadLocal$ThreadLocalMap.getEntry=32
+jdk.internal.reflect.MethodHandleFieldAccessorImpl.ensureObj=31
+org.hibernate.persister.entity.AbstractEntityPersister.findDirty=30
+org.springframework.util.ObjectUtils.nullSafeEquals=28
+java.lang.invoke.LambdaForm$MH.0x000000005b964000.invokeExact_MT=26
+org.springframework.core.convert.TypeDescriptor.equals=26
+java.util.regex.Pattern.lambda$union$0=25
+org.springframework.core.MethodClassKey.equals=25
+org.springframework.aop.framework.JdkDynamicAopProxy.invoke=24
+org.postgresql.jdbc.PgPreparedStatement.<init>=23
+java.util.Objects.equals=23
+io.micrometer.core.instrument.distribution.TimeWindowMax.record=22

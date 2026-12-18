@@ -1,6 +1,9 @@
 """HTTP contract tests for the standalone ElectroCo V1 mock."""
 
 import json
+import hashlib
+import hmac
+import os
 import queue
 import threading
 import time
@@ -13,8 +16,12 @@ import server
 
 
 class ElectroCoMockTests(unittest.TestCase):
+    def test_pending_connection_capacity_for_quote_bursts(self):
+        self.assertGreaterEqual(server.ProviderServer.request_queue_size, 144)
+
     @classmethod
     def setUpClass(cls):
+        os.environ["ELECTROCO_V2_MOCK_SIGNING_SECRET"] = "test-only-electroco-v2-secret"
         cls.httpd = ThreadingHTTPServer(("127.0.0.1", 0), server.Handler)
         cls.thread = threading.Thread(target=cls.httpd.serve_forever, daemon=True)
         cls.thread.start()
@@ -30,6 +37,60 @@ class ElectroCoMockTests(unittest.TestCase):
         with server.lock:
             server.evidence_records.clear()
             server.payments.clear()
+            server.callback_receipts.clear()
+            server.v2_payments.clear()
+            server.v2_quotes.clear()
+
+    def test_callback_accept_duplicate_and_conflict(self):
+        quote = self.post("/v1/inquiries", {
+            "providerServiceCode": "electricity", "meterNumber": "meter-a",
+            "traceId": "trace-a",
+        })
+        payment = self.post("/v1/payments", self.payment_body(quote["evidence"]["reference"], "meter-a"),
+                            "success")
+        callback = {
+            "correlation": payment["correlation"],
+            "eventId": "callback-1",
+            "providerTransactionReference": "tx-1",
+            "outcome": "CONFIRMED",
+            "reasonCode": "confirmed",
+            "occurredAt": "2026-12-17T12:00:00Z",
+            "evidence": {"reference": "ev-callback-1"},
+        }
+        first = self.post_callback(callback)
+        duplicate = self.post_callback(callback)
+        conflicting = dict(callback)
+        conflicting["providerTransactionReference"] = "tx-2"
+        with self.assertRaises(HTTPError) as error:
+            self.post_callback(conflicting)
+
+        self.assertEqual("ACCEPTED", first["disposition"])
+        self.assertEqual("DUPLICATE", duplicate["disposition"])
+        self.assertEqual(409, error.exception.code)
+
+    def test_callback_rejects_unknown_correlation_and_missing_evidence(self):
+        with self.assertRaises(HTTPError) as unknown_error:
+            self.post_callback({
+                "correlation": "unknown-payment",
+                "eventId": "callback-unknown",
+                "outcome": "PENDING",
+                "reasonCode": "pending",
+            })
+
+        quote = self.post("/v1/inquiries", {
+            "providerServiceCode": "electricity", "meterNumber": "meter-a",
+            "traceId": "trace-a",
+        })
+        self.post("/v1/payments", self.payment_body(quote["evidence"]["reference"], "meter-a"), "success")
+        with self.assertRaises(HTTPError) as evidence_error:
+            self.post_callback({
+                "correlation": "payment-1",
+                "eventId": "callback-no-evidence",
+                "outcome": "CONFIRMED",
+                "reasonCode": "confirmed",
+            })
+        self.assertEqual(404, unknown_error.exception.code)
+        self.assertEqual(400, evidence_error.exception.code)
 
     def test_quote_submit_and_status_preserve_evidence_and_correlation(self):
         quote = self.post("/v1/inquiries", {
@@ -85,6 +146,55 @@ class ElectroCoMockTests(unittest.TestCase):
             self.post("/v1/payments", changed)
         self.assertEqual(409, error.exception.code)
 
+    def test_v2_signed_inquiry_payment_and_status_use_piasters(self):
+        quote = self.post_signed("/v2/bills/inquiry", {
+            "serviceCode": "electricity", "subscriberId": "0012345678", "requestId": "trace-v2",
+        })
+        self.assertEqual(10000, quote["amountPiasters"])
+        self.assertEqual("trace-v2", quote["evidence"]["correlationId"])
+        payment = self.post_signed("/v2/payments", {
+            "correlationId": "payment-v2", "serviceCode": "electricity",
+            "subscriberId": "0012345678", "amountPiasters": 10000,
+            "quoteReference": quote["evidence"]["providerReference"],
+        })
+        path = "/v2/payments/payment-v2"
+        with self.assertRaises(HTTPError) as missing:
+            self.get(path)
+        self.assertEqual(401, missing.exception.code)
+        sig = hmac.new(b"test-only-electroco-v2-secret", ("GET\n" + path).encode(), hashlib.sha256).hexdigest()
+        with urlopen(Request(self.base + path, headers={"X-ElectroCo-Signature": sig}), timeout=3) as reply:
+            status = json.loads(reply.read())
+        self.assertEqual("CONFIRMED", payment["result"])
+        self.assertEqual(payment, status)
+
+    def test_v2_rejects_missing_invalid_modified_and_malformed_signatures(self):
+        body = json.dumps({"serviceCode": "electricity", "subscriberId": "meter",
+                           "requestId": "trace"}, separators=(",", ":")).encode()
+        for signature in (None, "bad", "0" * 64):
+            headers = {"Content-Type": "application/json"}
+            if signature is not None:
+                headers["X-ElectroCo-Signature"] = signature
+            request = Request(self.base + "/v2/bills/inquiry", data=body, headers=headers, method="POST")
+            with self.assertRaises(HTTPError) as error:
+                urlopen(request, timeout=3)
+            self.assertEqual(401, error.exception.code)
+        valid = hmac.new(b"test-only-electroco-v2-secret", body, hashlib.sha256).hexdigest()
+        request = Request(self.base + "/v2/bills/inquiry", data=body + b" ",
+                          headers={"Content-Type": "application/json", "X-ElectroCo-Signature": valid},
+                          method="POST")
+        with self.assertRaises(HTTPError) as modified_error:
+            urlopen(request, timeout=3)
+        self.assertEqual(401, modified_error.exception.code)
+
+        for invalid_amount in (1.5, 9223372036854775808):
+            with self.assertRaises(HTTPError) as amount_error:
+                self.post_signed("/v2/payments", {
+                    "correlationId": "bad-amount", "serviceCode": "electricity",
+                    "subscriberId": "meter", "amountPiasters": invalid_amount,
+                    "quoteReference": "missing-quote",
+                })
+            self.assertEqual(400, amount_error.exception.code)
+
     def test_concurrent_different_requests_with_same_correlation_conflict(self):
         requests = []
         for meter, trace in (("meter-a", "trace-a"), ("meter-b", "trace-b")):
@@ -137,6 +247,10 @@ class ElectroCoMockTests(unittest.TestCase):
             body["correlation"] = "payment-" + scenario
             result = self.post("/v1/payments", body, scenario)
             self.assertEqual(expected, result["outcome"])
+            if scenario == "pending":
+                self.assertEqual(body["correlation"], result["evidence"]["correlation"])
+                self.assertEqual("PENDING", result["evidence"]["result"])
+                self.assertEqual(result["operationData"], result["evidence"]["operationData"])
         delayed_body = self.payment_body(quote["evidence"]["reference"])
         delayed_body["correlation"] = "payment-delayed"
         started = threading.Event()
@@ -186,8 +300,26 @@ class ElectroCoMockTests(unittest.TestCase):
         with urlopen(request, timeout=3) as response:
             return json.loads(response.read())
 
+    def post_callback(self, body):
+        request = Request(self.base + "/v1/callbacks/electroco",
+                          data=json.dumps(body).encode(),
+                          headers={"Content-Type": "application/json"},
+                          method="POST")
+        with urlopen(request, timeout=3) as response:
+            return json.loads(response.read())
+
     def get(self, path):
         with urlopen(self.base + path, timeout=3) as response:
+            return json.loads(response.read())
+
+    def post_signed(self, path, body, scenario=None):
+        raw = json.dumps(body, separators=(",", ":")).encode()
+        signature = hmac.new(b"test-only-electroco-v2-secret", raw, hashlib.sha256).hexdigest()
+        headers = {"Content-Type": "application/json", "X-ElectroCo-Signature": signature}
+        if scenario:
+            headers["X-Mock-Scenario"] = scenario
+        request = Request(self.base + path, data=raw, headers=headers, method="POST")
+        with urlopen(request, timeout=3) as response:
             return json.loads(response.read())
 
     @staticmethod

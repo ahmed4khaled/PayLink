@@ -68,12 +68,14 @@ def wait_for_health(
 
 
 def run_smoke(api_base_url: str, provider_base_url: str, timeout: float, request_timeout: float,
+              card_provider_base_url: str | None = None,
               require_database_health: bool = True) -> None:
     wait_for_health(
         f"{api_base_url}/actuator/health", "PayLink application", timeout, request_timeout,
         require_database=require_database_health,
     )
-    print("PASS: Actuator reports application and PostgreSQL health UP", flush=True)
+    health_scope = "application and PostgreSQL" if require_database_health else "application"
+    print(f"PASS: Actuator reports {health_scope} health UP", flush=True)
 
     api_description = get_json(f"{api_base_url}/v3/api-docs", request_timeout)
     if not isinstance(api_description.get("openapi"), str) or not isinstance(api_description.get("paths"), dict):
@@ -82,9 +84,12 @@ def run_smoke(api_base_url: str, provider_base_url: str, timeout: float, request
 
     wait_for_health(f"{provider_base_url}/health", "ElectroCo V1 mock", timeout, request_timeout)
     print("PASS: ElectroCo V1 mock health UP", flush=True)
+    if card_provider_base_url:
+        wait_for_health(f"{card_provider_base_url}/health", "Card provider mock", timeout, request_timeout)
+        print("PASS: Card provider mock health UP", flush=True)
     print(
-        "LIMITATION: no public PayLink business controller exists in this baseline; "
-        "the smoke check does not claim application-to-provider or payment-flow coverage.",
+        "LIMITATION: this deployment smoke verifies health and generated OpenAPI only; "
+        "it does not exercise authenticated business flows, provider calls, or bill payment.",
         flush=True,
     )
 
@@ -93,6 +98,7 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--api-base-url", required=True)
     parser.add_argument("--provider-base-url", required=True)
+    parser.add_argument("--card-provider-base-url")
     parser.add_argument("--timeout", type=float, default=60.0)
     parser.add_argument("--request-timeout", type=float, default=5.0)
     parser.add_argument(
@@ -105,6 +111,8 @@ def main() -> int:
     try:
         run_smoke(args.api_base_url.rstrip("/"), args.provider_base_url.rstrip("/"),
                   args.timeout, args.request_timeout,
+                  card_provider_base_url=(args.card_provider_base_url.rstrip("/")
+                                          if args.card_provider_base_url else None),
                   require_database_health=not args.database_health_checked_separately)
     except SmokeCheckError as error:
         print(f"SMOKE FAILURE: {error}", file=sys.stderr)

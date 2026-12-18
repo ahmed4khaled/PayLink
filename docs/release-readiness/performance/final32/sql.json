@@ -1,0 +1,152 @@
+[
+ [
+  "INSERT INTO audit_log_entries (fact_id, actor_type, actor_account_id, actor_component, action, reason_code, source_module, object_reference, occurred_at, correlation_",
+  266786,
+  69243.11,
+  66.25
+ ],
+ [
+  "update payments set dispatch_claimed_at=$1,fingerprint_version=$2,provider_correlation=$3,receipt_reference=$4,request_fingerprint=$5,result_code=$6,status=$7 where payme",
+  123365,
+  49407.35,
+  88.76
+ ],
+ [
+  "insert into ledger_entries (ledger_account_id,signed_amount,line_no,movement_id) values ($1,$2,$3,$4)",
+  242583,
+  47435.94,
+  46.32
+ ],
+ [
+  "insert into financial_movements (biller_code,fee_amount,finalized,hold_movement_id,kind,occurred_at,operation_key,payment_id,principal_amount,top_up_id,wallet_id,movement",
+  80861,
+  43495.25,
+  54.79
+ ],
+ [
+  "update notification_deliveries set attempt_count=$1,failure_class=$2,lease_token=$3,lease_until=$4,next_attempt_at=$5,sent_at=$6,delivery_state=$7 where notification_id=$",
+  153428,
+  39627.13,
+  40.31
+ ],
+ [
+  "insert into payment_status_history (evidence_ref,from_status,occurred_at,reason_code,to_status,payment_id,sequence_no) values ($1,$2,$3,$4,$5,$6,$7)",
+  165865,
+  32793.54,
+  97.07
+ ],
+ [
+  "select siae1_0.payment_id,siae1_0.attempt_no from status_inquiry_attempts siae1_0 where siae1_0.due_at<=$1 and siae1_0.finished_at is null and (siae1_0.lease_until is nul",
+  163,
+  30883.03,
+  640.67
+ ],
+ [
+  "update financial_movements set finalized=$1 where movement_id=$2",
+  80861,
+  30799.76,
+  36.86
+ ],
+ [
+  "INSERT INTO notification_deliveries ( notification_id, event_id, payment_id, payment_reference, recipient_account_id, outcome, channel, confirmed_total, currency,",
+  76722,
+  24846.13,
+  36.1
+ ],
+ [
+  "select pe1_0.payment_id,pe1_0.biller_id,pe1_0.created_at,pe1_0.dispatch_claimed_at,pe1_0.fingerprint_version,pe1_0.idempotency_key,pe1_0.payer_account_id,pe1_0.payer_wall",
+  2540,
+  22423.31,
+  309.65
+ ],
+ [
+  "select sum(pqe1_0.total) from payments pe1_0 join payment_quotes pqe1_0 on pqe1_0.quote_id=pe1_0.quote_id where pe1_0.payer_account_id=$1 and pe1_0.created_at>=$2 and pe1",
+  42500,
+  21288.89,
+  45.09
+ ],
+ [
+  "select pe1_0.payment_id,pe1_0.biller_id,pe1_0.created_at,pe1_0.dispatch_claimed_at,pe1_0.fingerprint_version,pe1_0.idempotency_key,pe1_0.payer_account_id,pe1_0.payer_wall",
+  106005,
+  21040.82,
+  310.93
+ ],
+ [
+  "insert into payments (biller_id,created_at,dispatch_claimed_at,fingerprint_version,idempotency_key,payer_account_id,payer_wallet_id,provider_correlation,public_reference,",
+  42500,
+  19281.46,
+  40.49
+ ],
+ [
+  "UPDATE work_outbox SET published_at=now(), lease_id=$2, available_at=now()+interval $3 WHERE lease_id=$1",
+  7438,
+  18017.94,
+  116.94
+ ],
+ [
+  "insert into notification_delivery_attempts (attempt_number,completed_at,failure_class,notification_id,result,started_at,attempt_id) values ($1,$2,$3,$4,$5,$6,$7)",
+  76714,
+  15781.21,
+  32.08
+ ],
+ [
+  "UPDATE notification_deliveries SET ready=$2 WHERE event_id=$1 AND NOT ready",
+  38360,
+  13166.22,
+  49.25
+ ],
+ [
+  "select coalesce(sum(lee1_0.signed_amount),0) from ledger_entries lee1_0,ledger_accounts lae1_0 where lee1_0.ledger_account_id=lae1_0.ledger_account_id and lae1_0.wallet_i",
+  42500,
+  9037.71,
+  19.94
+ ],
+ [
+  "insert into status_inquiry_attempts (due_at,evidence_ref,finished_at,lease_until,outcome,reason_code,started_at,payment_id,attempt_no) values ($1,$2,$3,$4,$5,$6,$7,$8,$9)",
+  42513,
+  7689.66,
+  27.61
+ ],
+ [
+  "select ne1_0.notification_id,ne1_0.attempt_count,ne1_0.channel,ne1_0.confirmed_total,ne1_0.correlation_id,ne1_0.created_at,ne1_0.currency,ne1_0.event_id,ne1_0.failure_cla",
+  82631,
+  7463.91,
+  37.82
+ ],
+ [
+  "update notification_delivery_attempts set completed_at=$1,failure_class=$2,result=$3 where attempt_id=$4",
+  76714,
+  7457.54,
+  24.21
+ ],
+ [
+  "insert into payment_attempts (attempted_at,payer_account_id,payment_id,attempt_id) values ($1,$2,$3,$4)",
+  42500,
+  7154.65,
+  35.87
+ ],
+ [
+  "select pe1_0.payment_id from payments pe1_0 where pe1_0.status=$1 and pe1_0.dispatch_claimed_at<=$2 and not exists(select siae1_0.payment_id,siae1_0.attempt_no from statu",
+  163,
+  5892.46,
+  205.86
+ ],
+ [
+  "update login_sessions set last_activity_at=$1,revoked_at=$2 where session_id=$3",
+  42500,
+  5862.76,
+  24.0
+ ],
+ [
+  "select pshe1_0.payment_id,pshe1_0.sequence_no,pshe1_0.evidence_ref,pshe1_0.from_status,pshe1_0.occurred_at,pshe1_0.reason_code,pshe1_0.to_status from payment_status_histo",
+  123976,
+  5641.31,
+  28.28
+ ],
+ [
+  "select lee1_0.line_no,lee1_0.movement_id,lee1_0.ledger_account_id,lee1_0.signed_amount from ledger_entries lee1_0 where (lee1_0.line_no,lee1_0.movement_id) in (($1,$2))",
+  242583,
+  5631.18,
+  17.33
+ ]
+]

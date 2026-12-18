@@ -25,6 +25,9 @@ public class NotificationEntity {
     @Column(name = "event_id", nullable = false, updatable = false)
     private UUID eventId;
 
+    @Column(name = "ready", updatable = false)
+    private boolean ready = true;
+
     @Column(name = "payment_id", nullable = false, updatable = false)
     private UUID paymentId;
 

@@ -48,6 +48,14 @@ class NotificationMessageFactoryTest {
         assertThat(message).doesNotContain("meter-not-found");
     }
 
+    @Test
+    void explainsAquacoOverBillRefusalWithoutEchoingProviderText() {
+        var message = messages.create(notice(PaymentOutcomeEvent.Outcome.FAILURE, "BILL_AMOUNT_EXCEEDED"));
+
+        assertThat(message).contains("Reason: The payment amount exceeds the current bill amount.");
+        assertThat(message).doesNotContain("BILL_AMOUNT_EXCEEDED", "amount-exceeds-bill");
+    }
+
     private static PaymentOutcomeEvent notice(PaymentOutcomeEvent.Outcome outcome, String resultCode) {
         return new PaymentOutcomeEvent(UUID.randomUUID(),
                 new PaymentId(UUID.randomUUID()),

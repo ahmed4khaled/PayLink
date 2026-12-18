@@ -4,8 +4,9 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import threading
 import unittest
+from unittest.mock import call, patch
 
-from docker_smoke import SmokeCheckError, wait_for_health
+from docker_smoke import SmokeCheckError, run_smoke, wait_for_health
 
 
 class SmokeHandler(BaseHTTPRequestHandler):
@@ -51,6 +52,36 @@ class DockerSmokeTests(unittest.TestCase):
     def test_database_not_ready_fails(self) -> None:
         with self.assertRaisesRegex(SmokeCheckError, "PostgreSQL health UP"):
             self.check_fixture(200, {"status": "UP", "components": {"db": {"status": "DOWN"}}})
+
+    @patch("docker_smoke.get_json", return_value={"openapi": "3.1.0", "paths": {}})
+    @patch("docker_smoke.wait_for_health")
+    def test_smoke_checks_database_electroco_and_card_provider(
+        self, wait_for_health_mock, _get_json_mock
+    ) -> None:
+        run_smoke(
+            "http://api", "http://electroco", 10, 2,
+            card_provider_base_url="http://card-provider",
+        )
+
+        self.assertEqual(
+            wait_for_health_mock.call_args_list,
+            [
+                call("http://api/actuator/health", "PayLink application", 10, 2,
+                     require_database=True),
+                call("http://electroco/health", "ElectroCo V1 mock", 10, 2),
+                call("http://card-provider/health", "Card provider mock", 10, 2),
+            ],
+        )
+
+    @patch("docker_smoke.get_json", return_value={"openapi": "3.1.0", "paths": {}})
+    @patch("docker_smoke.wait_for_health")
+    def test_separate_database_check_can_be_selected(self, wait_for_health_mock, _get_json_mock) -> None:
+        run_smoke(
+            "http://api", "http://electroco", 10, 2,
+            require_database_health=False,
+        )
+
+        self.assertFalse(wait_for_health_mock.call_args_list[0].kwargs["require_database"])
 
 
 if __name__ == "__main__":

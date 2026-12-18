@@ -2,7 +2,6 @@ package com.paylink.paylink.fraud.domain;
 
 import static com.paylink.paylink.accounts.api.AccountPort.AdmissionBlockStatus.CLEAR;
 import static com.paylink.paylink.accounts.api.AccountPort.VerificationLevel.BASIC;
-import static com.paylink.paylink.accounts.api.AccountPort.VerificationLevel.VERIFIED;
 import static com.paylink.paylink.fraud.domain.FraudPolicy.AmountBasis.PRINCIPAL;
 import static com.paylink.paylink.fraud.domain.FraudPolicy.AmountBasis.TOTAL;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -47,18 +46,16 @@ class FraudConfigurationTests {
             configuration.withInitializer(new ConfigDataApplicationContextInitializer());
 
     @Test
-    void bindsTheExactDefaultsAndSelectsTheLimitsForEachVerificationLevel() {
+    void bindsTheVelocityEvaluationDefaults() {
         applicationDefaults.run(context -> {
             assertThat(context).hasSingleBean(FraudProperties.class).hasSingleBean(FraudPolicy.class);
             var properties = context.getBean(FraudProperties.class);
-            assertThat(properties.limitsFor(BASIC)).isEqualTo(limits("5.00", "10000.00", "5000.00"));
-            assertThat(properties.limitsFor(VERIFIED)).isEqualTo(limits("5.00", "10000.00", "30000.00"));
             assertThat(properties.maximumQualifyingAttempts()).isEqualTo(5);
             assertThat(properties.rollingWindow()).isEqualTo(Duration.ofSeconds(60));
             assertThat(properties.velocityBlockDuration()).isEqualTo(Duration.ofMinutes(10));
 
             var policy = context.getBean(FraudPolicy.class);
-            var facts = facts(properties.limitsFor(BASIC));
+            var facts = facts(limits("5.00", "10000.00", "5000.00"));
             assertThat(policy.evaluate(facts, PRINCIPAL, TOTAL, 5)).containsExactly(new Approved());
             assertThat(policy.evaluate(facts, PRINCIPAL, TOTAL, 6)).containsExactly(
                     new Rejected("VELOCITY_LIMIT_EXCEEDED", Optional.of(Instant.parse("2026-12-09T09:40:00Z"))));
@@ -68,19 +65,13 @@ class FraudConfigurationTests {
     @Test
     void bindsOverridesAndUsesTheConfiguredThresholdAndBlockDuration() {
         applicationDefaults.withPropertyValues(
-                PREFIX + "basic-daily-limit=4500.23",
-                PREFIX + "verified-daily-limit=25000.46",
-                PREFIX + "single-minimum=7.01",
-                PREFIX + "single-maximum=9999.99",
                 PREFIX + "maximum-qualifying-attempts=2",
                 PREFIX + "rolling-window=PT37.5S",
                 PREFIX + "velocity-block-duration=90s").run(context -> {
                     assertThat(context).hasNotFailed();
                     var properties = context.getBean(FraudProperties.class);
-                    assertThat(properties.limitsFor(BASIC)).isEqualTo(limits("7.01", "9999.99", "4500.23"));
-                    assertThat(properties.limitsFor(VERIFIED)).isEqualTo(limits("7.01", "9999.99", "25000.46"));
                     assertThat(properties.rollingWindow()).isEqualTo(Duration.ofMillis(37_500));
-                    var facts = facts(properties.limitsFor(BASIC));
+                    var facts = facts(limits("5.00", "10000.00", "5000.00"));
                     var policy = context.getBean(FraudPolicy.class);
                     assertThat(policy.evaluate(facts, PRINCIPAL, TOTAL, 2)).containsExactly(new Approved());
                     assertThat(policy.evaluate(facts, PRINCIPAL, TOTAL, 3)).containsExactly(new Rejected(
@@ -90,8 +81,6 @@ class FraudConfigurationTests {
 
     @ParameterizedTest
     @CsvSource({
-        "basic-daily-limit,0.00", "verified-daily-limit,-0.01", "single-minimum,5.001",
-        "single-maximum,10000000000000000.00", "single-minimum,10000.01",
         "maximum-qualifying-attempts,0", "maximum-qualifying-attempts,-1",
         "rolling-window,0s", "rolling-window,-1s", "velocity-block-duration,0s", "velocity-block-duration,-1s"
     })
@@ -104,8 +93,7 @@ class FraudConfigurationTests {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"basic-daily-limit", "verified-daily-limit", "single-minimum", "single-maximum",
-        "maximum-qualifying-attempts", "rolling-window", "velocity-block-duration"})
+    @ValueSource(strings = {"maximum-qualifying-attempts", "rolling-window", "velocity-block-duration"})
     void eachRequiredValueMustBePresent(String name) throws IOException {
         var key = PREFIX + name;
         var defaults = PropertiesLoaderUtils.loadProperties(new ClassPathResource("application.properties"));

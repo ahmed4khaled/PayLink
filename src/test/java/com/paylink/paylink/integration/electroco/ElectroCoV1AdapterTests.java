@@ -61,6 +61,7 @@ class ElectroCoV1AdapterTests {
         server.createContext("/", this::respond);
         server.start();
         adapter = new ElectroCoV1Adapter(serverUri(), Duration.ofSeconds(10), Duration.ofSeconds(5),
+                Duration.ofSeconds(5),
                 new ObjectMapper());
     }
 
@@ -113,12 +114,31 @@ class ElectroCoV1AdapterTests {
     }
 
     @Test
+    void pendingWithoutProofIsOnlyValidAsAnInconclusiveStatus() {
+        responseBody.set(paymentResponse("PENDING", CORRELATION.value(), false));
+        assertEquals(ResultKind.UNCERTAIN, adapter.submit(paymentRequest()).kind());
+        assertEquals(ResultKind.PENDING, adapter.inquireStatus(CORRELATION).kind());
+    }
+
+    @Test
     void statusInquiryUsesTheExistingCorrelationAndMapsPending() {
         responseBody.set(paymentResponse("PENDING", CORRELATION.value(), true));
 
         var result = adapter.inquireStatus(CORRELATION);
 
         assertEquals(ResultKind.PENDING, result.kind());
+        assertEquals(CORRELATION, result.correlation());
+        assertEquals("/v1/payments/" + CORRELATION.value(), observedPath.get());
+    }
+
+    @Test
+    void unknownStatusCorrelationIsUncertainRatherThanDefinitiveFailure() {
+        responseStatus.set(404);
+        responseBody.set("{\"reasonCode\":\"status-not-found\"}");
+
+        var result = adapter.inquireStatus(CORRELATION);
+
+        assertEquals(ResultKind.UNCERTAIN, result.kind());
         assertEquals(CORRELATION, result.correlation());
         assertEquals("/v1/payments/" + CORRELATION.value(), observedPath.get());
     }
@@ -146,7 +166,9 @@ class ElectroCoV1AdapterTests {
             }
         });
         var configuredTimeout = Duration.ofMillis(200);
-        adapter = new ElectroCoV1Adapter(serverUri(), configuredTimeout, configuredTimeout, new ObjectMapper());
+        var submitTimeout = Duration.ofSeconds(10);
+        adapter = new ElectroCoV1Adapter(serverUri(), submitTimeout, Duration.ofSeconds(5), configuredTimeout,
+                new ObjectMapper());
         var start = System.nanoTime();
 
         try {
@@ -160,6 +182,8 @@ class ElectroCoV1AdapterTests {
             assertEquals(CORRELATION, result.correlation());
             assertEquals("/v1/payments/" + CORRELATION.value(), observedPath.get());
             assertEquals(0, paymentSubmissions.get());
+            assertEquals(submitTimeout, adapter.paymentSubmissionTimeout());
+            assertEquals(configuredTimeout, adapter.statusQueryTimeout());
         } catch (InterruptedException exception) {
             Thread.currentThread().interrupt();
             throw new AssertionError(exception);
@@ -171,10 +195,14 @@ class ElectroCoV1AdapterTests {
     @Test
     void rejectsNonPositiveConfiguredTimeouts() {
         assertThrows(IllegalArgumentException.class,
-                () -> new ElectroCoV1Adapter(serverUri(), Duration.ZERO, Duration.ofSeconds(5), new ObjectMapper()));
+                () -> new ElectroCoV1Adapter(serverUri(), Duration.ZERO, Duration.ofSeconds(5),
+                        Duration.ofSeconds(5), new ObjectMapper()));
         assertThrows(IllegalArgumentException.class,
                 () -> new ElectroCoV1Adapter(serverUri(), Duration.ofSeconds(1), Duration.ofSeconds(-1),
-                        new ObjectMapper()));
+                        Duration.ofSeconds(5), new ObjectMapper()));
+        assertThrows(IllegalArgumentException.class,
+                () -> new ElectroCoV1Adapter(serverUri(), Duration.ofSeconds(10), Duration.ofSeconds(5),
+                        Duration.ZERO, new ObjectMapper()));
     }
 
     @Test
@@ -210,7 +238,8 @@ class ElectroCoV1AdapterTests {
             }
         });
         var timeout = Duration.ofMillis(200);
-        adapter = new ElectroCoV1Adapter(serverUri(), Duration.ofSeconds(10), timeout, new ObjectMapper());
+        adapter = new ElectroCoV1Adapter(serverUri(), Duration.ofSeconds(10), timeout, Duration.ofSeconds(5),
+                new ObjectMapper());
 
         try {
             var result = assertTimeoutPreemptively(Duration.ofSeconds(2), () -> adapter.inquire(inquiry()));
@@ -242,7 +271,7 @@ class ElectroCoV1AdapterTests {
         var port = unused.getAddress().getPort();
         unused.stop(0);
         adapter = new ElectroCoV1Adapter(URI.create("http://localhost:" + port), Duration.ofSeconds(2),
-                Duration.ofSeconds(5), new ObjectMapper());
+                Duration.ofSeconds(5), Duration.ofSeconds(5), new ObjectMapper());
 
         assertEquals(ResultKind.UNCERTAIN, adapter.submit(paymentRequest()).kind());
     }
@@ -334,7 +363,8 @@ class ElectroCoV1AdapterTests {
 
     private static String paymentResponse(String outcome, String correlation, boolean matchingEvidence) {
         var evidenceCorrelation = matchingEvidence ? correlation : "other-payment";
-        var hasEvidence = "CONFIRMED".equals(outcome) || "DEFINITIVELY_FAILED".equals(outcome);
+        var hasEvidence = "CONFIRMED".equals(outcome) || "DEFINITIVELY_FAILED".equals(outcome)
+                || ("PENDING".equals(outcome) && matchingEvidence);
         var evidenceJson = hasEvidence ? "\"evidence\":{\"reference\":\"ev-payment-1\","
                 + "\"operation\":\"PAYMENT\",\"correlation\":\"" + evidenceCorrelation + "\","
                 + "\"result\":\"" + outcome + "\",\"operationData\":" + paymentData() + "}," : "";

@@ -59,6 +59,7 @@ import org.springframework.core.env.Environment;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.transaction.IllegalTransactionStateException;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -67,6 +68,7 @@ import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 
 @Testcontainers
+@DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.NONE)
 class PaymentPersistenceIT {
     private static final Instant CREATED = Instant.parse("2026-12-07T22:02:03.123456Z");
@@ -82,6 +84,9 @@ class PaymentPersistenceIT {
 
     @Autowired
     private PaymentRepository payments;
+
+    @Autowired
+    private PaymentLookupService lookup;
 
     @Autowired
     private DailyExposureService exposure;
@@ -127,6 +132,87 @@ class PaymentPersistenceIT {
     }
 
     @Test
+    void lookupAllowsCustomerAndAgentOwnersAndHidesForeignAndMissingPayments() {
+        var payment = storedPayment();
+        var owner = new Payer(payment.payerAccountId(), payment.payerWalletId());
+        var customer = lookup.get(new com.paylink.paylink.payments.api.PaymentUseCases.PaymentReference(
+                payment.publicReference()), actor(owner, AccountRole.CUSTOMER));
+        assertEquals("INITIATED", customer.state().name());
+        var agentOwner = payer(AccountRole.AGENT);
+        var quote = storedQuote(agentOwner, catalog());
+        var agentPayment = payment(agentOwner, quote, "agent-lookup");
+        storePayment(agentPayment);
+        assertEquals(agentPayment.publicReference(), lookup.get(
+                new com.paylink.paylink.payments.api.PaymentUseCases.PaymentReference(agentPayment.publicReference()),
+                actor(agentOwner, AccountRole.AGENT)).reference().value());
+        var stranger = payer();
+        var reference = new com.paylink.paylink.payments.api.PaymentUseCases.PaymentReference(payment.publicReference());
+        var missing = assertThrows(PaymentFailure.class, () -> lookup.get(
+                new com.paylink.paylink.payments.api.PaymentUseCases.PaymentReference("PAY-MISSING"),
+                actor(stranger, AccountRole.CUSTOMER)));
+        var foreign = assertThrows(PaymentFailure.class,
+                () -> lookup.get(reference, actor(stranger, AccountRole.CUSTOMER)));
+        assertEquals(Error.NOT_FOUND, missing.error());
+        assertEquals(missing.error(), foreign.error());
+    }
+
+    @Test
+    void lookupWorksForBlockedPayerAndReturnsPersistedStateQuoteAndSafeFieldsWithoutWrites() {
+        var payment = storedPayment();
+        var owner = new Payer(payment.payerAccountId(), payment.payerWalletId());
+        jdbc.update("INSERT INTO account_blocks (block_id, account_id, kind, reason_code, starts_at) "
+                + "VALUES (?, ?, 'MANUAL', 'TEST_BLOCK', CURRENT_TIMESTAMP - INTERVAL '1 minute')",
+                UUID.randomUUID(), owner.accountId());
+        jdbc.update("UPDATE payments SET status = 'COMPLETED', result_code = NULL, "
+                + "receipt_reference = 'receipt-safe', provider_correlation = 'provider-secret' WHERE payment_id = ?",
+                payment.id());
+        var tables = List.of("payments", "payment_status_history", "payment_attempts", "status_inquiry_attempts",
+                "account_blocks", "financial_movements", "ledger_entries", "audit_log_entries",
+                "payment_notification_outcomes", "notification_deliveries", "notification_delivery_attempts");
+        var before = tables.stream().collect(java.util.stream.Collectors.toMap(table -> table,
+                table -> jdbc.queryForObject("SELECT count(*) FROM " + table, Long.class)));
+        var paymentBefore = jdbc.queryForMap("SELECT * FROM payments WHERE payment_id = ?", payment.id());
+        var balanceBefore = walletLedgerBalance(owner.walletId());
+        var result = lookup.get(new com.paylink.paylink.payments.api.PaymentUseCases.PaymentReference(
+                payment.publicReference()), actor(owner, AccountRole.CUSTOMER));
+        assertEquals("COMPLETED", result.state().name());
+        assertEquals(egp("350.00"), result.principal());
+        assertEquals(egp("2.50"), result.fee());
+        assertEquals(egp("352.50"), result.total());
+        assertTrue(result.resultCode().isEmpty());
+        assertEquals(java.util.Optional.of("receipt-safe"), result.receiptReference());
+        assertFalse(result.toString().contains("provider-secret"));
+        assertEquals(paymentBefore, jdbc.queryForMap("SELECT * FROM payments WHERE payment_id = ?", payment.id()));
+        assertEquals(balanceBefore, walletLedgerBalance(owner.walletId()));
+        for (var table : tables) {
+            assertEquals(before.get(table), jdbc.queryForObject("SELECT count(*) FROM " + table, Long.class), table);
+        }
+    }
+
+    @Test
+    void lookupMapsBillerDeclineForFailedPayments() {
+        var payment = storedPayment();
+        var owner = new Payer(payment.payerAccountId(), payment.payerWalletId());
+        jdbc.update("UPDATE payments SET status = 'FAILED', result_code = 'BILLER_DECLINED' WHERE payment_id = ?",
+                payment.id());
+        var view = lookup.get(new com.paylink.paylink.payments.api.PaymentUseCases.PaymentReference(
+                payment.publicReference()), actor(owner, AccountRole.CUSTOMER));
+        assertEquals("FAILED", view.state().name());
+        assertEquals(java.util.Optional.of("BILLER_DECLINED"), view.resultCode());
+    }
+    @Test
+    void lookupOmitsUnknownReasonsAndReceiptsForNonCompletedStates() {
+        var payment = storedPayment();
+        var owner = new Payer(payment.payerAccountId(), payment.payerWalletId());
+        jdbc.update("UPDATE payments SET status = 'FAILED', result_code = 'INTERNAL_STACK_TRACE' WHERE payment_id = ?",
+                payment.id());
+        var result = lookup.get(new com.paylink.paylink.payments.api.PaymentUseCases.PaymentReference(
+                payment.publicReference()), actor(owner, AccountRole.CUSTOMER));
+        assertEquals("FAILED", result.state().name());
+        assertTrue(result.resultCode().isEmpty());
+        assertTrue(result.receiptReference().isEmpty());
+    }
+    @Test
     void hibernateValidatesTheProductionFlywaySchema() {
         assertEquals("validate", environment.getRequiredProperty("spring.jpa.hibernate.ddl-auto"));
         assertTrue(entityManagerFactory.unwrap(SessionFactory.class).isOpen());
@@ -135,7 +221,8 @@ class PaymentPersistenceIT {
         }
         var versions = jdbc.queryForList(
                 "SELECT version FROM flyway_schema_history WHERE success ORDER BY installed_rank", String.class);
-        assertEquals(List.of("1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11"), versions);
+        assertEquals(List.of("1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14", "15", "16", "17", "18", "19"),
+                versions);
     }
 
     @Test
@@ -994,6 +1081,11 @@ class PaymentPersistenceIT {
         return jdbc.queryForObject("SELECT pg_backend_pid()", Integer.class);
     }
 
+    private BigDecimal walletLedgerBalance(UUID walletId) {
+        return jdbc.queryForObject("SELECT COALESCE(sum(entry.signed_amount), 0) FROM ledger_entries entry "
+                + "JOIN ledger_accounts account ON account.ledger_account_id = entry.ledger_account_id "
+                + "WHERE account.wallet_id = ?", BigDecimal.class, walletId);
+    }
     private void flushAndClear() {
         entities.flush();
         entities.clear();

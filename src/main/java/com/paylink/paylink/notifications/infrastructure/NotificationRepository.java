@@ -23,9 +23,9 @@ public interface NotificationRepository extends Repository<NotificationEntity, U
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @QueryHints(@QueryHint(name = "jakarta.persistence.lock.timeout", value = "-2"))
-    @Query("select n from NotificationEntity n where "
+    @Query("select n from NotificationEntity n where n.ready = true and ("
             + "(n.state = :pending and n.nextAttemptAt <= :now) or "
-            + "(n.state = :processing and n.leaseUntil <= :now) order by n.createdAt, n.id")
+            + "(n.state = :processing and n.leaseUntil <= :now)) order by n.createdAt, n.id")
     public List<NotificationEntity> findEligible(@Param("pending") DeliveryState pending,
             @Param("processing") DeliveryState processing, @Param("now") Instant now, Pageable pageable);
 

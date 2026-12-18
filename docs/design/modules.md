@@ -49,18 +49,18 @@ Describes the internal authentication capability and database-backed login-sessi
 
 - Obtain phone and password verification through the Accounts-owned `AccountCredentialVerifier`; its adapter uses the existing `CredentialService` and Argon2id encoder.
 - Own `login_sessions`; store session-token digests only. The existing `account_credentials` table and password hashing remain Accounts-owned under ADR-001.
-- Treat unknown phone, missing credential and incorrect password as the same public failure. E06 lockout remains pending policy confirmation and is not enabled.
+- Treat unknown phone, missing credential, incorrect password and active lockout as the same public failure. E06's five-attempt/15-minute proposal is persisted and tested but disabled by default pending instructor confirmation.
 - Create sessions using cryptographically secure random tokens and persist only their secure hashes.
 - Validate opaque bearer tokens against persisted sessions and reject idle, absolute-expired or revoked sessions.
 - Revoke the current session on logout. Multiple concurrent sessions are allowed by the current technical default.
-- Provide authentication to protected requests and establish account identity and authorities for authorization.
-- Initiate password changes and reset workflows without assuming unspecified verification or expiry rules.
+- Expose session validation for a future trusted request adapter. This repository currently has no bearer filter, `SecurityFilterChain`, authentication controller, or protected HTTP routes.
+- Password reset remains deferred until identity verification and delivery are approved; no phone-only recovery is provided.
 
 **Ownership Boundary:**
 
-Authentication may depend on Accounts for account identity and status, but it does not own wallet, ledger, payment, or biller operations. Accounts owns current credential persistence and hashing; session records belong to Authentication when implemented. No roles table is added; the account's role remains part of the account record.
+Authentication may depend on Accounts for account identity and status, but it does not own wallet, ledger, payment, or biller operations. Accounts owns credential persistence and hashing; Authentication owns the implemented opaque session records. No roles table is added; the account's persisted role remains part of the account record.
 
-The team selected normalized phone as the login identifier in D14. Authentication uses the same Accounts-owned E.164 normalization as registration. E02 privileged demo provisioning and E05 password reset remain unspecified.
+The team selected normalized phone as the login identifier in D14. Authentication uses the same Accounts-owned E.164 normalization as registration. E02 demo provisioning is implemented only under the `demo` profile with an explicit enable flag and external credentials. E05 password reset remains deferred.
 
 ### 2.3 Biller Catalog Module
 
@@ -205,20 +205,18 @@ The wallet module remains responsible for enforcing available balance and preven
 
 **Responsibility:**
 
-Compares PayLink payment records with biller settlement information to identify discrepancies.
+Owns normalized provider-neutral settlement evidence and compares it with a caller-selected
+Payment snapshot to identify discrepancies. The implementation and its current limitations are
+specified in [Settlement and reconciliation foundation](../phase2/settlement-reconciliation.md).
 
 **Main Functions:**
 
-- Receive and process biller settlement information.
-- Process optional NetCo daily CSV files.
-- Compare internal payment records with biller settlement records.
-- Identify missing or mismatched transactions.
-- Identify payments that remain in Unknown status.
-- Use definitive settlement evidence to support payment outcome resolution.
-- Generate daily reconciliation reports.
-- Flag discrepancies for investigation.
-- If a settlement file lists a PayLink `Failed` payment, record a difference for Support review; do not create an unlisted payment-state transition.
-- Maintain reconciliation processing records and audit information.
+- Accept caller-normalized records and preserve original source bytes without assuming a provider file format.
+- Deduplicate by provider, source system and source identity; preserve changed content as conflict evidence.
+- Compare exact supported Payment references, provider correlations, amounts and currencies.
+- Persist immutable run results for exact matches, unmatched/missing records, mismatches and conflicting evidence.
+- Maintain audit and traceability records without resolving discrepancies or changing Payment or Wallet state.
+- Keep any future outcome transition within Payment-owned contracts and verified evidence boundaries.
 
 ### 3.3 Audit, Configuration and Statistics Module
 
@@ -277,7 +275,7 @@ The modules cooperate to complete the main PayLink payment workflow.
 ### Authentication Interactions
 
 - A login request is verified by Authentication against account and credential data; successful authentication creates a persisted login session.
-- For protected requests, the future Authentication Filter passes the opaque bearer token to the session use case, which validates it before constructing trusted request identity. HTTP composition is outside the current implementation.
+- For protected requests, the Spring Security Bearer filter passes the opaque token to the session use case, which validates it before constructing a trusted principal. The HTTP layer exposes the validated `ActorContext.Authenticated` through `AuthenticatedSessionContext.actor()` for synchronous controller calls; asynchronous work carries the actor explicitly.
 - Authentication obtains account identity, status, and role from Accounts; it does not accept client-supplied authorities.
 - Credential persistence and hashing belong to Accounts under ADR-001. Authentication owns session persistence. Wallet, payment, biller, and ledger responsibilities remain in their existing modules.
 
@@ -286,7 +284,7 @@ The modules cooperate to complete the main PayLink payment workflow.
 To maintain separation between modules, the following rules apply:
 
 - Each module owns its business responsibilities.
-- Accounts owns the existing credential entity, repository, and hashing implementation; Authentication owns login sessions when implemented. Accounts also owns account business data, status, role, and verification.
+- Accounts owns the existing credential entity, repository, hashing implementation, and account business data; Authentication owns the persisted opaque login sessions. Accounts remains authoritative for status, role, and verification.
 - Modules communicate through defined interfaces and application services.
 - A module should not directly modify another module's internal data.
 - Payment Processing coordinates the payment workflow but does not implement external biller protocols.

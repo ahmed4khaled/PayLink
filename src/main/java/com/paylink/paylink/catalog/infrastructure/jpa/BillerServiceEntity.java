@@ -10,6 +10,7 @@ import jakarta.persistence.Id;
 import jakarta.persistence.JoinColumn;
 import jakarta.persistence.ManyToOne;
 import jakarta.persistence.Table;
+import jakarta.persistence.Version;
 
 @Entity
 @Table(name = "biller_services")
@@ -37,7 +38,35 @@ public class BillerServiceEntity {
     @Column(name = "maximum_amount", precision = 18, scale = 2)
     private BigDecimal maximumAmount;
 
+    @Version
+    @Column(name = "version", nullable = false)
+    private long version;
+
     protected BillerServiceEntity() {
+    }
+
+    public static BillerServiceEntity create(UUID id, BillerEntity owningBiller, String serviceCode,
+            String name, BigDecimal minimum, BigDecimal maximum) {
+        var service = new BillerServiceEntity();
+        service.id = id;
+        service.biller = owningBiller;
+        service.providerServiceCode = serviceCode;
+        service.displayName = name;
+        service.minimumAmount = minimum;
+        service.maximumAmount = maximum;
+        service.active = true;
+        return service;
+    }
+
+    public void updateDefinition(String serviceCode, String name, BigDecimal minimum, BigDecimal maximum) {
+        providerServiceCode = serviceCode;
+        displayName = name;
+        minimumAmount = minimum;
+        maximumAmount = maximum;
+    }
+
+    public void setActive(boolean enabled) {
+        active = enabled;
     }
 
     public UUID getId() {

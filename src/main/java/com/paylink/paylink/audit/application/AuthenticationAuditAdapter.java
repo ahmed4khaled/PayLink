@@ -5,6 +5,7 @@ import java.util.UUID;
 
 import com.paylink.paylink.audit.api.AuditPort;
 import com.paylink.paylink.auth.api.ActorContext;
+import com.paylink.paylink.auth.api.ActorContext.SystemActor;
 import com.paylink.paylink.shared.AccountIdentity.AccountId;
 import com.paylink.paylink.shared.AuthenticationAudit;
 import com.paylink.paylink.shared.ContractIds.CorrelationId;
@@ -25,5 +26,13 @@ public class AuthenticationAuditAdapter implements AuthenticationAudit {
                 new ActorContext.Authenticated(new AccountId(accountId), role,
                         new CorrelationId(correlationId)), action, "SUCCESS", occurredAt, COMPONENT,
                 sessionId.toString(), Optional.empty()));
+    }
+
+    @Override
+    public void recordFailure(UUID accountId, UUID correlationId, String action, String reason,
+            java.time.Instant occurredAt, UUID eventId) {
+        audit.append(new AuditPort.AuditFact(eventId, new SystemActor(COMPONENT,
+                new CorrelationId(correlationId)), action, reason, occurredAt, COMPONENT,
+                accountId.toString(), Optional.empty()));
     }
 }
