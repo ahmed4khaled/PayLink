@@ -1,5 +1,54 @@
 # PayLink local deployment and recovery
 
+## Windows full-stack controller (18 December 2026)
+
+The private [PayLink-deployment controller](https://github.com/ahmed4khaled/PayLink-deployment)
+now owns the `paylink-windows-docker` Windows x64 runner. The public repository has
+no runner access; its legacy self-hosted jobs stay disabled. Only the repository
+owner has access to the private controller. Its `main` workflow is maintained from
+`deploy/controller.yml`; it has no pull-request trigger. `workflow_dispatch` first
+checks, on a hosted runner, that a deploy SHA is current PayLink `main`, with a
+successful trusted push CI run and image publication. Only then can Windows run.
+Rollback additionally requires the exact previous healthy release in local state.
+
+`deploy/compose.full.yml` includes API, PostgreSQL, RabbitMQ, ElectroCo, AquaCo,
+TopUpNet and the card mock. All services use an internal network; only loopback
+API/provider ports 38080/38081 are published. This is the academic mock deployment,
+not production provider connectivity. Schema-2 manifests bind all five PayLink
+images and both upstream infrastructure images by immutable digest. Hosted CI
+smokes the broker and full deployment configuration before exporting the exact five
+tested images. Publication uses full source-SHA tags and job-scoped `packages: write`.
+Docker 29/containerd image IDs are compared to registry manifest/index digests;
+classic image-store IDs are compared to config digests. A mismatched tag is never
+overwritten. Push errors now retain bounded, redacted diagnostics.
+
+Host state/configuration is `D:/Projects/PayLink/.deployment-host`, outside runner
+checkouts and ignored by Git, with Windows ACL access restricted to the host user,
+the local agent account and SYSTEM. The private controller's `PAYLINK_DEPLOY_ROOT`
+and `PAYLINK_DEPLOY_ENV` variables select this directory and `deploy.env`. Use
+`deploy/example.full.env` as the secret-free template. No populated env is uploaded.
+The runner currently runs under the logged-in Docker Desktop user from
+`target/deployment-host/runner`; keep that session and Docker Desktop running, and
+do not clean that directory. It is not installed as a reboot-persistent service.
+
+After reviewed/authorized merges into develop and then main, wait for successful
+main publication, then dispatch `Trusted Windows deployment` in the private
+controller with operation `deploy` and the exact main SHA. New GHCR mock packages
+must either be public (as the API/ElectroCo packages already are), or grant the
+private controller repository Actions read access in each package's settings.
+The controller uses its own `GITHUB_TOKEN`; no personal access token is stored.
+
+Deployment checks all provider health endpoints, API readiness, an authenticated
+PayLink RabbitMQ connection, and the complete Flyway script/checksum history.
+Release state and the associated health/migration evidence are uploaded under the
+deployed SHA. There is currently no first main deployment and no previous healthy
+controller release: do not claim rollback succeeded. Later rollback retains the
+existing live migration-compatibility checks and never deletes database volumes.
+
+The older sections below describe the original three-service Linux deployment
+implementation and its safeguards. For this Windows host use the private
+controller and full Compose file above, not the disabled public workflows.
+
 This runbook documents the D45 direction: hosted CI verifies changes, verified images publish to GHCR, and approved pushes to protected `main` may deploy with Compose through a trusted deployment controller. Both public self-hosted deployment entry points are currently hard-disabled. Pull requests have no deployment job or deployment secrets. The required `Build and Test` context is unchanged. See [ADR-005](../../adr/ADR-005-local-deployment.md) and the [Student Brief traceability matrix](../phase2/student-brief-traceability.md).
 
 ## Release identity and workflow behavior
