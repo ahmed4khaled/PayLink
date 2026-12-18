@@ -38,7 +38,7 @@ Fraud, Integration, Audit, Notifications, and report-only Reconciliation have ru
 - [Team decision register](docs/phase2/team-decisions.md)
 - [Student Brief traceability](docs/phase2/student-brief-traceability.md)
 - [Instructor clarifications](docs/phase2/instructor-clarifications.md)
-- [Ownership and roadmap](docs/phase2/development-roadmap.md)
+- [Ownership and roadmap](docs/phase2/student-brief-traceability.md)
 - [Architecture decision records](docs/adr/)
 
 ## Development Workflow
@@ -147,10 +147,7 @@ cover the interactive demo.
 ## Final academic evidence
 
 - [Final requirements and Hard Cases](docs/release-readiness/PayLink-Final-Requirements-Matrix.md)
-- [Final completion and publication status](docs/release-readiness/PayLink-Final-Completion-Report.md)
-- [Architecture evolution](docs/release-readiness/PayLink-Architecture-Evolution-Report.md)
-- [Patterns, SOLID, and AI critique](docs/release-readiness/PayLink-Design-Patterns-and-Refactoring-Report.md)
+- [Final completion and publication status](docs/phase2/final-report.md)
+- [Architecture evolution](docs/design/architecture.md)
+- [Patterns, SOLID, and AI critique](docs/design/design-patterns.md)
 - [Eight-minute demo guide](docs/release-readiness/PayLink-Final-Demo-Guide.md)
-- [Submission checklist](docs/release-readiness/PayLink-Final-Submission-Checklist.md)
-- [Individual discussion guides](docs/release-readiness/PayLink-Individual-Discussion-Guide.md)
-- [Repository hygiene audit](docs/release-readiness/PayLink-Repository-Hygiene-Report.md)

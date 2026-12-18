@@ -3,7 +3,7 @@
 This document records the settlement/reconciliation implementation originally prepared on
 `feature/settlement-reconciliation`. It is a provider-neutral evidence foundation, not a
 settlement-format parser, financial posting workflow, or Payment outcome processor. The final
-integrated status is tracked in [the completion report](../release-readiness/PayLink-Final-Completion-Report.md)
+integrated status is tracked in [the completion report](final-report.md)
 and the report-only authority boundary remains governed by E13/E14 below.
 
 ## Settlement evidence

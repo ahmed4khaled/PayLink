@@ -10,7 +10,7 @@ The brief specifies no p95 or p99 response target, no 300 ms ceiling, no concurr
 
 ## B. Previous E17 benchmark
 
-The old [E17 report](PayLink-Performance-Report.md) described three 60-second HTTP runs of 6,000 offers at 100/s, 1,202 customers, and 2,000 per biller. Reported p95 was about 2,063 ms in the first run. The traced repeats each began 5,999 requests before the boundary. All payments completed eventually. The old driver classified offers by request start and checked final database outcomes after a drain. It did not prove 100 completed payments per second *within* the minute. Its TopUpNet delay override of zero seconds also differs from the mock's normal two-minute callback. Those results remain historical, with the limitation visible.
+The earlier E17 report described three 60-second HTTP runs of 6,000 offers at 100/s, 1,202 customers, and 2,000 per biller. Reported p95 was about 2,063 ms in the first run. The traced repeats each began 5,999 requests before the boundary. All payments completed eventually. The old driver classified offers by request start and checked final database outcomes after a drain. It did not prove 100 completed payments per second *within* the minute. Its TopUpNet delay override of zero seconds also differs from the mock's normal two-minute callback. Those results remain historical, with the limitation visible.
 
 ## C. Environment and controlled workload
 

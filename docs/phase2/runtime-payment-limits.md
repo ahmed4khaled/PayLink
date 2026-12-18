@@ -20,4 +20,4 @@ Payment admission obtains the applicable verification-level snapshot with `SELEC
 
 ## Evidence
 
-Regression coverage includes Admin-versus-Customer HTTP authorization, stale HTTP updates, competing same-version PostgreSQL updates, atomic rollback on required Audit failure, exact defaults, and a payment admission that applies a newly edited daily limit. Full-suite status is reported in [final release readiness](../release-readiness/PayLink-Final-Release-Readiness-Report.md).
+Regression coverage includes Admin-versus-Customer HTTP authorization, stale HTTP updates, competing same-version PostgreSQL updates, atomic rollback on required Audit failure, exact defaults, and a payment admission that applies a newly edited daily limit. Full-suite status is reported in [final release readiness](final-report.md).

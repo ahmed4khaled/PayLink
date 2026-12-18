@@ -282,3 +282,13 @@ The selected architecture provides:
 - Consistent payment lifecycle management.
 - Better traceability of financial operations.
 - A foundation that supports future system growth.
+
+## 8. Implemented Phase 2 evolution
+
+The deployed shape remains a Java/Spring modular monolith with PostgreSQL and module-owned boundaries. Payment admission, audit facts, and the wallet hold commit atomically. Provider calls occur outside that financial transaction. Only authoritative confirmed evidence captures; definitive refusal releases exactly once; ambiguity remains `UNKNOWN` with funds held.
+
+Notifications and explicit Reconciliation requests use the V19 transactional outbox with an optional RabbitMQ Compose overlay. Payment outcome intents and work events commit together. The relay publishes persistent event identifiers with broker confirms; consumers acknowledge only after their database transaction commits. Persisted event identity fences duplicate delivery. On broker outage, work remains in the outbox for retry. The original database-only path remains for environments that never enable RabbitMQ. Rollback preserves V19 and durable volumes; it does not downgrade schema or delete data. See [ADR-006](../adr/ADR-006-durable-work-delivery.md) and [evolved architecture diagram](../phase2/evolved-architecture.puml).
+
+RabbitWorkIT covers outage/recovery, redelivery, consumer rollback and report-only reconciliation against PostgreSQL and RabbitMQ. Reconciliation accepts explicit provider, run key, time window, payment state set and settlement file IDs. It stores reports only and has no Payment/Wallet mutation command. E13/E14 block authoritative completeness, revision identity and production daily scheduling; no financial policy is invented to resolve them. ElectroCo V2 remains mock-only and V1 remains the default; external signing/replay/freshness/credential behavior requires provider approval.
+
+The selected evolution keeps microservices and independent service databases deferred because they add network, deployment and financial-consistency costs without measured need. Typed module ports remain the boundary; direct post-commit publishing remains unsafe because a crash can lose work. Database polling is simpler but does not provide the chosen broker evolution. Performance remains NFR-02 not repeatably compliant; see the [strict performance report](../release-readiness/Strict-Performance-Validation-Report.md).
