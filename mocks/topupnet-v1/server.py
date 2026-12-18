@@ -221,7 +221,7 @@ class Handler(MockHandler):
             if self.path == "/v1/inquiries":
                 reply = self.server.topups.inquire(request, scenario)
             elif self.path == "/v1/payments":
-                reply = self.server.topups.submit(request, scenario)
+                reply = self.server.topups.submit(request, self.headers.get("X-Mock-Scenario", self.server.payment_scenario))
             else:
                 reply = 404, {"error": "not-found"}
         except (ValueError, RecursionError):
@@ -232,6 +232,7 @@ class Handler(MockHandler):
 def create_server(address, topups):
     server = ProviderServer(address, Handler)
     server.topups = topups
+    server.payment_scenario = os.environ.get("TOPUPNET_MOCK_PAYMENT_SCENARIO", "success")
     return server
 
 
