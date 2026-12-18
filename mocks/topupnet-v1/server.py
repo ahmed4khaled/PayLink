@@ -217,11 +217,12 @@ class Handler(MockHandler):
         try:
             request = json.loads(self.body("application/json"), object_pairs_hook=unique_object)
             require(isinstance(request, dict))
-            scenario = self.headers.get("X-Mock-Scenario", "success")
+            default = self.server.payment_scenario if self.path == "/v1/payments" else "success"
+            scenario = self.headers.get("X-Mock-Scenario", default)
             if self.path == "/v1/inquiries":
                 reply = self.server.topups.inquire(request, scenario)
             elif self.path == "/v1/payments":
-                reply = self.server.topups.submit(request, self.headers.get("X-Mock-Scenario", self.server.payment_scenario))
+                reply = self.server.topups.submit(request, scenario)
             else:
                 reply = 404, {"error": "not-found"}
         except (ValueError, RecursionError):
@@ -229,10 +230,11 @@ class Handler(MockHandler):
         self.respond(*reply)
 
 
-def create_server(address, topups):
+def create_server(address, topups, payment_scenario="success"):
+    require(payment_scenario in ("success", "failed"))
     server = ProviderServer(address, Handler)
     server.topups = topups
-    server.payment_scenario = os.environ.get("TOPUPNET_MOCK_PAYMENT_SCENARIO", "success")
+    server.payment_scenario = payment_scenario
     return server
 
 
@@ -244,4 +246,5 @@ if __name__ == "__main__":
     state = TopUps(os.environ.get("TOPUPNET_MOCK_PRINCIPAL", "100.00"),
                    int(os.environ.get("TOPUPNET_CALLBACK_DELAY_SECONDS", "120")), scheduler.add,
                    callback)
-    create_server(("0.0.0.0", 8083), state).serve_forever()
+    create_server(("0.0.0.0", 8083), state,
+                  os.environ.get("TOPUPNET_MOCK_PAYMENT_SCENARIO", "success")).serve_forever()

@@ -18,6 +18,9 @@ INQUIRY = {"traceId": "00000000-0000-0000-0000-000000000001",
 
 
 class TopUpNetTests(unittest.TestCase):
+    def test_pending_connection_capacity_for_quote_bursts(self):
+        self.assertGreaterEqual(type(self.httpd).request_queue_size, 144)
+
     @classmethod
     def setUpClass(cls):
         cls.httpd = create_server(("127.0.0.1", 0), None)

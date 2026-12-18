@@ -25,6 +25,9 @@ def message(quote=None, principal="100.00", correlation="p-1"):
 
 
 class AquaCoTests(unittest.TestCase):
+    def test_pending_connection_capacity_for_quote_bursts(self):
+        self.assertGreaterEqual(type(self.httpd).request_queue_size, 144)
+
     @classmethod
     def setUpClass(cls):
         cls.delays = []

@@ -16,6 +16,9 @@ import server
 
 
 class ElectroCoMockTests(unittest.TestCase):
+    def test_pending_connection_capacity_for_quote_bursts(self):
+        self.assertGreaterEqual(server.ProviderServer.request_queue_size, 144)
+
     @classmethod
     def setUpClass(cls):
         os.environ["ELECTROCO_V2_MOCK_SIGNING_SECRET"] = "test-only-electroco-v2-secret"
