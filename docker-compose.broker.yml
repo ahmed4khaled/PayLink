@@ -1,0 +1,27 @@
+# Durable event delivery for the evolved deployment. No host port is published.
+services:
+  rabbit:
+    image: rabbitmq:4-alpine
+    hostname: rabbit
+    environment:
+      RABBITMQ_DEFAULT_USER: paylink
+      RABBITMQ_DEFAULT_PASS: ${PAYLINK_BROKER_PASSWORD:?Supply a private broker password}
+    volumes:
+      - rabbit_data:/var/lib/rabbitmq
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 10s
+      timeout: 8s
+      retries: 15
+  api:
+    environment:
+      PAYLINK_BROKER_ENABLED: 'true'
+      PAYLINK_BROKER_HOST: rabbit
+      PAYLINK_BROKER_USERNAME: paylink
+      PAYLINK_BROKER_PASSWORD: ${PAYLINK_BROKER_PASSWORD:?Supply a private broker password}
+    depends_on:
+      rabbit:
+        condition: service_healthy
+
+volumes:
+  rabbit_data:
