@@ -26,6 +26,15 @@ MOCK_REPOSITORY = "ghcr.io/ahmed4khaled/paylink-electroco-v1-mock"
 SOURCE = "https://github.com/ahmed4khaled/PayLink"
 SHA_RE = re.compile(r"^[0-9a-f]{40}$")
 DIGEST_RE = re.compile(r"^sha256:[0-9a-f]{64}$")
+PROVIDER_REPOSITORIES = {
+    "electroco-v1": MOCK_REPOSITORY,
+    "aquaco-v1": "ghcr.io/ahmed4khaled/paylink-aquaco-v1-mock",
+    "topupnet-v1": "ghcr.io/ahmed4khaled/paylink-topupnet-v1-mock",
+    "card-provider": "ghcr.io/ahmed4khaled/paylink-card-provider-mock",
+}
+IMAGE_ENV = {"electroco-v1": "ELECTROCO_MOCK_IMAGE", "aquaco-v1": "AQUACO_MOCK_IMAGE",
+             "topupnet-v1": "TOPUPNET_MOCK_IMAGE", "card-provider": "CARD_PROVIDER_MOCK_IMAGE"}
+INFRA_REPOSITORIES = {"postgres": "docker.io/library/postgres", "rabbit": "docker.io/library/rabbitmq"}
 REQUIRED_CONFIG = ("POSTGRES_DB", "POSTGRES_USER", "POSTGRES_PASSWORD", "PAYLINK_DATA_ROOT")
 
 
@@ -125,7 +134,7 @@ def make_manifest(source_sha: str, app_digest: str, mock_digest: str,
 
 
 def validate_manifest(value: object) -> dict:
-    if not isinstance(value, dict) or value.get("schema") != 1:
+    if not isinstance(value, dict) or value.get("schema") not in (1, 2):
         raise DeployError("unsupported or missing release manifest")
     if value.get("source") != SOURCE or not SHA_RE.fullmatch(str(value.get("source_sha", ""))):
         raise DeployError("release source identity is invalid")
@@ -136,12 +145,21 @@ def validate_manifest(value: object) -> dict:
         if not DIGEST_RE.fullmatch(image.rsplit("@", 1)[-1]):
             raise DeployError(f"{field} digest is invalid")
     providers = value.get("provider_images")
-    if not isinstance(providers, dict) or set(providers) != {"electroco-v1"}:
-        raise DeployError("release must identify the required ElectroCo V1 image")
-    image = providers["electroco-v1"]
-    if not isinstance(image, str) or not image.startswith(MOCK_REPOSITORY + "@") \
-            or not DIGEST_RE.fullmatch(image.rsplit("@", 1)[-1]):
-        raise DeployError("provider image must use the trusted repository and immutable digest")
+    required = set(PROVIDER_REPOSITORIES) if value["schema"] == 2 else {"electroco-v1"}
+    if not isinstance(providers, dict) or set(providers) != required:
+        raise DeployError("release must identify every required provider image")
+    for name, image in providers.items():
+        if not isinstance(image, str) or not image.startswith(PROVIDER_REPOSITORIES[name] + "@") \
+                or not DIGEST_RE.fullmatch(image.rsplit("@", 1)[-1]):
+            raise DeployError("provider image must use the trusted repository and immutable digest")
+    if value["schema"] == 2:
+        infrastructure = value.get("infrastructure_images", {})
+        if set(infrastructure) != set(INFRA_REPOSITORIES):
+            raise DeployError("full release requires pinned PostgreSQL and RabbitMQ images")
+        for name, image in infrastructure.items():
+            if not isinstance(image, str) or not image.startswith(INFRA_REPOSITORIES[name] + "@") \
+                    or not DIGEST_RE.fullmatch(image.rsplit("@", 1)[-1]):
+                raise DeployError("infrastructure image must use trusted repository and immutable digest")
     expected_flyway_history(value)
     return value
 
@@ -243,10 +261,23 @@ class Compose:
                               f" (exit {result.returncode}; inspect sanitized deployment diagnostics)")
         return result.stdout.strip()
 
-    def apply(self, release: dict, source_sha: str, timeout: int) -> None:
-        original_env_file = self.env_file
+    def select(self, release: dict) -> None:
         env = (self.environment if self.environment is not None else os.environ).copy()
         env.update(read_env_file(self.env_file))
+        env.update({"PAYLINK_API_IMAGE": release["application_image"],
+                    "PAYLINK_SOURCE_SHA": release.get("source_sha", ""), "PAYLINK_IMAGE_SOURCE": SOURCE})
+        for name, image in release["provider_images"].items():
+            env[IMAGE_ENV[name]] = image
+        for name, image in release.get("infrastructure_images", {}).items():
+            env[{"postgres": "POSTGRES_IMAGE", "rabbit": "RABBITMQ_IMAGE"}[name]] = image
+        if release.get("schema") == 2:
+            env["PAYLINK_BROKER_ENABLED"] = "true"
+        self.environment = env
+
+    def apply(self, release: dict, source_sha: str, timeout: int) -> None:
+        original_env_file = self.env_file
+        self.select(release)
+        env = (self.environment if self.environment is not None else os.environ).copy()
         env.update({"PAYLINK_API_IMAGE": release["application_image"],
                     "ELECTROCO_MOCK_IMAGE": release["provider_images"]["electroco-v1"],
                     "PAYLINK_SOURCE_SHA": source_sha, "PAYLINK_IMAGE_SOURCE": SOURCE,
@@ -270,7 +301,7 @@ class Compose:
             except FileNotFoundError:
                 pass
 
-    def health(self, timeout: int) -> None:
+    def health(self, timeout: int) -> dict:
         health = self.run("exec", "-T", "api", "curl", "-fsS", "http://localhost:8080/actuator/health",
                           timeout=min(timeout, 10))
         try:
@@ -293,6 +324,21 @@ class Compose:
                 raise DeployError("ElectroCo provider health is not UP")
         except (json.JSONDecodeError, AttributeError) as error:
             raise DeployError("provider health returned invalid JSON") from error
+
+        evidence = {"api": json.loads(health), "electroco": json.loads(provider)}
+        if self.environment and self.environment.get("PAYLINK_BROKER_ENABLED") == "true":
+            for name, port in (("aquaco-mock", 8082), ("topupnet-mock", 8083), ("card-provider-mock", 8082)):
+                result = self.run("exec", "-T", "api", "curl", "-fsS", f"http://{name}:{port}/health",
+                                  timeout=min(timeout, 10))
+                if json.loads(result).get("status") != "UP":
+                    raise DeployError(f"{name} health is not UP")
+                evidence[name] = json.loads(result)
+            self.run("exec", "-T", "rabbit", "rabbitmq-diagnostics", "-q", "check_running")
+            connections = self.run("exec", "-T", "rabbit", "rabbitmqctl", "-q", "list_connections", "user")
+            if "paylink" not in connections.split():
+                raise DeployError("no authenticated PayLink broker connection exists")
+            evidence["broker"] = "running; authenticated paylink connection present"
+        return evidence
 
     def start_database(self, timeout: int) -> None:
         self.run("up", "--detach", "--no-build", "--pull", "never", "--wait",
@@ -395,7 +441,7 @@ def verify_image_identity(image: str, source_sha: str) -> None:
                             capture_output=True, text=True, timeout=15)
     if result.returncode:
         raise DeployError("candidate image is unavailable locally after pull")
-    if image.startswith((APP_REPOSITORY + "@", MOCK_REPOSITORY + "@")):
+    if image.startswith(tuple(repo + "@" for repo in (APP_REPOSITORY, *PROVIDER_REPOSITORIES.values()))):
         try:
             labels = json.loads(result.stdout)
         except json.JSONDecodeError as error:
@@ -422,7 +468,7 @@ def deploy(manifest: dict, root: Path, compose_file: Path, env_file: Path,
         env.update(read_env_file(env_file))
     except OSError as error:
         raise DeployError("external deployment configuration cannot be read") from error
-    env["PAYLINK_DATA_ROOT"] = str(root / "data")
+    env["PAYLINK_DATA_ROOT"] = (root.resolve() / "data").as_posix()
     env["PAYLINK_DEPLOY_ROOT"] = str(root.resolve())
     os.environ["PAYLINK_DATA_ROOT"] = env["PAYLINK_DATA_ROOT"]
     os.environ["PAYLINK_DEPLOY_ROOT"] = env["PAYLINK_DEPLOY_ROOT"]
@@ -486,7 +532,12 @@ def deploy(manifest: dict, root: Path, compose_file: Path, env_file: Path,
         update_started = False
         migration_blocked = False
         try:
-            for image in (app, *providers.values()):
+            if manifest.get("schema") == 2:
+                if not env.get("PAYLINK_BROKER_PASSWORD") or not env.get("TOPUPNET_MOCK_CALLBACK_SECRET"):
+                    raise DeployError("full deployment requires broker and callback secrets")
+                # Pin images before even starting PostgreSQL; no mutable host placeholders.
+                comp.select(manifest)
+            for image in (app, *providers.values(), *manifest.get("infrastructure_images", {}).values()):
                 subprocess.run(["docker", "pull", image], check=True, timeout=300,
                                capture_output=True, text=True)
                 verify_image_identity(image, manifest["source_sha"])
@@ -500,11 +551,12 @@ def deploy(manifest: dict, root: Path, compose_file: Path, env_file: Path,
 
             update_started = True
             comp.apply(manifest, manifest["source_sha"], timeout)
-            comp.health(timeout)
-            comp.verify_migrations(manifest)
-            healthy = {**manifest, "deployed_at": datetime.now(timezone.utc).isoformat(), "result": "healthy"}
-            same_release = current and current.get("source_sha") == manifest["source_sha"] \
-                and current.get("application_image") == manifest["application_image"]
+            health_evidence = comp.health(timeout)
+            migrations = comp.verify_migrations(manifest)
+            healthy = {**manifest, "deployed_at": datetime.now(timezone.utc).isoformat(), "result": "healthy",
+                       "health_evidence": health_evidence, "verified_migration_count": len(migrations)}
+            same_release = current and all(current.get(key) == manifest.get(key) for key in
+                ("source_sha", "application_image", "provider_images", "infrastructure_images"))
             next_previous = current if rollback else (
                 previous_value if same_release else current
             )

@@ -53,7 +53,7 @@ class FakeRegistry:
 
         result = Result()
         if command[:3] == ["docker", "image", "inspect"]:
-            result.stdout = LOCAL_ID
+            result.stdout = "null" if "{{json .Descriptor}}" in command else LOCAL_ID
         elif command[:3] == ["docker", "image", "tag"]:
             pass
         elif command[:4] == ["docker", "buildx", "imagetools", "inspect"] and "--raw" in command:
@@ -91,6 +91,28 @@ class FakeRegistry:
         return result
 
 class PublicationTests(unittest.TestCase):
+    def test_containerd_index_id_is_compared_to_registry_index_not_config(self):
+        registry = FakeRegistry(existing=REMOTE_INDEX, remote_digest=LOCAL_ID)
+        def runner(command, **kwargs):
+            result = registry(command, **kwargs)
+            if "{{json .Descriptor}}" in command:
+                result.stdout = json.dumps({"digest": LOCAL_ID, "mediaType": "application/vnd.oci.image.index.v1+json"})
+            return result
+        self.assertEqual(LOCAL_ID, publish_images.publish_image("local/app", "ghcr.io/paylink/app", SHA, runner))
+        self.assertEqual(0, registry.pushes)
+        registry.remote_digest = DIFFERENT_REMOTE_DIGEST
+        with self.assertRaisesRegex(publish_images.PublicationError, "different image content"):
+            publish_images.publish_image("local/app", "ghcr.io/paylink/app", SHA, runner)
+        self.assertEqual(0, registry.pushes)
+
+    def test_push_diagnostics_redact_secrets(self):
+        from unittest.mock import patch
+        with patch.dict(publish_images.os.environ, {"GHCR_TOKEN": "private-value"}):
+            error = str(publish_images._check_push_error("missing blob private-value password=hidden"))
+        self.assertIn("missing blob", error)
+        self.assertNotIn("private-value", error)
+        self.assertNotIn("hidden", error)
+
     def test_missing_tag_is_tagged_pushed_and_digest_recorded(self):
         registry = FakeRegistry()
         digest = publish_images.publish_image("local/app", "ghcr.io/paylink/app", SHA, registry)

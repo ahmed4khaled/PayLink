@@ -146,7 +146,7 @@ jobs:
       - openapi_validation
     env:
       COMPOSE_PROJECT_NAME: paylink-ci-docker-smoke-${{ github.run_id }}-${{ github.run_attempt }}
-      COMPOSE_FILE: docker-compose.yml:docker-compose.mocks.yml
+      COMPOSE_FILE: docker-compose.yml:docker-compose.mocks.yml:docker-compose.broker.yml
       TOPUPNET_CALLBACK_DELAY_SECONDS: '0'
       AQUACO_MOCK_IMAGE: paylink-aquaco-v1-mock:ci-${{ github.run_id }}-${{ github.run_attempt }}
       TOPUPNET_MOCK_IMAGE: paylink-topupnet-v1-mock:ci-${{ github.run_id }}-${{ github.run_attempt }}
@@ -167,6 +167,7 @@ jobs:
           key=$(python3 -c 'import secrets; print(secrets.token_urlsafe(48))')
           echo "::add-mask::$key"
           echo "TOPUPNET_MOCK_CALLBACK_SECRET=$key" >> "$GITHUB_ENV"
+          echo "PAYLINK_BROKER_PASSWORD=$key" >> "$GITHUB_ENV"
 
       - name: Download verified executable JAR
         uses: actions/download-artifact@v7
@@ -193,9 +194,11 @@ jobs:
           --file mocks/electroco-v1/Dockerfile mocks/electroco-v1
 
       - name: Build deterministic card provider mock image
-        run: docker build --pull --tag "$CARD_PROVIDER_MOCK_IMAGE" --file mocks/card-provider/Dockerfile mocks/card-provider
+        run: docker build --pull --label org.opencontainers.image.source=https://github.com/${GITHUB_REPOSITORY} --label org.opencontainers.image.revision=${GITHUB_SHA} --tag "$CARD_PROVIDER_MOCK_IMAGE" --file mocks/card-provider/Dockerfile mocks/card-provider
       - name: Build proposed provider mocks
-        run: docker compose build --pull aquaco-mock topupnet-mock
+        run: |
+          docker build --pull --label org.opencontainers.image.source=https://github.com/${GITHUB_REPOSITORY} --label org.opencontainers.image.revision=${GITHUB_SHA} --tag "$AQUACO_MOCK_IMAGE" --file mocks/aquaco-v1/Dockerfile mocks
+          docker build --pull --label org.opencontainers.image.source=https://github.com/${GITHUB_REPOSITORY} --label org.opencontainers.image.revision=${GITHUB_SHA} --tag "$TOPUPNET_MOCK_IMAGE" --file mocks/topupnet-v1/Dockerfile mocks
 
       - name: Verify Java runtime version
         run: |
@@ -225,14 +228,27 @@ jobs:
           PAYLINK_CI03_PROVIDER_IMAGE: paylink-electroco-v1-mock:ci-${{ github.run_id }}-${{ github.run_attempt }}
         run: python3 scripts/deploy/test_deployment_docker.py
 
+      - name: Verify complete deployment stack, broker, providers and migrations
+        run: python3 scripts/deploy/verify_full_stack.py
+
+      - name: Preserve complete deployment verification
+        uses: actions/upload-artifact@v7
+        with:
+          name: paylink-full-deployment-verification
+          path: target/full-deployment-verification.json
+
       - name: Export the exact smoke-tested images
-        run: docker save "$PAYLINK_API_IMAGE" "$ELECTROCO_MOCK_IMAGE" --output target/paylink-smoke-tested-images.tar
+        run: |
+          docker save "$PAYLINK_API_IMAGE" "$ELECTROCO_MOCK_IMAGE" "$AQUACO_MOCK_IMAGE" "$TOPUPNET_MOCK_IMAGE" "$CARD_PROVIDER_MOCK_IMAGE" --output target/paylink-smoke-tested-images.tar
+          python3 scripts/deploy/infrastructure_images.py > target/infrastructure-images.json
 
       - name: Upload smoke-tested image archive
         uses: actions/upload-artifact@v7
         with:
           name: paylink-smoke-tested-images
-          path: target/paylink-smoke-tested-images.tar
+          path: |
+            target/paylink-smoke-tested-images.tar
+            target/infrastructure-images.json
           if-no-files-found: error
 
       - name: Collect Compose diagnostics on failure
@@ -315,6 +331,18 @@ jobs:
           --application-repository "$APP_IMAGE"
           --provider-local "$MOCK_LOCAL_IMAGE"
           --provider-repository "$MOCK_IMAGE"
+          --extra-image "aquaco-v1=paylink-aquaco-v1-mock:ci-${{ github.run_id }}-${{ github.run_attempt }}"
+          --extra-image "topupnet-v1=paylink-topupnet-v1-mock:ci-${{ github.run_id }}-${{ github.run_attempt }}"
+          --extra-image "card-provider=paylink-card-provider-mock:ci-${{ github.run_id }}-${{ github.run_attempt }}"
+          --infrastructure-file target/infrastructure-images.json
+          --manifest-output target/release-manifest.json
+
+      - name: Preserve immutable complete release manifest
+        uses: actions/upload-artifact@v7
+        with:
+          name: paylink-release-manifest
+          path: target/release-manifest.json
+          if-no-files-found: error
 
   deploy_main:
     name: Deploy Verified Release

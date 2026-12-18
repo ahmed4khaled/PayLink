@@ -298,6 +298,44 @@ class ReleaseTests(unittest.TestCase):
                 self.assertEqual(2, len(calls))
                 self.assertTrue(all(options["env"] is environment for _, options in calls))
 
+    def full_manifest(self):
+        value = manifest()
+        value["schema"] = 2
+        value["provider_images"] = {name: repo + "@sha256:" + MOCK_A
+                                    for name, repo in release.PROVIDER_REPOSITORIES.items()}
+        value["infrastructure_images"] = {name: repo + "@sha256:" + APP_A
+                                          for name, repo in release.INFRA_REPOSITORIES.items()}
+        return value
+
+    def test_full_release_requires_all_providers_and_pinned_infrastructure(self):
+        value = self.full_manifest()
+        self.assertEqual(value, release.validate_manifest(value))
+        del value["provider_images"]["card-provider"]
+        with self.assertRaises(release.DeployError):
+            release.validate_manifest(value)
+        value = self.full_manifest()
+        value["infrastructure_images"]["postgres"] = "postgres:17"
+        with self.assertRaises(release.DeployError):
+            release.validate_manifest(value)
+
+    def test_full_release_selects_every_image_before_database_start(self):
+        calls = []
+        class Result:
+            returncode = 0
+            stdout = ""
+        def runner(command, **kwargs):
+            calls.append((command, kwargs))
+            return Result()
+        comp = release.Compose(Path("compose.full.yml"), "isolated", self.env_file, runner=runner)
+        value = self.full_manifest()
+        comp.select(value)
+        comp.start_database(10)
+        environment = calls[0][1]["env"]
+        for name, image in value["provider_images"].items():
+            self.assertEqual(image, environment[release.IMAGE_ENV[name]])
+        self.assertEqual(value["infrastructure_images"]["postgres"], environment["POSTGRES_IMAGE"])
+        self.assertEqual(value["infrastructure_images"]["rabbit"], environment["RABBITMQ_IMAGE"])
+
     def test_compose_operations_use_the_resolved_deployment_environment(self):
         calls = []
         environment = {"POSTGRES_DB": "release-db", "POSTGRES_USER": "release-user",
