@@ -200,7 +200,7 @@ class JpaWalletPort implements WalletPort {
         lines.add(line(movement, 1, heldAccount.id(), total.negate()));
         lines.add(line(movement, 2, payable.id(), principal));
         if (fee.signum() > 0) {
-            var feeIncome = lockFeeIncome();
+            var feeIncome = feeIncome();
             lines.add(line(movement, 3, feeIncome.id(), fee));
         }
         persistMovement(movement, lines);
@@ -267,7 +267,7 @@ class JpaWalletPort implements WalletPort {
             throw failure(WalletPort.Error.OPERATION_CONFLICT);
         }
         var available = walletAccount(wallet.id(), LedgerAccountEntity.Kind.AVAILABLE);
-        var feeIncome = lockFeeIncome();
+        var feeIncome = feeIncome();
         var movement = new FinancialMovementEntity(UUID.randomUUID(), posting.key().value(), wallet.id(),
                 FinancialMovementEntity.Kind.COMMISSION, null, posting.paymentId().value(), null, now());
         persistMovement(movement, List.of(
@@ -555,15 +555,22 @@ class JpaWalletPort implements WalletPort {
     }
 
     private LedgerAccountEntity billerPayable(String billerCode) {
-        lockFeeIncome();
         var code = "BILLER_PAYABLE." + UUID.nameUUIDFromBytes(billerCode.getBytes(StandardCharsets.UTF_8));
+        var existing = ledgerAccounts.findBySystemCodeAndKind(code, LedgerAccountEntity.Kind.BILLER_PAYABLE);
+        if (existing.isPresent()) {
+            return existing.orElseThrow();
+        }
+        // Serialize only first-use creation. Re-read after acquiring the shared creation lock.
+        ledgerAccounts.lockSystemAccount(FEE_INCOME_CODE)
+                .orElseThrow(() -> new IllegalStateException("Required FEE_INCOME account is missing"));
         return ledgerAccounts.findBySystemCodeAndKind(code, LedgerAccountEntity.Kind.BILLER_PAYABLE)
                 .orElseGet(() -> ledgerAccounts.saveAndFlush(new LedgerAccountEntity(UUID.randomUUID(), null,
                         LedgerAccountEntity.Kind.BILLER_PAYABLE, code)));
     }
 
-    private LedgerAccountEntity lockFeeIncome() {
-        return ledgerAccounts.lockSystemAccount(FEE_INCOME_CODE)
+    private LedgerAccountEntity feeIncome() {
+        // The bucket identity is immutable. Postings append entries, never read-modify-write a shared balance.
+        return ledgerAccounts.findBySystemCodeAndKind(FEE_INCOME_CODE, LedgerAccountEntity.Kind.FEE_INCOME)
                 .orElseThrow(() -> new IllegalStateException("Required FEE_INCOME account is missing"));
     }
 
