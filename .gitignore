@@ -29,6 +29,9 @@ build/
 !**/src/main/**/build/
 !**/src/test/**/build/
 
+__pycache__/
+*.pyc
+
 ### VS Code ###
 .vscode/
 
@@ -36,3 +39,4 @@ build/
 .env
 .env.*
 !.env.example
+/.deployment-host/

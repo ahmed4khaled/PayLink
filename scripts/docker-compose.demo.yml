@@ -1,0 +1,17 @@
+# Use only with scripts/demo.py in a disposable project.
+services:
+  api:
+    environment:
+      MANAGEMENT_ENDPOINT_HEALTH_SHOW_DETAILS: always
+      MANAGEMENT_ENDPOINT_HEALTH_SHOW_COMPONENTS: always
+  db:
+    ports: !reset []
+  electroco-mock:
+    ports: !override
+      - "127.0.0.1:27981:8081"
+  card-provider-mock:
+    ports: !override
+      - "127.0.0.1:27982:8082"
+  topupnet-mock:
+    environment:
+      TOPUPNET_MOCK_PAYMENT_SCENARIO: ${DEMO_RESULT:-success}

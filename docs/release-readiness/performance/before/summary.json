@@ -1,0 +1,1825 @@
+{
+  "checks": {
+    "payments": 7428,
+    "duplicate_quotes": 0,
+    "duplicate_keys": 0,
+    "wrong_financial_effects": 0,
+    "unbalanced_or_unfinalized_all": 0,
+    "missing_movement_audits_all": 0,
+    "missing_or_unauthorized_admission": 0,
+    "missing_completion_audits": 0,
+    "unexpected_commissions_all": 0,
+    "unexpected_admin_actions_all": 0,
+    "negative_available_all": 0,
+    "incorrect_wallet_buckets_all": 0,
+    "bad_notification_intents": 0,
+    "wrong_provider_identity": 0,
+    "missing_or_mismatched_callbacks": 0,
+    "unresolved": 1,
+    "wrong_history": 0,
+    "missing_attempt": 0,
+    "request_mismatches": 0
+  },
+  "windows": {
+    "prime": {
+      "offer": 12,
+      "seconds": 4,
+      "requests": 48,
+      "dropped": 0,
+      "submitted": 48,
+      "accepted_http": 40,
+      "admitted_db": 48,
+      "completed_cohort": 24,
+      "completed_flow": 24,
+      "completed_total": 48,
+      "failed": 0,
+      "pending": 0,
+      "http_errors": 0,
+      "rejected": 0,
+      "pipeline_end": 24,
+      "drain_s": 120.006,
+      "http_ms": {
+        "p50": 129.289,
+        "p90": 2119.271,
+        "p95": 2166.735,
+        "p99": 2187.275,
+        "maximum": 2187.275,
+        "mean": 769.988,
+        "n": 48
+      },
+      "completion_ms": {
+        "p50": 2080.707,
+        "p90": 120133.047,
+        "p95": 120214.135,
+        "p99": 120555.315,
+        "maximum": 120555.315,
+        "mean": 40787.749,
+        "n": 48
+      },
+      "dispatch_ms": {
+        "p50": 57.227,
+        "p90": 142.265,
+        "p95": 160.955,
+        "p99": 238.367,
+        "maximum": 238.367,
+        "mean": 67.043,
+        "n": 48
+      },
+      "provider_ms": {
+        "ElectroCo": {
+          "p50": 4.589,
+          "p90": 20.36,
+          "p95": 34.634,
+          "p99": 34.634,
+          "maximum": 34.634,
+          "mean": 9.493,
+          "n": 16
+        },
+        "AquaCo": {
+          "p50": 2007.085,
+          "p90": 2019.275,
+          "p95": 2027.367,
+          "p99": 2027.367,
+          "maximum": 2027.367,
+          "mean": 2009.69,
+          "n": 16
+        },
+        "TopUpNet": {
+          "p50": 5.062,
+          "p90": 17.412,
+          "p95": 34.421,
+          "p99": 34.421,
+          "maximum": 34.421,
+          "mean": 8.777,
+          "n": 16
+        }
+      },
+      "callbacks": 0,
+      "recovery": 0,
+      "notifications_sent": 2,
+      "notification_queue": 46,
+      "gc_pause_ms": null,
+      "lock_ms_over_10": {
+        "p50": 10.655,
+        "p90": 10.655,
+        "p95": 10.655,
+        "p99": 10.655,
+        "maximum": 10.655,
+        "mean": 10.655,
+        "n": 1
+      },
+      "db_busy": {
+        "p50": 1,
+        "p90": 2,
+        "p95": 2,
+        "p99": 2,
+        "maximum": 2,
+        "mean": 0.909,
+        "n": 11
+      },
+      "db_connected": {
+        "p50": 10,
+        "p90": 10,
+        "p95": 10,
+        "p99": 10,
+        "maximum": 10,
+        "mean": 10.0,
+        "n": 11
+      },
+      "lock_waiters": {
+        "p50": 0,
+        "p90": 0,
+        "p95": 0,
+        "p99": 0,
+        "maximum": 0,
+        "mean": 0.0,
+        "n": 11
+      },
+      "max_tx_s": 0.088677,
+      "deadlocks_delta": 0,
+      "approx_sql_per_offer": 54.92,
+      "per_second": [
+        4,
+        4,
+        8,
+        8
+      ],
+      "api_cpu_pct": {
+        "p50": 127.283,
+        "p90": 380.247,
+        "p95": 380.247,
+        "p99": 380.247,
+        "maximum": 380.247,
+        "mean": 226.44,
+        "n": 4
+      },
+      "api_mib": {
+        "p50": 3283.0,
+        "p90": 3295.398,
+        "p95": 3295.398,
+        "p99": 3295.398,
+        "maximum": 3295.398,
+        "mean": 3273.517,
+        "n": 4
+      },
+      "db_cpu_pct": {
+        "p50": 20.761,
+        "p90": 58.464,
+        "p95": 58.464,
+        "p99": 58.464,
+        "maximum": 58.464,
+        "mean": 31.181,
+        "n": 4
+      },
+      "db_mib": {
+        "p50": 191.023,
+        "p90": 196.773,
+        "p95": 196.773,
+        "p99": 196.773,
+        "maximum": 196.773,
+        "mean": 191.328,
+        "n": 4
+      }
+    },
+    "ElectroCo": {
+      "offer": 40,
+      "seconds": 8,
+      "requests": 320,
+      "dropped": 0,
+      "submitted": 320,
+      "accepted_http": 319,
+      "admitted_db": 320,
+      "completed_cohort": 319,
+      "completed_flow": 327,
+      "completed_total": 320,
+      "failed": 0,
+      "pending": 0,
+      "http_errors": 0,
+      "rejected": 0,
+      "pipeline_end": 17,
+      "drain_s": 0.002,
+      "http_ms": {
+        "p50": 37.21,
+        "p90": 47.792,
+        "p95": 50.916,
+        "p99": 66.127,
+        "maximum": 84.281,
+        "mean": 38.261,
+        "n": 320
+      },
+      "completion_ms": {
+        "p50": 34.248,
+        "p90": 44.636,
+        "p95": 47.274,
+        "p99": 63.35,
+        "maximum": 81.259,
+        "mean": 35.428,
+        "n": 320
+      },
+      "dispatch_ms": {
+        "p50": 19.465,
+        "p90": 25.973,
+        "p95": 27.624,
+        "p99": 34.802,
+        "maximum": 52.154,
+        "mean": 20.399,
+        "n": 320
+      },
+      "provider_ms": {
+        "ElectroCo": {
+          "p50": 3.292,
+          "p90": 4.041,
+          "p95": 4.469,
+          "p99": 5.177,
+          "maximum": 6.784,
+          "mean": 3.375,
+          "n": 320
+        },
+        "AquaCo": null,
+        "TopUpNet": null
+      },
+      "callbacks": 0,
+      "recovery": 0,
+      "notifications_sent": 4,
+      "notification_queue": 696,
+      "gc_pause_ms": {
+        "p50": 6.217,
+        "p90": 25.65,
+        "p95": 25.65,
+        "p99": 25.65,
+        "maximum": 25.65,
+        "mean": 9.868,
+        "n": 4
+      },
+      "lock_ms_over_10": {
+        "p50": 11.368,
+        "p90": 11.368,
+        "p95": 11.368,
+        "p99": 11.368,
+        "maximum": 11.368,
+        "mean": 11.368,
+        "n": 1
+      },
+      "db_busy": {
+        "p50": 1,
+        "p90": 2,
+        "p95": 2,
+        "p99": 2,
+        "maximum": 2,
+        "mean": 1.273,
+        "n": 22
+      },
+      "db_connected": {
+        "p50": 10,
+        "p90": 10,
+        "p95": 10,
+        "p99": 10,
+        "maximum": 10,
+        "mean": 10.0,
+        "n": 22
+      },
+      "lock_waiters": {
+        "p50": 0,
+        "p90": 0,
+        "p95": 0,
+        "p99": 0,
+        "maximum": 0,
+        "mean": 0.0,
+        "n": 22
+      },
+      "max_tx_s": 0.014936,
+      "deadlocks_delta": 0,
+      "approx_sql_per_offer": 69.14,
+      "per_second": [
+        43,
+        44,
+        40,
+        40,
+        40,
+        40,
+        40,
+        40
+      ],
+      "api_cpu_pct": {
+        "p50": 132.803,
+        "p90": 303.216,
+        "p95": 303.216,
+        "p99": 303.216,
+        "maximum": 303.216,
+        "mean": 152.485,
+        "n": 8
+      },
+      "api_mib": {
+        "p50": 3262.789,
+        "p90": 3301.434,
+        "p95": 3301.434,
+        "p99": 3301.434,
+        "maximum": 3301.434,
+        "mean": 3266.165,
+        "n": 8
+      },
+      "db_cpu_pct": {
+        "p50": 51.061,
+        "p90": 65.237,
+        "p95": 65.237,
+        "p99": 65.237,
+        "maximum": 65.237,
+        "mean": 53.602,
+        "n": 8
+      },
+      "db_mib": {
+        "p50": 203.492,
+        "p90": 208.465,
+        "p95": 208.465,
+        "p99": 208.465,
+        "maximum": 208.465,
+        "mean": 204.079,
+        "n": 8
+      }
+    },
+    "AquaCo": {
+      "offer": 40,
+      "seconds": 8,
+      "requests": 320,
+      "dropped": 0,
+      "submitted": 320,
+      "accepted_http": 239,
+      "admitted_db": 320,
+      "completed_cohort": 239,
+      "completed_flow": 240,
+      "completed_total": 320,
+      "failed": 0,
+      "pending": 0,
+      "http_errors": 0,
+      "rejected": 0,
+      "pipeline_end": 97,
+      "drain_s": 2.004,
+      "http_ms": {
+        "p50": 2041.363,
+        "p90": 2107.74,
+        "p95": 2123.818,
+        "p99": 2158.502,
+        "maximum": 2183.621,
+        "mean": 2057.647,
+        "n": 320
+      },
+      "completion_ms": {
+        "p50": 2037.648,
+        "p90": 2101.239,
+        "p95": 2115.207,
+        "p99": 2135.772,
+        "maximum": 2160.195,
+        "mean": 2052.515,
+        "n": 320
+      },
+      "dispatch_ms": {
+        "p50": 19.666,
+        "p90": 58.652,
+        "p95": 72.602,
+        "p99": 94.933,
+        "maximum": 105.689,
+        "mean": 27.843,
+        "n": 320
+      },
+      "provider_ms": {
+        "ElectroCo": null,
+        "AquaCo": {
+          "p50": 2004.302,
+          "p90": 2011.853,
+          "p95": 2017.73,
+          "p99": 2031.853,
+          "maximum": 2044.901,
+          "mean": 2006.399,
+          "n": 320
+        },
+        "TopUpNet": null
+      },
+      "callbacks": 0,
+      "recovery": 0,
+      "notifications_sent": 4,
+      "notification_queue": 1172,
+      "gc_pause_ms": null,
+      "lock_ms_over_10": {
+        "p50": 22.757,
+        "p90": 53.544,
+        "p95": 56.966,
+        "p99": 61.335,
+        "maximum": 61.335,
+        "mean": 27.431,
+        "n": 62
+      },
+      "db_busy": {
+        "p50": 1,
+        "p90": 3,
+        "p95": 4,
+        "p99": 8,
+        "maximum": 8,
+        "mean": 1.565,
+        "n": 23
+      },
+      "db_connected": {
+        "p50": 10,
+        "p90": 10,
+        "p95": 10,
+        "p99": 10,
+        "maximum": 10,
+        "mean": 10.0,
+        "n": 23
+      },
+      "lock_waiters": {
+        "p50": 0,
+        "p90": 1,
+        "p95": 1,
+        "p99": 3,
+        "maximum": 3,
+        "mean": 0.217,
+        "n": 23
+      },
+      "max_tx_s": 0.098802,
+      "deadlocks_delta": 0,
+      "approx_sql_per_offer": 64.24,
+      "per_second": [
+        1,
+        0,
+        38,
+        38,
+        39,
+        44,
+        37,
+        43
+      ],
+      "api_cpu_pct": {
+        "p50": 83.416,
+        "p90": 155.028,
+        "p95": 155.028,
+        "p99": 155.028,
+        "maximum": 155.028,
+        "mean": 91.789,
+        "n": 8
+      },
+      "api_mib": {
+        "p50": 3264.379,
+        "p90": 3265.449,
+        "p95": 3265.449,
+        "p99": 3265.449,
+        "maximum": 3265.449,
+        "mean": 3264.484,
+        "n": 8
+      },
+      "db_cpu_pct": {
+        "p50": 49.248,
+        "p90": 97.799,
+        "p95": 97.799,
+        "p99": 97.799,
+        "maximum": 97.799,
+        "mean": 55.559,
+        "n": 8
+      },
+      "db_mib": {
+        "p50": 210.277,
+        "p90": 213.312,
+        "p95": 213.312,
+        "p99": 213.312,
+        "maximum": 213.312,
+        "mean": 210.994,
+        "n": 8
+      }
+    },
+    "TopUpNet": {
+      "offer": 40,
+      "seconds": 8,
+      "requests": 320,
+      "dropped": 0,
+      "submitted": 320,
+      "accepted_http": 320,
+      "admitted_db": 320,
+      "completed_cohort": 0,
+      "completed_flow": 81,
+      "completed_total": 320,
+      "failed": 0,
+      "pending": 0,
+      "http_errors": 0,
+      "rejected": 0,
+      "pipeline_end": 336,
+      "drain_s": 120.008,
+      "http_ms": {
+        "p50": 23.248,
+        "p90": 28.828,
+        "p95": 31.214,
+        "p99": 34.166,
+        "maximum": 50.686,
+        "mean": 24.316,
+        "n": 320
+      },
+      "completion_ms": {
+        "p50": 120035.403,
+        "p90": 120121.869,
+        "p95": 120170.628,
+        "p99": 120238.842,
+        "maximum": 120260.114,
+        "mean": 120058.852,
+        "n": 320
+      },
+      "dispatch_ms": {
+        "p50": 15.1,
+        "p90": 19.178,
+        "p95": 21.029,
+        "p99": 24.237,
+        "maximum": 40.587,
+        "mean": 15.98,
+        "n": 320
+      },
+      "provider_ms": {
+        "ElectroCo": null,
+        "AquaCo": null,
+        "TopUpNet": {
+          "p50": 3.08,
+          "p90": 3.699,
+          "p95": 4.011,
+          "p99": 4.59,
+          "maximum": 5.125,
+          "mean": 3.167,
+          "n": 320
+        }
+      },
+      "callbacks": 0,
+      "recovery": 0,
+      "notifications_sent": 4,
+      "notification_queue": 1330,
+      "gc_pause_ms": null,
+      "lock_ms_over_10": null,
+      "db_busy": {
+        "p50": 1,
+        "p90": 1,
+        "p95": 1,
+        "p99": 2,
+        "maximum": 2,
+        "mean": 0.818,
+        "n": 22
+      },
+      "db_connected": {
+        "p50": 10,
+        "p90": 10,
+        "p95": 10,
+        "p99": 10,
+        "maximum": 10,
+        "mean": 10.0,
+        "n": 22
+      },
+      "lock_waiters": {
+        "p50": 0,
+        "p90": 0,
+        "p95": 0,
+        "p99": 0,
+        "maximum": 0,
+        "mean": 0.0,
+        "n": 22
+      },
+      "max_tx_s": 0.010266,
+      "deadlocks_delta": 0,
+      "approx_sql_per_offer": 51.78,
+      "per_second": [
+        40,
+        40,
+        1,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "api_cpu_pct": {
+        "p50": 52.317,
+        "p90": 110.81,
+        "p95": 110.81,
+        "p99": 110.81,
+        "maximum": 110.81,
+        "mean": 68.572,
+        "n": 8
+      },
+      "api_mib": {
+        "p50": 3266.215,
+        "p90": 3266.586,
+        "p95": 3266.586,
+        "p99": 3266.586,
+        "maximum": 3266.586,
+        "mean": 3266.188,
+        "n": 8
+      },
+      "db_cpu_pct": {
+        "p50": 30.244,
+        "p90": 69.481,
+        "p95": 69.481,
+        "p99": 69.481,
+        "maximum": 69.481,
+        "mean": 39.412,
+        "n": 8
+      },
+      "db_mib": {
+        "p50": 232.469,
+        "p90": 233.605,
+        "p95": 233.605,
+        "p99": 233.605,
+        "maximum": 233.605,
+        "mean": 228.025,
+        "n": 8
+      }
+    },
+    "step10": {
+      "offer": 10,
+      "seconds": 12,
+      "requests": 120,
+      "dropped": 0,
+      "submitted": 120,
+      "accepted_http": 113,
+      "admitted_db": 120,
+      "completed_cohort": 73,
+      "completed_flow": 73,
+      "completed_total": 120,
+      "failed": 0,
+      "pending": 0,
+      "http_errors": 0,
+      "rejected": 0,
+      "pipeline_end": 383,
+      "drain_s": 119.958,
+      "http_ms": {
+        "p50": 97.965,
+        "p90": 2093.905,
+        "p95": 2107.871,
+        "p99": 2135.559,
+        "maximum": 2166.701,
+        "mean": 732.688,
+        "n": 120
+      },
+      "completion_ms": {
+        "p50": 2058.023,
+        "p90": 120089.306,
+        "p95": 120104.761,
+        "p99": 120135.933,
+        "maximum": 120137.811,
+        "mean": 40736.114,
+        "n": 120
+      },
+      "dispatch_ms": {
+        "p50": 23.275,
+        "p90": 72.017,
+        "p95": 73.297,
+        "p99": 80.388,
+        "maximum": 80.778,
+        "mean": 38.458,
+        "n": 120
+      },
+      "provider_ms": {
+        "ElectroCo": {
+          "p50": 3.883,
+          "p90": 9.575,
+          "p95": 9.763,
+          "p99": 11.253,
+          "maximum": 11.253,
+          "mean": 5.217,
+          "n": 40
+        },
+        "AquaCo": {
+          "p50": 2005.866,
+          "p90": 2011.115,
+          "p95": 2011.862,
+          "p99": 2013.266,
+          "maximum": 2013.266,
+          "mean": 2007.494,
+          "n": 40
+        },
+        "TopUpNet": {
+          "p50": 4.303,
+          "p90": 10.093,
+          "p95": 10.391,
+          "p99": 11.015,
+          "maximum": 11.015,
+          "mean": 5.856,
+          "n": 40
+        }
+      },
+      "callbacks": 0,
+      "recovery": 0,
+      "notifications_sent": 6,
+      "notification_queue": 1470,
+      "gc_pause_ms": null,
+      "lock_ms_over_10": {
+        "p50": 21.057,
+        "p90": 31.981,
+        "p95": 31.981,
+        "p99": 31.981,
+        "maximum": 31.981,
+        "mean": 20.522,
+        "n": 7
+      },
+      "db_busy": {
+        "p50": 1,
+        "p90": 1,
+        "p95": 2,
+        "p99": 3,
+        "maximum": 3,
+        "mean": 0.647,
+        "n": 34
+      },
+      "db_connected": {
+        "p50": 10,
+        "p90": 10,
+        "p95": 10,
+        "p99": 10,
+        "maximum": 10,
+        "mean": 10.0,
+        "n": 34
+      },
+      "lock_waiters": {
+        "p50": 0,
+        "p90": 0,
+        "p95": 0,
+        "p99": 0,
+        "maximum": 0,
+        "mean": 0.0,
+        "n": 34
+      },
+      "max_tx_s": 0.045054,
+      "deadlocks_delta": 0,
+      "approx_sql_per_offer": 62.72,
+      "per_second": [
+        4,
+        3,
+        6,
+        7,
+        7,
+        6,
+        7,
+        7,
+        6,
+        6,
+        8,
+        6
+      ],
+      "api_cpu_pct": {
+        "p50": 33.776,
+        "p90": 56.131,
+        "p95": 56.332,
+        "p99": 56.332,
+        "maximum": 56.332,
+        "mean": 37.867,
+        "n": 12
+      },
+      "api_mib": {
+        "p50": 3266.492,
+        "p90": 3266.812,
+        "p95": 3266.961,
+        "p99": 3266.961,
+        "maximum": 3266.961,
+        "mean": 3266.484,
+        "n": 12
+      },
+      "db_cpu_pct": {
+        "p50": 27.413,
+        "p90": 32.743,
+        "p95": 40.144,
+        "p99": 40.144,
+        "maximum": 40.144,
+        "mean": 26.129,
+        "n": 12
+      },
+      "db_mib": {
+        "p50": 234.508,
+        "p90": 235.668,
+        "p95": 235.832,
+        "p99": 235.832,
+        "maximum": 235.832,
+        "mean": 234.684,
+        "n": 12
+      }
+    },
+    "step25": {
+      "offer": 25,
+      "seconds": 12,
+      "requests": 300,
+      "dropped": 0,
+      "submitted": 300,
+      "accepted_http": 283,
+      "admitted_db": 300,
+      "completed_cohort": 183,
+      "completed_flow": 190,
+      "completed_total": 300,
+      "failed": 0,
+      "pending": 0,
+      "http_errors": 0,
+      "rejected": 0,
+      "pipeline_end": 493,
+      "drain_s": 119.995,
+      "http_ms": {
+        "p50": 52.899,
+        "p90": 2068.683,
+        "p95": 2086.362,
+        "p99": 2106.747,
+        "maximum": 2192.339,
+        "mean": 717.044,
+        "n": 300
+      },
+      "completion_ms": {
+        "p50": 2040.994,
+        "p90": 120074.074,
+        "p95": 120084.758,
+        "p99": 120106.353,
+        "maximum": 120137.188,
+        "mean": 40719.596,
+        "n": 300
+      },
+      "dispatch_ms": {
+        "p50": 20.15,
+        "p90": 62.495,
+        "p95": 69.279,
+        "p99": 73.012,
+        "maximum": 76.28,
+        "mean": 27.758,
+        "n": 300
+      },
+      "provider_ms": {
+        "ElectroCo": {
+          "p50": 3.505,
+          "p90": 8.227,
+          "p95": 10.972,
+          "p99": 16.571,
+          "maximum": 17.705,
+          "mean": 4.622,
+          "n": 100
+        },
+        "AquaCo": {
+          "p50": 2004.694,
+          "p90": 2008.977,
+          "p95": 2010.581,
+          "p99": 2011.792,
+          "maximum": 2042.816,
+          "mean": 2005.903,
+          "n": 100
+        },
+        "TopUpNet": {
+          "p50": 3.748,
+          "p90": 8.823,
+          "p95": 10.782,
+          "p99": 27.678,
+          "maximum": 59.72,
+          "mean": 5.268,
+          "n": 100
+        }
+      },
+      "callbacks": 0,
+      "recovery": 0,
+      "notifications_sent": 6,
+      "notification_queue": 1844,
+      "gc_pause_ms": null,
+      "lock_ms_over_10": {
+        "p50": 11.507,
+        "p90": 15.349,
+        "p95": 15.349,
+        "p99": 15.349,
+        "maximum": 15.349,
+        "mean": 12.153,
+        "n": 6
+      },
+      "db_busy": {
+        "p50": 1,
+        "p90": 2,
+        "p95": 3,
+        "p99": 3,
+        "maximum": 3,
+        "mean": 0.848,
+        "n": 33
+      },
+      "db_connected": {
+        "p50": 10,
+        "p90": 10,
+        "p95": 10,
+        "p99": 10,
+        "maximum": 10,
+        "mean": 10.0,
+        "n": 33
+      },
+      "lock_waiters": {
+        "p50": 0,
+        "p90": 0,
+        "p95": 0,
+        "p99": 0,
+        "maximum": 0,
+        "mean": 0.0,
+        "n": 33
+      },
+      "max_tx_s": 0.041217,
+      "deadlocks_delta": 0,
+      "approx_sql_per_offer": 61.39,
+      "per_second": [
+        12,
+        12,
+        16,
+        17,
+        17,
+        15,
+        17,
+        17,
+        17,
+        16,
+        18,
+        16
+      ],
+      "api_cpu_pct": {
+        "p50": 51.452,
+        "p90": 101.829,
+        "p95": 106.953,
+        "p99": 106.953,
+        "maximum": 106.953,
+        "mean": 60.505,
+        "n": 12
+      },
+      "api_mib": {
+        "p50": 3268.723,
+        "p90": 3269.445,
+        "p95": 3269.758,
+        "p99": 3269.758,
+        "maximum": 3269.758,
+        "mean": 3268.366,
+        "n": 12
+      },
+      "db_cpu_pct": {
+        "p50": 33.929,
+        "p90": 71.713,
+        "p95": 83.087,
+        "p99": 83.087,
+        "maximum": 83.087,
+        "mean": 44.222,
+        "n": 12
+      },
+      "db_mib": {
+        "p50": 237.52,
+        "p90": 239.914,
+        "p95": 240.055,
+        "p99": 240.055,
+        "maximum": 240.055,
+        "mean": 237.955,
+        "n": 12
+      }
+    },
+    "step50": {
+      "offer": 50,
+      "seconds": 12,
+      "requests": 600,
+      "dropped": 0,
+      "submitted": 600,
+      "accepted_http": 565,
+      "admitted_db": 600,
+      "completed_cohort": 366,
+      "completed_flow": 383,
+      "completed_total": 600,
+      "failed": 0,
+      "pending": 0,
+      "http_errors": 0,
+      "rejected": 0,
+      "pipeline_end": 710,
+      "drain_s": 120.01,
+      "http_ms": {
+        "p50": 30.287,
+        "p90": 2033.635,
+        "p95": 2036.093,
+        "p99": 2042.772,
+        "maximum": 2081.827,
+        "mean": 696.532,
+        "n": 600
+      },
+      "completion_ms": {
+        "p50": 2029.081,
+        "p90": 120046.612,
+        "p95": 120071.428,
+        "p99": 120101.428,
+        "maximum": 120142.743,
+        "mean": 40701.885,
+        "n": 600
+      },
+      "dispatch_ms": {
+        "p50": 15.316,
+        "p90": 20.058,
+        "p95": 21.399,
+        "p99": 39.245,
+        "maximum": 71.203,
+        "mean": 16.602,
+        "n": 600
+      },
+      "provider_ms": {
+        "ElectroCo": {
+          "p50": 2.813,
+          "p90": 3.74,
+          "p95": 4.16,
+          "p99": 5.428,
+          "maximum": 7.426,
+          "mean": 3.022,
+          "n": 200
+        },
+        "AquaCo": {
+          "p50": 2003.729,
+          "p90": 2004.654,
+          "p95": 2004.854,
+          "p99": 2005.527,
+          "maximum": 2007.681,
+          "mean": 2003.885,
+          "n": 200
+        },
+        "TopUpNet": {
+          "p50": 3.134,
+          "p90": 4.091,
+          "p95": 4.386,
+          "p99": 5.392,
+          "maximum": 8.961,
+          "mean": 3.305,
+          "n": 200
+        }
+      },
+      "callbacks": 0,
+      "recovery": 0,
+      "notifications_sent": 6,
+      "notification_queue": 2604,
+      "gc_pause_ms": null,
+      "lock_ms_over_10": {
+        "p50": 10.386,
+        "p90": 11.277,
+        "p95": 11.277,
+        "p99": 11.277,
+        "maximum": 11.277,
+        "mean": 10.831,
+        "n": 2
+      },
+      "db_busy": {
+        "p50": 1,
+        "p90": 2,
+        "p95": 2,
+        "p99": 2,
+        "maximum": 2,
+        "mean": 1.088,
+        "n": 34
+      },
+      "db_connected": {
+        "p50": 10,
+        "p90": 10,
+        "p95": 10,
+        "p99": 10,
+        "maximum": 10,
+        "mean": 10.0,
+        "n": 34
+      },
+      "lock_waiters": {
+        "p50": 0,
+        "p90": 0,
+        "p95": 0,
+        "p99": 0,
+        "maximum": 0,
+        "mean": 0.0,
+        "n": 34
+      },
+      "max_tx_s": 0.010454,
+      "deadlocks_delta": 0,
+      "approx_sql_per_offer": 62.46,
+      "per_second": [
+        26,
+        24,
+        33,
+        34,
+        33,
+        33,
+        34,
+        33,
+        33,
+        34,
+        33,
+        33
+      ],
+      "api_cpu_pct": {
+        "p50": 69.79,
+        "p90": 79.231,
+        "p95": 98.616,
+        "p99": 98.616,
+        "maximum": 98.616,
+        "mean": 70.871,
+        "n": 12
+      },
+      "api_mib": {
+        "p50": 3271.293,
+        "p90": 3272.641,
+        "p95": 3272.656,
+        "p99": 3272.656,
+        "maximum": 3272.656,
+        "mean": 3271.294,
+        "n": 12
+      },
+      "db_cpu_pct": {
+        "p50": 47.401,
+        "p90": 55.261,
+        "p95": 64.044,
+        "p99": 64.044,
+        "maximum": 64.044,
+        "mean": 49.894,
+        "n": 12
+      },
+      "db_mib": {
+        "p50": 243.469,
+        "p90": 263.695,
+        "p95": 264.203,
+        "p99": 264.203,
+        "maximum": 264.203,
+        "mean": 246.791,
+        "n": 12
+      }
+    },
+    "step75": {
+      "offer": 75,
+      "seconds": 12,
+      "requests": 900,
+      "dropped": 0,
+      "submitted": 900,
+      "accepted_http": 848,
+      "admitted_db": 899,
+      "completed_cohort": 549,
+      "completed_flow": 583,
+      "completed_total": 900,
+      "failed": 0,
+      "pending": 0,
+      "http_errors": 0,
+      "rejected": 0,
+      "pipeline_end": 1026,
+      "drain_s": 120.022,
+      "http_ms": {
+        "p50": 32.499,
+        "p90": 2036.903,
+        "p95": 2039.264,
+        "p99": 2044.016,
+        "maximum": 2063.856,
+        "mean": 698.13,
+        "n": 900
+      },
+      "completion_ms": {
+        "p50": 2031.302,
+        "p90": 120049.721,
+        "p95": 120064.589,
+        "p99": 120118.139,
+        "maximum": 120136.583,
+        "mean": 40703.75,
+        "n": 900
+      },
+      "dispatch_ms": {
+        "p50": 16.605,
+        "p90": 21.838,
+        "p95": 22.783,
+        "p99": 24.846,
+        "maximum": 26.925,
+        "mean": 17.587,
+        "n": 900
+      },
+      "provider_ms": {
+        "ElectroCo": {
+          "p50": 3.022,
+          "p90": 3.864,
+          "p95": 4.343,
+          "p99": 4.913,
+          "maximum": 5.833,
+          "mean": 3.149,
+          "n": 300
+        },
+        "AquaCo": {
+          "p50": 2004.175,
+          "p90": 2005.049,
+          "p95": 2005.477,
+          "p99": 2006.322,
+          "maximum": 2007.791,
+          "mean": 2004.293,
+          "n": 300
+        },
+        "TopUpNet": {
+          "p50": 3.338,
+          "p90": 4.261,
+          "p95": 4.613,
+          "p99": 5.779,
+          "maximum": 6.344,
+          "mean": 3.496,
+          "n": 300
+        }
+      },
+      "callbacks": 0,
+      "recovery": 0,
+      "notifications_sent": 6,
+      "notification_queue": 3764,
+      "gc_pause_ms": {
+        "p50": 7.065,
+        "p90": 7.065,
+        "p95": 7.065,
+        "p99": 7.065,
+        "maximum": 7.065,
+        "mean": 7.065,
+        "n": 1
+      },
+      "lock_ms_over_10": {
+        "p50": 10.106,
+        "p90": 10.106,
+        "p95": 10.106,
+        "p99": 10.106,
+        "maximum": 10.106,
+        "mean": 10.106,
+        "n": 1
+      },
+      "db_busy": {
+        "p50": 2,
+        "p90": 3,
+        "p95": 4,
+        "p99": 4,
+        "maximum": 4,
+        "mean": 1.912,
+        "n": 34
+      },
+      "db_connected": {
+        "p50": 10,
+        "p90": 10,
+        "p95": 10,
+        "p99": 11,
+        "maximum": 11,
+        "mean": 10.029,
+        "n": 34
+      },
+      "lock_waiters": {
+        "p50": 0,
+        "p90": 0,
+        "p95": 0,
+        "p99": 1,
+        "maximum": 1,
+        "mean": 0.029,
+        "n": 34
+      },
+      "max_tx_s": 0.096756,
+      "deadlocks_delta": 0,
+      "approx_sql_per_offer": 62.61,
+      "per_second": [
+        42,
+        42,
+        49,
+        50,
+        50,
+        50,
+        50,
+        50,
+        49,
+        51,
+        50,
+        50
+      ],
+      "api_cpu_pct": {
+        "p50": 104.375,
+        "p90": 117.691,
+        "p95": 119.113,
+        "p99": 119.113,
+        "maximum": 119.113,
+        "mean": 105.949,
+        "n": 12
+      },
+      "api_mib": {
+        "p50": 3274.066,
+        "p90": 3275.812,
+        "p95": 3276.121,
+        "p99": 3276.121,
+        "maximum": 3276.121,
+        "mean": 3274.445,
+        "n": 12
+      },
+      "db_cpu_pct": {
+        "p50": 75.607,
+        "p90": 106.444,
+        "p95": 111.776,
+        "p99": 111.776,
+        "maximum": 111.776,
+        "mean": 80.991,
+        "n": 12
+      },
+      "db_mib": {
+        "p50": 271.332,
+        "p90": 275.43,
+        "p95": 276.926,
+        "p99": 276.926,
+        "maximum": 276.926,
+        "mean": 271.202,
+        "n": 12
+      }
+    },
+    "step100": {
+      "offer": 100,
+      "seconds": 12,
+      "requests": 1200,
+      "dropped": 0,
+      "submitted": 1200,
+      "accepted_http": 1123,
+      "admitted_db": 1195,
+      "completed_cohort": 727,
+      "completed_flow": 778,
+      "completed_total": 1200,
+      "failed": 0,
+      "pending": 0,
+      "http_errors": 0,
+      "rejected": 0,
+      "pipeline_end": 1444,
+      "drain_s": 120.131,
+      "http_ms": {
+        "p50": 33.842,
+        "p90": 2041.752,
+        "p95": 2119.749,
+        "p99": 2219.403,
+        "maximum": 2402.5,
+        "mean": 708.544,
+        "n": 1200
+      },
+      "completion_ms": {
+        "p50": 2034.788,
+        "p90": 120139.079,
+        "p95": 120212.821,
+        "p99": 120303.031,
+        "maximum": 120333.083,
+        "mean": 40732.806,
+        "n": 1200
+      },
+      "dispatch_ms": {
+        "p50": 16.505,
+        "p90": 21.934,
+        "p95": 23.696,
+        "p99": 44.874,
+        "maximum": 114.899,
+        "mean": 18.232,
+        "n": 1200
+      },
+      "provider_ms": {
+        "ElectroCo": {
+          "p50": 2.721,
+          "p90": 4.023,
+          "p95": 4.472,
+          "p99": 8.656,
+          "maximum": 26.521,
+          "mean": 3.166,
+          "n": 400
+        },
+        "AquaCo": {
+          "p50": 2003.841,
+          "p90": 2005.543,
+          "p95": 2007.277,
+          "p99": 2018.411,
+          "maximum": 2046.079,
+          "mean": 2004.542,
+          "n": 400
+        },
+        "TopUpNet": {
+          "p50": 2.986,
+          "p90": 4.186,
+          "p95": 4.785,
+          "p99": 10.643,
+          "maximum": 21.46,
+          "mean": 3.382,
+          "n": 400
+        }
+      },
+      "callbacks": 0,
+      "recovery": 0,
+      "notifications_sent": 6,
+      "notification_queue": 5314,
+      "gc_pause_ms": null,
+      "lock_ms_over_10": {
+        "p50": 11.495,
+        "p90": 20.324,
+        "p95": 23.715,
+        "p99": 35.03,
+        "maximum": 35.03,
+        "mean": 14.022,
+        "n": 21
+      },
+      "db_busy": {
+        "p50": 3,
+        "p90": 4,
+        "p95": 4,
+        "p99": 4,
+        "maximum": 4,
+        "mean": 2.727,
+        "n": 33
+      },
+      "db_connected": {
+        "p50": 10,
+        "p90": 10,
+        "p95": 10,
+        "p99": 10,
+        "maximum": 10,
+        "mean": 10.0,
+        "n": 33
+      },
+      "lock_waiters": {
+        "p50": 0,
+        "p90": 1,
+        "p95": 1,
+        "p99": 1,
+        "maximum": 1,
+        "mean": 0.182,
+        "n": 33
+      },
+      "max_tx_s": 0.015984,
+      "deadlocks_delta": 0,
+      "approx_sql_per_offer": 60.88,
+      "per_second": [
+        58,
+        58,
+        67,
+        67,
+        66,
+        67,
+        67,
+        66,
+        67,
+        66,
+        67,
+        62
+      ],
+      "api_cpu_pct": {
+        "p50": 138.784,
+        "p90": 144.003,
+        "p95": 168.025,
+        "p99": 168.025,
+        "maximum": 168.025,
+        "mean": 137.283,
+        "n": 12
+      },
+      "api_mib": {
+        "p50": 3280.324,
+        "p90": 3282.477,
+        "p95": 3282.824,
+        "p99": 3282.824,
+        "maximum": 3282.824,
+        "mean": 3280.494,
+        "n": 12
+      },
+      "db_cpu_pct": {
+        "p50": 103.453,
+        "p90": 118.287,
+        "p95": 118.431,
+        "p99": 118.431,
+        "maximum": 118.431,
+        "mean": 105.897,
+        "n": 12
+      },
+      "db_mib": {
+        "p50": 300.746,
+        "p90": 306.922,
+        "p95": 309.121,
+        "p99": 309.121,
+        "maximum": 309.121,
+        "mean": 300.383,
+        "n": 12
+      }
+    },
+    "step125": {
+      "offer": 125,
+      "seconds": 12,
+      "requests": 1500,
+      "dropped": 0,
+      "submitted": 1500,
+      "accepted_http": 1413,
+      "admitted_db": 1499,
+      "completed_cohort": 914,
+      "completed_flow": 987,
+      "completed_total": 1500,
+      "failed": 0,
+      "pending": 0,
+      "http_errors": 0,
+      "rejected": 0,
+      "pipeline_end": 1961,
+      "drain_s": 121.791,
+      "http_ms": {
+        "p50": 123.406,
+        "p90": 2101.598,
+        "p95": 2153.278,
+        "p99": 2354.231,
+        "maximum": 2480.194,
+        "mean": 762.584,
+        "n": 1500
+      },
+      "completion_ms": {
+        "p50": 2068.497,
+        "p90": 122014.026,
+        "p95": 122358.803,
+        "p99": 122679.899,
+        "maximum": 122751.846,
+        "mean": 41154.993,
+        "n": 1500
+      },
+      "dispatch_ms": {
+        "p50": 23.073,
+        "p90": 124.829,
+        "p95": 182.73,
+        "p99": 299.714,
+        "maximum": 457.471,
+        "mean": 49.951,
+        "n": 1500
+      },
+      "provider_ms": {
+        "ElectroCo": {
+          "p50": 3.677,
+          "p90": 5.7,
+          "p95": 7.153,
+          "p99": 14.886,
+          "maximum": 32.529,
+          "mean": 4.268,
+          "n": 500
+        },
+        "AquaCo": {
+          "p50": 2004.801,
+          "p90": 2006.964,
+          "p95": 2009.156,
+          "p99": 2022.574,
+          "maximum": 2051.606,
+          "mean": 2005.594,
+          "n": 500
+        },
+        "TopUpNet": {
+          "p50": 3.685,
+          "p90": 5.734,
+          "p95": 7.114,
+          "p99": 14.534,
+          "maximum": 26.831,
+          "mean": 4.323,
+          "n": 500
+        }
+      },
+      "callbacks": 0,
+      "recovery": 0,
+      "notifications_sent": 6,
+      "notification_queue": 7282,
+      "gc_pause_ms": {
+        "p50": 9.685,
+        "p90": 9.685,
+        "p95": 9.685,
+        "p99": 9.685,
+        "maximum": 9.685,
+        "mean": 9.685,
+        "n": 1
+      },
+      "lock_ms_over_10": {
+        "p50": 21.015,
+        "p90": 57.221,
+        "p95": 63.579,
+        "p99": 79.108,
+        "maximum": 113.787,
+        "mean": 29.549,
+        "n": 1007
+      },
+      "db_busy": {
+        "p50": 7,
+        "p90": 10,
+        "p95": 10,
+        "p99": 10,
+        "maximum": 10,
+        "mean": 6.853,
+        "n": 34
+      },
+      "db_connected": {
+        "p50": 10,
+        "p90": 10,
+        "p95": 10,
+        "p99": 10,
+        "maximum": 10,
+        "mean": 10.0,
+        "n": 34
+      },
+      "lock_waiters": {
+        "p50": 2,
+        "p90": 6,
+        "p95": 7,
+        "p99": 8,
+        "maximum": 8,
+        "mean": 2.735,
+        "n": 34
+      },
+      "max_tx_s": 0.163991,
+      "deadlocks_delta": 0,
+      "approx_sql_per_offer": 63.49,
+      "per_second": [
+        57,
+        89,
+        72,
+        100,
+        81,
+        88,
+        79,
+        82,
+        88,
+        82,
+        84,
+        85
+      ],
+      "api_cpu_pct": {
+        "p50": 224.89,
+        "p90": 247.516,
+        "p95": 280.928,
+        "p99": 280.928,
+        "maximum": 280.928,
+        "mean": 221.379,
+        "n": 12
+      },
+      "api_mib": {
+        "p50": 3286.508,
+        "p90": 3289.477,
+        "p95": 3289.84,
+        "p99": 3289.84,
+        "maximum": 3289.84,
+        "mean": 3286.828,
+        "n": 12
+      },
+      "db_cpu_pct": {
+        "p50": 182.873,
+        "p90": 202.648,
+        "p95": 204.624,
+        "p99": 204.624,
+        "maximum": 204.624,
+        "mean": 179.365,
+        "n": 12
+      },
+      "db_mib": {
+        "p50": 338.148,
+        "p90": 363.852,
+        "p95": 381.176,
+        "p99": 381.176,
+        "maximum": 381.176,
+        "mean": 341.874,
+        "n": 12
+      }
+    },
+    "step150": {
+      "offer": 150,
+      "seconds": 12,
+      "requests": 1800,
+      "dropped": 0,
+      "submitted": 1800,
+      "accepted_http": 1604,
+      "admitted_db": 1741,
+      "completed_cohort": 1036,
+      "completed_flow": 1122,
+      "completed_total": 1799,
+      "failed": 0,
+      "pending": 1,
+      "http_errors": 0,
+      "rejected": 0,
+      "pipeline_end": 2581,
+      "drain_s": 120.845,
+      "http_ms": {
+        "p50": 438.483,
+        "p90": 2428.233,
+        "p95": 2542.82,
+        "p99": 2759.69,
+        "maximum": 3488.548,
+        "mean": 960.861,
+        "n": 1800
+      },
+      "completion_ms": {
+        "p50": 2324.337,
+        "p90": 121109.52,
+        "p95": 121523.849,
+        "p99": 121716.828,
+        "maximum": 121794.835,
+        "mean": 41225.448,
+        "n": 1799
+      },
+      "dispatch_ms": {
+        "p50": 142.789,
+        "p90": 402.135,
+        "p95": 517.01,
+        "p99": 728.003,
+        "maximum": 1423.422,
+        "mean": 169.832,
+        "n": 1800
+      },
+      "provider_ms": {
+        "ElectroCo": {
+          "p50": 3.567,
+          "p90": 4.979,
+          "p95": 5.538,
+          "p99": 8.96,
+          "maximum": 14.897,
+          "mean": 3.866,
+          "n": 600
+        },
+        "AquaCo": {
+          "p50": 2004.63,
+          "p90": 2006.065,
+          "p95": 2006.556,
+          "p99": 2008.857,
+          "maximum": 2031.329,
+          "mean": 2001.585,
+          "n": 600
+        },
+        "TopUpNet": {
+          "p50": 3.673,
+          "p90": 5.043,
+          "p95": 5.598,
+          "p99": 6.816,
+          "maximum": 36.102,
+          "mean": 3.977,
+          "n": 600
+        }
+      },
+      "callbacks": 0,
+      "recovery": 0,
+      "notifications_sent": 5,
+      "notification_queue": 9521,
+      "gc_pause_ms": null,
+      "lock_ms_over_10": {
+        "p50": 31.763,
+        "p90": 58.072,
+        "p95": 64.0,
+        "p99": 76.105,
+        "maximum": 85.843,
+        "mean": 31.353,
+        "n": 1353
+      },
+      "db_busy": {
+        "p50": 9,
+        "p90": 10,
+        "p95": 10,
+        "p99": 10,
+        "maximum": 10,
+        "mean": 8.294,
+        "n": 34
+      },
+      "db_connected": {
+        "p50": 10,
+        "p90": 10,
+        "p95": 10,
+        "p99": 10,
+        "maximum": 10,
+        "mean": 10.0,
+        "n": 34
+      },
+      "lock_waiters": {
+        "p50": 4,
+        "p90": 6,
+        "p95": 7,
+        "p99": 7,
+        "maximum": 7,
+        "mean": 4.029,
+        "n": 34
+      },
+      "max_tx_s": 0.096269,
+      "deadlocks_delta": 0,
+      "approx_sql_per_offer": 60.39,
+      "per_second": [
+        91,
+        92,
+        98,
+        97,
+        96,
+        88,
+        90,
+        97,
+        96,
+        98,
+        93,
+        86
+      ],
+      "api_cpu_pct": {
+        "p50": 217.96,
+        "p90": 246.71,
+        "p95": 261.085,
+        "p99": 261.085,
+        "maximum": 261.085,
+        "mean": 224.602,
+        "n": 12
+      },
+      "api_mib": {
+        "p50": 3302.383,
+        "p90": 3310.555,
+        "p95": 3312.25,
+        "p99": 3312.25,
+        "maximum": 3312.25,
+        "mean": 3300.262,
+        "n": 12
+      },
+      "db_cpu_pct": {
+        "p50": 184.397,
+        "p90": 200.744,
+        "p95": 202.555,
+        "p99": 202.555,
+        "maximum": 202.555,
+        "mean": 188.335,
+        "n": 12
+      },
+      "db_mib": {
+        "p50": 391.215,
+        "p90": 421.098,
+        "p95": 423.766,
+        "p99": 423.766,
+        "maximum": 423.766,
+        "mean": 402.179,
+        "n": 12
+      }
+    }
+  },
+  "status": {
+    "COMPLETED": 7427,
+    "UNKNOWN": 1
+  }
+}

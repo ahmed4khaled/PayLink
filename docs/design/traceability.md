@@ -45,7 +45,7 @@ Primary source: the user-provided `PayLink Year Work Project - Student Brief.pdf
 | FR-1 | Register customer at Basic verification. | `class-diagram.puml`, `use-case.puml` | Partial: registration fields remain AQ-01. |
 | FR-2 | Upgrade customer to Verified and raise limits. | `class-diagram.puml`, `use-case.puml`, `payment-state.puml` | Partial: approval actor/workflow remains AQ-02. |
 | FR-3 | View available/held balance and transaction history. | `class-diagram.puml`, `database-erd.puml`, `use-case.puml` | Full; balances derive from ledger. |
-| FR-4 | Top up using simulated card or agent cash. | `class-diagram.puml`, `database-erd.puml`, `use-case.puml` | Partial: simulated-card limits/failure rules remain AQ-03. |
+| FR-4 | Top up using simulated card or agent cash. | `class-diagram.puml`, `database-erd.puml`, `use-case.puml`, `../phase2/card-provider-contract.md` | Partial: deterministic mock, adapter, durable idempotency/recovery, confirmed-only Wallet credit, and cash transfer are implemented. Public API evidence belongs to PR 3; limits and graded eligibility remain pending AQ-03. |
 | FR-5 | Every balance change has a ledger entry; balances computed from ledger. | `class-diagram.puml`, `database-erd.puml`, `architecture.md` | Full. |
 | FR-6 | Admin adds, edits and disables billers/services. | `modules.md`, `class-diagram.puml`, `use-case.puml` | Full. |
 | FR-7 | Customer sees billers and required inputs. | `class-diagram.puml`, `database-erd.puml`, `use-case.puml` | Full; examples include meter number and phone number. |
@@ -95,13 +95,13 @@ No automated tests are claimed by this design traceability review.
 | 3.3 Resilience | One biller outage does not stop other billers. | `modules.md`, `architecture.md`, `design-patterns.md` | Brief-defined target. Verify by disabling one mock biller while testing another; testable after implementation. No result is claimed. |
 | 3.3 Modifiability | New biller changes Biller Integration and configuration only. | `architecture.md`, `modules.md`, `class-diagram.puml` | Brief-defined target. Verify through the Phase 2 biller change request and a diff/review of changed modules; testable after implementation. No result is claimed. |
 | 3.3 Auditability | Every movement has who/when/why audit data. | `class-diagram.puml`, `database-erd.puml`, `pay-bill-sequence.puml`, `refund-sequence.puml` | Brief-defined target. Verify every generated financial movement has linked actor/time/reason audit data; testable after implementation. No result is claimed. |
-| 3.3 Testability | At least 70% domain-logic line coverage in CI. | `.github/workflows/ci.yml` (workflow currently runs `clean verify`; no coverage report configured) | Brief-defined target. Verify the CI coverage report for domain logic; testable after implementation. No coverage result is claimed. |
+| 3.3 Testability | At least 70% domain-logic line coverage, with submission wording requiring above 70%. | `pom.xml` JaCoCo check covers production classes in every feature-module domain package and nested subpackage using unit and PostgreSQL integration test data; this does not measure every application-layer business orchestration class. Report guards reject missing execution data or empty/mismatched domain scope; threshold is strictly above 70%. | Implemented in AH-CI-01. |
 
 | 3.4 Database | Relational DB with at least 10 tables and schema migrations. | `database-erd.puml`, `architecture.md` | ERD models 29 logical entities (recounted from the 29 `entity` declarations). No schema-migration files were found; migrations are an implementation deliverable, not an ERD/design completeness defect. |
 | 3.4 API | At least 20 REST endpoints documented in OpenAPI, plus async flow. | `architecture.md`, `class-diagram.puml`, `use-case.puml` | Async in-application event flow is designed. No OpenAPI specification was found, so endpoint count/documentation remain unverified implementation work. |
 | 3.4 Patterns/architecture | At least 5 patterns; layered or hexagonal modular monolith. | `design-patterns.md`, `class-diagram.puml`, `architecture.md` | Full: seven patterns, Modular Monolith and Layered Architecture. |
 | 3.4 Phase 2 architecture | Evolve Notifications and Reconciliation to event-driven/service-based style with ADR. | `architecture.md`, `modules.md`, `class-diagram.puml` | Planned boundary is documented; Phase 2 ADRs and deployment remain future work. |
-| 3.4 Docker/CI/tests/UI | Dockerfile, Compose, workflow that builds, lints and runs a test on every push; implementation tests/client are later work. | `Dockerfile`, `docker-compose.yml`, `.github/workflows/ci.yml`, `pom.xml`, `config/checkstyle/checkstyle.xml` | Maven Checkstyle is bound to `verify`, and CI runs `./mvnw -B clean verify`; Java 27 matches Maven and Docker stages. The branch trigger now includes all branches. Compose config passed; Docker Engine is unavailable for image/runtime checks. YAML parser validation and a CI run for these unpushed changes remain outstanding. |
+| 3.4 Docker/CI/tests/UI | Dockerfile, Compose, validation workflow, tests, coverage and image builds on pushes. | `.github/workflows/ci.yml`, `pom.xml` and provider/OpenAPI CI tools implement Maven, Python provider tests, domain coverage and static OpenAPI validation. Image builds and Compose smoke are AH-CI-02. | AH-CI-01 local results are recorded in the implementation review; hosted Actions remains pending. |
 
 The six targets above are the official Section 3.3 NFRs. The Section 4 requirements-pack deliverable asks for at least six measurable NFRs; NFR-01 through NFR-06 are documented with targets and verification methods above. Section 3.3 separately says to choose and measure at least six and have tests or reports show the numbers. No measurements are claimed here: this review did not fabricate runtime or performance figures, and those require an implemented system. Genuine Section 3.3 measurement evidence remains outstanding; the team/TA should confirm how it is expected to be produced for the Phase 1 submission. NFR-07 to NFR-09 in the requirements pack are team proposals, not official Brief targets, and must remain visibly unapproved until the team/TA agrees.
 
@@ -123,9 +123,9 @@ Other Section 4 Phase 1 items: `docs/prompt-log.md`, `docs/requirements.md`, and
 | Decision | Brief result | Design status |
 |---|---|---|
 | AQ-01 registration fields | Not specified. | Open; no fields invented. |
-| AQ-02 verification approval | Upgrade required; actor/evidence not specified. | Open. |
-| AQ-03 simulated-card rules | Simulated card top-up required; limits/failure rules not specified. | Open. |
-| AQ-04 agent authentication | Internal PayLink authentication is approved. Agent identity provisioning, credential lifecycle, and the login key are not specified by requirements. | Partly resolved: the user approved deferring login-identifier selection until provisioning is defined for all roles (2026-11-25). **Reason:** the brief selects no credential key, so choosing one would invent a requirement. This records user approval, not team/TA approval. Agent provisioning and credential lifecycle remain open. |
+| AQ-02 verification approval | Upgrade required; actor/evidence not specified. | Sama's 17 December proposal is an audited Admin BASIC-to-VERIFIED transition with evidence reference, timestamp and persisted Admin identity. The service/history migration exist but the service is disabled by default. Instructor confirmation of the approval/evidence workflow remains pending. |
+| AQ-03 simulated-card rules | Simulated card top-up required; limits/failure rules not specified. | D20/E08 mechanics implemented: deterministic charge, decline/timeout/unknown, same-reference lookup, and confirmed-only credit. Limits/provider business details and instructor clarification remain pending. |
+| AQ-04 agent authentication | Internal PayLink authentication is approved. Agent provisioning and credential lifecycle details remain open. | D14 selects normalized phone as the login key; D16 implements internal database-backed bearer sessions. E02 adds a demo-only Admin/Support provisioner behind an external flag and supplied credentials. E05 reset and instructor confirmation of graded scope remain open. |
 | AQ-05 inquiry failure/timeout | Bill inquiry required; failure/timeout behavior not specified. | Open. |
 | AQ-06 bill amount changes after inquiry | Not specified. | Open. |
 | AQ-07 completed-payment refund details | FR-27 is optional; the brief does not specify method, amount/eligibility or ledger treatment. | User approved deferring implementation/definition on 2026-11-25, not team/TA approval. The policy remains open pending team/TA resolution of AQ-07/AQ-12; wallet credit is only a proposal; no Completed → Refunded transition. |
@@ -141,26 +141,26 @@ Other Section 4 Phase 1 items: `docs/prompt-log.md`, `docs/requirements.md`, and
 
 ## Internal authentication and session management
 
-The approved technical design decision is: **Internal Authentication using Spring Security, separate `account_credentials` and `login_sessions` tables, `Argon2PasswordEncoder`, and database-backed stateful sessions.** The design does not add a new requirement ID or change the payment lifecycle.
+The implemented boundary is an internal Authentication application service with Accounts-owned Argon2id credential verification, opaque database-backed bearer sessions, and current persisted-role lookup. Spring Security Crypto provides Argon2id encoding; the repository has no `SecurityFilterChain`, request filter, authentication controller, or role-protected HTTP routes. Adding those general HTTP boundaries remains outside PR #43 and belongs with API composition. This design does not add a new Student Brief requirement ID or change the payment lifecycle.
 
 | Existing requirement / source | Current coverage | Missing requirement or decision |
 |---|---|---|
 | US-001 / FR-1 customer registration | `use-case.puml`, `class-diagram.puml`, `modules.md`, `database-erd.puml` | Registration is represented. Required personal fields remain AQ-01. Credential setup/completion details are not defined. |
 | NFR-07 protected endpoint authentication and role/permission authorization (team target; validate with TA) | `architecture.md`, `modules.md`, `class-diagram.puml`, `use-case.puml` | Internal authentication and RBAC for Customer, Agent, Admin, and Support are designed. Endpoint-level permissions and automated verification belong in implementation requirements/tests. |
-| AQ-04 agent identification/authentication | `architecture.md`, `modules.md`, `class-diagram.puml`, `database-erd.puml`, `docs/requirements.md` | Internal authentication is selected. The user approved keeping the login identifier unspecified until all-role provisioning is defined (2026-11-25); reason: the brief selects no credential key, and choosing one would invent a requirement. This is not team/TA approval. Agent provisioning/identity remains open; no registration or credential issuance flow is inferred. |
+| AQ-04 agent identification/authentication | `architecture.md`, `modules.md`, `class-diagram.puml`, `database-erd.puml`, `docs/requirements.md` | Internal authentication is implemented. Admin/Support demo provisioning is external-configured and requires the `demo` profile plus explicit enablement. Public privileged registration is absent. Agent onboarding and instructor-confirmed graded scope remain open. |
 | Login, logout, logout-all, change/reset password | `use-case.puml`, `class-diagram.puml`, `architecture.md` | These behaviors are represented as design use cases, but are not explicit functional requirements in the current requirements document. Team should define acceptance criteria and reset verification before implementation. |
 
-The following policy decisions remain open for team/TA approval; the design assigns no values:
+The following policy decisions remain open for instructor confirmation or later scope approval:
 
 - Session expiration duration and session inactivity timeout.
-- Account lockout threshold and lockout duration.
+- Account lockout behavior: a member-accepted proposal of five consecutive failed attempts and a 15-minute duration is implemented behind a disabled-by-default flag pending instructor confirmation.
 - Password complexity policy and failed-login rate-limit policy.
 - Password-reset verification and expiration rules.
-- Maximum concurrent sessions per account.
+- Concurrent sessions: the implemented policy allows independent sessions; instructor confirmation remains pending.
 - Whether password changes must revoke all active sessions.
 - The actual account login identifier and its provisioning, especially for Agent, Admin, and Support accounts. Deferring the choice until all-role provisioning is defined is user-approved (2026-11-25); the identifier itself remains open.
 
-The class-diagram `loginIdentifier` is only a generic request placeholder. The user approved deferring the choice on 2026-11-25; no phone, email, username, or other key has been selected, and this does not claim team/TA approval. The ERD therefore does not add an assumed identifier field; resolve the actual key before implementation/API persistence is fixed.
+The public API security boundary is not implemented in this milestone. Internal application services accept server-derived `ActorContext`; the DTO itself does not authenticate its caller. A future HTTP adapter must resolve an opaque session and persisted role before constructing trusted actor context, then apply role and ownership checks.
 
 ## Traceability gaps requiring team review
 
@@ -171,3 +171,7 @@ The class-diagram `loginIdentifier` is only a generic request placeholder. The u
 - The root Student Brief PDF is user-provided and untracked. Confirm the submission package contains the authoritative source document.
 
 Cookie deployment settings must include `HttpOnly`, `Secure`, an appropriate `SameSite` value, and CSRF protection for cookie-authenticated state changes. Passwords and raw session tokens are never persisted; only the password hash and session-token hash are stored. Session validation rejects expired or revoked sessions. These are technical design constraints, not new Student Brief requirement IDs.
+
+### AH-014 implementation status
+
+AH-014 implements Notifications-owned persistence, safe messages, channel strategies, after-commit event consumption, retry scheduling, and independent channel state. FR-22 requires SMS and Push for completed and definitive failed payment outcomes; this implementation maps only committed COMPLETED and post-release REFUNDED states. Rejected, Unknown and intermediate states do not notify. Email is available but optional/off by default. FR-23 retry count for SMS/email is three additional retries; Push uses the configurable D39 proposal pending TA confirmation. The production Payment publisher, Accounts recipient routing, and full integrated V1–V11 migration run remain pending. See [AH-014](../phase2/ah-014-notifications.md).

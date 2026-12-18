@@ -162,17 +162,21 @@ The Observer Pattern allows interested components to be notified when an importa
 
 Payment completion and confirmed failure notifications are required by FR-22. Notifications for Rejected outcomes or separate refund events are optional proposals and require team approval before becoming mandatory.
 
-The Notifications Module receives the relevant event and sends the appropriate message through the configured notification provider.
+The Payment owner publishes a typed PaymentOutcomeEvent inside the active authoritative financial transaction. NotificationOutcomeListener observes it only after a successful commit using AFTER_COMMIT, then stores one logical delivery per payment outcome and channel in REQUIRES_NEW. Publishing outside an active transaction is unsupported and the listener does not run. This Spring event is in-memory and does not provide durable publication; a process crash after commit and before listener persistence can lose it.
 
 Notification delivery is handled independently from the payment result.
 
 If a notification provider is unavailable, the payment outcome remains unchanged. Notification delivery is retried independently.
 
-SMS and email notifications support three additional delivery retries before being marked as Undelivered.
+SMS and email require three additional retries. D39 proposes, but does not yet have TA confirmation for, the same retry scope on Push; AH-014 uses that configurable provisional default. See the AH-014 design notes.
 
 **Benefit:**
 
 Payment processing does not need to depend directly on notification delivery. Notification failures can be retried without changing the payment outcome.
+
+### 2.6.1 Strategy for Notification Delivery
+
+AH-014 uses Strategy for channel delivery: DeliveryPort is the strategy contract, SMS / Push / Email simulation adapters are the strategies, and NotificationDeliveryRegistry routes by channel while rejecting duplicate registrations. This isolates delivery behavior from message construction and retry policy. The tradeoff is another adapter boundary; the current adapters only simulate delivery and do not resolve customer addresses. A stored SENT state means the selected adapter returned delivery confirmation; for these local adapters it does not mean a customer received a real message. The implementation is new work, not a before/after refactoring.
 
 ### 2.7 Command Pattern
 
@@ -232,3 +236,11 @@ Retry operations are separated from the original payment workflow, allowing cont
 The selected design patterns provide a structured approach to handling PayLink's main business requirements.
 
 They support extensible biller integration, flexible fee and commission calculation, controlled payment lifecycle transitions, organized fraud checks, independent notifications, and reliable retry handling.
+
+## 6. Source mapping, SOLID, and refactoring evidence
+
+The final source mapping is Adapter (`integration` / `BillerAdapterRouter`), Strategy (`fees/domain`), State (`payments/domain/PaymentStateMachine`), Observer (`notifications/application/NotificationOutcomeListener`), and Factory (`notifications/domain/NotificationMessageFactory`). Adapter and typed provider ports support OCP/DIP; a new mock adapter remains within Integration/configuration. Fee strategies support OCP while `Money` and `BigDecimal` preserve explicit exact-decimal arithmetic. State transition validation has a separate responsibility from outcome orchestration (SRP); LSP is not claimed for enums. The outcome event and narrow ports support DIP/ISP; the listener persists intents and the dispatcher performs delivery (SRP). The message factory creates customer-safe text while channel adapters deliver it (SRP).
+
+Evidence includes provider adapter and HTTP suites, provider mock integration tests, fee/pricing/configuration tests, exhaustive 64-pair state-transition tests, PostgreSQL lifecycle/recovery tests, notification commit/rollback persistence tests, RabbitWorkIT outbox recovery, and message-factory plus HC-03/HC-05 journeys. The patterns address separate design pressures and are not claimed as a before/after refactor where no prior implementation exists.
+
+Actual RED/GREEN/cleanup Git history for payment idempotency, wallet concurrency and the TopUpNet failure fixture is indexed in [implementation evidence](../phase2/implementation-evidence.md). ElectroCo V2 is a concrete integration-boundary evolution: the V2 wire details stay in Integration, mocks, tests and configuration, and V1 remains default. The original prompt/answer trail and corrected suggestions remain in [prompt-log.md](../prompt-log.md); genuine current-code critiques remain in [AI review evidence](../phase2/ai-code-review-evidence.md). Those critiques are final-audit material, not recreated student conversation. Several patterns were introduced with their module, so historical pre-pattern code and student critique are not evidenced for those cases; this academic gap remains open for authentic records or instructor acceptance.

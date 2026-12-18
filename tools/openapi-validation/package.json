@@ -1,0 +1,18 @@
+{
+  "name": "paylink-openapi-validation",
+  "private": true,
+  "version": "1.0.0",
+  "description": "Pinned CI-only lint and semantic checks for the PayLink OpenAPI contract",
+  "scripts": {
+    "lint": "redocly lint ../../docs/api/openapi.yaml --format stylish",
+    "contract": "node validate-contract.cjs ../../docs/api/openapi.yaml",
+    "test:regressions": "node test-validator.cjs",
+    "validate": "npm run lint && npm run contract && npm run test:regressions"
+  },
+  "devDependencies": {
+    "@redocly/cli": "2.91.0",
+    "ajv": "8.20.0",
+    "ajv-formats": "3.0.1",
+    "js-yaml": "4.3.3"
+  }
+}

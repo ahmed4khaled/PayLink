@@ -1,0 +1,128 @@
+services:
+  db:
+    image: ${POSTGRES_IMAGE:?set immutable POSTGRES_IMAGE}
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:?set POSTGRES_DB in deployment environment}
+      POSTGRES_USER: ${POSTGRES_USER:?set POSTGRES_USER in deployment environment}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in deployment environment}
+    volumes:
+      - ${PAYLINK_DATA_ROOT:?set PAYLINK_DATA_ROOT}/postgres:/var/lib/postgresql/data
+    healthcheck:
+      # pg_isready can report ready against the temporary server during first-run
+      # initialization, before POSTGRES_DB has been created. Query the configured DB.
+      test: ["CMD-SHELL", "psql -v ON_ERROR_STOP=1 -U \"$${POSTGRES_USER}\" -d \"$${POSTGRES_DB}\" -c 'SELECT 1' >/dev/null"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+    networks: [private]
+
+  electroco-mock:
+    image: ${ELECTROCO_MOCK_IMAGE:?set immutable ELECTROCO_MOCK_IMAGE}
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${PAYLINK_PROVIDER_PORT:-18081}:8081"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8081/health')"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+    networks: [private]
+
+  api:
+    image: ${PAYLINK_API_IMAGE:?set immutable PAYLINK_API_IMAGE}
+    restart: unless-stopped
+    depends_on:
+      db: {condition: service_healthy}
+      electroco-mock: {condition: service_healthy}
+      aquaco-mock: {condition: service_healthy}
+      topupnet-mock: {condition: service_healthy}
+      card-provider-mock: {condition: service_healthy}
+      rabbit: {condition: service_healthy}
+    environment:
+      SPRING_DATASOURCE_URL: jdbc:postgresql://db:5432/${POSTGRES_DB}
+      SPRING_DATASOURCE_USERNAME: ${POSTGRES_USER}
+      SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD}
+      SPRING_PROFILES_INCLUDE: provider-mocks
+      AQUACO_BASE_URL: http://aquaco-mock:8082
+      TOPUPNET_BASE_URL: http://topupnet-mock:8083
+      CARD_PROVIDER_BASE_URL: http://card-provider-mock:8082
+      TOPUPNET_MOCK_CALLBACK_SECRET: ${TOPUPNET_MOCK_CALLBACK_SECRET:?set mock callback secret}
+      PAYLINK_BROKER_ENABLED: 'true'
+      PAYLINK_BROKER_HOST: rabbit
+      PAYLINK_BROKER_USERNAME: paylink
+      PAYLINK_BROKER_PASSWORD: ${PAYLINK_BROKER_PASSWORD:?set private broker password}
+      ELECTROCO_V1_BASE_URL: http://electroco-mock:8081
+      ELECTROCO_V1_PAYMENT_TIMEOUT: ${ELECTROCO_V1_PAYMENT_TIMEOUT:-PT10S}
+      ELECTROCO_V1_INQUIRY_TIMEOUT: ${ELECTROCO_V1_INQUIRY_TIMEOUT:-PT5S}
+      MANAGEMENT_ENDPOINT_HEALTH_SHOW_DETAILS: never
+      MANAGEMENT_ENDPOINT_HEALTH_SHOW_COMPONENTS: never
+    ports:
+      - "127.0.0.1:${PAYLINK_API_PORT:-18080}:8080"
+    labels:
+      org.opencontainers.image.source: ${PAYLINK_IMAGE_SOURCE:?set source}
+      org.opencontainers.image.revision: ${PAYLINK_SOURCE_SHA:?set source SHA}
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://localhost:8080/actuator/health || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 60s
+    networks: [private]
+
+  rabbit:
+    image: ${RABBITMQ_IMAGE:?set immutable RABBITMQ_IMAGE}
+    hostname: rabbit
+    restart: unless-stopped
+    environment:
+      RABBITMQ_DEFAULT_USER: paylink
+      RABBITMQ_DEFAULT_PASS: ${PAYLINK_BROKER_PASSWORD:?set private broker password}
+    volumes:
+      - rabbit_data:/var/lib/rabbitmq
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 10s
+      timeout: 8s
+      retries: 15
+    networks: [private]
+
+  aquaco-mock:
+    image: ${AQUACO_MOCK_IMAGE:?set immutable AQUACO_MOCK_IMAGE}
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8082/health')"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+    networks: [private]
+
+  topupnet-mock:
+    image: ${TOPUPNET_MOCK_IMAGE:?set immutable TOPUPNET_MOCK_IMAGE}
+    restart: unless-stopped
+    environment:
+      TOPUPNET_CALLBACK_URL: http://api:8080/api/v1/callbacks/topupnet
+      TOPUPNET_MOCK_CALLBACK_SECRET: ${TOPUPNET_MOCK_CALLBACK_SECRET:?set mock callback secret}
+      TOPUPNET_CALLBACK_DELAY_SECONDS: '120'
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8083/health')"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+    networks: [private]
+
+  card-provider-mock:
+    image: ${CARD_PROVIDER_MOCK_IMAGE:?set immutable CARD_PROVIDER_MOCK_IMAGE}
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8082/health')"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+    networks: [private]
+
+volumes:
+  rabbit_data:
+
+networks:
+  private:
+    internal: true

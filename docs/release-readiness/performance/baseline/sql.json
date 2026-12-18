@@ -1,0 +1,152 @@
+[
+ [
+  "select lae1_0.ledger_account_id,lae1_0.currency,lae1_0.kind,lae1_0.system_code,lae1_0.wallet_id from ledger_accounts lae1_0 where lae1_0.system_code=$1 for no key update ",
+  27116,
+  343645.55,
+  529.01
+ ],
+ [
+  "INSERT INTO audit_log_entries (fact_id, actor_type, actor_account_id, actor_component, action, reason_code, source_module, object_reference, occurred_at, correlation_",
+  103564,
+  14309.08,
+  12.0
+ ],
+ [
+  "insert into ledger_entries (ledger_account_id,signed_amount,line_no,movement_id) values ($1,$2,$3,$4)",
+  96174,
+  11713.9,
+  9.2
+ ],
+ [
+  "insert into financial_movements (biller_code,fee_amount,finalized,hold_movement_id,kind,occurred_at,operation_key,payment_id,principal_amount,top_up_id,wallet_id,movement",
+  32058,
+  9436.47,
+  7.91
+ ],
+ [
+  "update payments set dispatch_claimed_at=$1,fingerprint_version=$2,provider_correlation=$3,receipt_reference=$4,request_fingerprint=$5,result_code=$6,status=$7 where payme",
+  50558,
+  9207.95,
+  26.37
+ ],
+ [
+  "insert into payment_status_history (evidence_ref,from_status,occurred_at,reason_code,to_status,payment_id,sequence_no) values ($1,$2,$3,$4,$5,$6,$7)",
+  69058,
+  8368.42,
+  11.49
+ ],
+ [
+  "update financial_movements set finalized=$1 where movement_id=$2",
+  32058,
+  7795.15,
+  6.59
+ ],
+ [
+  "select pe1_0.payment_id,pe1_0.biller_id,pe1_0.created_at,pe1_0.dispatch_claimed_at,pe1_0.fingerprint_version,pe1_0.idempotency_key,pe1_0.payer_account_id,pe1_0.payer_wall",
+  39755,
+  7592.11,
+  140.48
+ ],
+ [
+  "select pe1_0.payment_id,pe1_0.biller_id,pe1_0.created_at,pe1_0.dispatch_claimed_at,pe1_0.fingerprint_version,pe1_0.idempotency_key,pe1_0.payer_account_id,pe1_0.payer_wall",
+  463,
+  5769.92,
+  147.64
+ ],
+ [
+  "INSERT INTO notification_deliveries ( notification_id, event_id, payment_id, payment_reference, recipient_account_id, outcome, channel, confirmed_total, currency,",
+  27116,
+  4613.28,
+  6.43
+ ],
+ [
+  "insert into payments (biller_id,created_at,dispatch_claimed_at,fingerprint_version,idempotency_key,payer_account_id,payer_wallet_id,provider_correlation,public_reference,",
+  18500,
+  4120.16,
+  9.55
+ ],
+ [
+  "select ne1_0.notification_id,ne1_0.attempt_count,ne1_0.channel,ne1_0.confirmed_total,ne1_0.correlation_id,ne1_0.created_at,ne1_0.currency,ne1_0.event_id,ne1_0.failure_cla",
+  72,
+  2911.46,
+  112.54
+ ],
+ [
+  "insert into status_inquiry_attempts (due_at,evidence_ref,finished_at,lease_until,outcome,reason_code,started_at,payment_id,attempt_no) values ($1,$2,$3,$4,$5,$6,$7,$8,$9)",
+  18498,
+  2072.06,
+  3.45
+ ],
+ [
+  "update login_sessions set last_activity_at=$1,revoked_at=$2 where session_id=$3",
+  18500,
+  1582.14,
+  4.57
+ ],
+ [
+  "select pshe1_0.payment_id,pshe1_0.sequence_no,pshe1_0.evidence_ref,pshe1_0.from_status,pshe1_0.occurred_at,pshe1_0.reason_code,pshe1_0.to_status from payment_status_histo",
+  50738,
+  1460.96,
+  3.84
+ ],
+ [
+  "select sum(pqe1_0.total) from payments pe1_0 join payment_quotes pqe1_0 on pqe1_0.quote_id=pe1_0.quote_id where pe1_0.payer_account_id=$1 and pe1_0.created_at>=$2 and pe1",
+  18500,
+  1430.03,
+  6.26
+ ],
+ [
+  "select pqe1_0.quote_id,pqe1_0.biller_code,pqe1_0.biller_id,pqe1_0.created_at,pqe1_0.currency,pqe1_0.expires_at,pqe1_0.fee,pqe1_0.inquiry_evidence_ref,pqe1_0.payer_account",
+  58523,
+  1304.38,
+  7.04
+ ],
+ [
+  "SELECT movement.finalized, count(entry.movement_id), coalesce(sum(entry.signed_amount), $19) FROM financial_movem",
+  32058,
+  1252.28,
+  13.6
+ ],
+ [
+  "insert into payment_attempts (attempted_at,payer_account_id,payment_id,attempt_id) values ($1,$2,$3,$4)",
+  18500,
+  1163.45,
+  3.89
+ ],
+ [
+  "select lee1_0.line_no,lee1_0.movement_id,lee1_0.ledger_account_id,lee1_0.signed_amount from ledger_entries lee1_0 where (lee1_0.line_no,lee1_0.movement_id) in (($1,$2))",
+  96174,
+  1020.92,
+  5.72
+ ],
+ [
+  "INSERT INTO payment_notification_outcomes ( payment_id, event_id, payment_reference, recipient_account_id, outcome, confirmed_total, currency, message, occurred_a",
+  13558,
+  973.75,
+  1.48
+ ],
+ [
+  "select coalesce(sum(lee1_0.signed_amount),$3) from ledger_entries lee1_0,ledger_accounts lae1_0 where lee1_0.ledger_account_id=lae1_0.ledger_account_id and lae1_0.wallet_",
+  18500,
+  919.52,
+  2.31
+ ],
+ [
+  "select we1_0.wallet_id,we1_0.account_id,we1_0.currency from wallets we1_0 where we1_0.wallet_id=$1 for no key update of we1_0",
+  32059,
+  908.9,
+  179.18
+ ],
+ [
+  "select lae1_0.ledger_account_id,lae1_0.currency,lae1_0.kind,lae1_0.system_code,lae1_0.wallet_id from ledger_accounts lae1_0 where lae1_0.wallet_id=$1 and lae1_0.kind=$2",
+  50558,
+  682.47,
+  1.35
+ ],
+ [
+  "select fme1_0.movement_id,fme1_0.biller_code,fme1_0.fee_amount,fme1_0.finalized,fme1_0.hold_movement_id,fme1_0.kind,fme1_0.occurred_at,fme1_0.operation_key,fme1_0.payment",
+  32059,
+  582.42,
+  5.84
+ ]
+]

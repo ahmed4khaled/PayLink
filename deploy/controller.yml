@@ -1,0 +1,112 @@
+name: Trusted Windows deployment
+on:
+  workflow_dispatch:
+    inputs:
+      operation:
+        type: choice
+        options: [deploy, rollback]
+        default: deploy
+        required: true
+      release_sha:
+        description: Full SHA; leave empty to deploy current main
+        type: string
+permissions:
+  contents: read
+  actions: read
+  packages: read
+concurrency:
+  group: paylink-windows-deployment
+  cancel-in-progress: false
+jobs:
+  verify:
+    if: github.ref == 'refs/heads/main' && github.repository == 'ahmed4khaled/PayLink-deployment'
+    runs-on: ubuntu-latest
+    outputs:
+      sha: ${{ steps.source.outputs.sha }}
+      run_id: ${{ steps.source.outputs.run_id }}
+    steps:
+      - name: Verify trusted main source and successful publication
+        id: source
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_SHA: ${{ inputs.release_sha }}
+          OPERATION: ${{ inputs.operation }}
+        run: |
+          python - <<'PY'
+          import json, os, re, subprocess
+          def api(path):
+              return json.loads(subprocess.check_output(['gh', 'api', 'repos/ahmed4khaled/PayLink/' + path]))
+          main = api('commits/main')['sha']
+          sha = os.environ['RELEASE_SHA'] or main
+          assert re.fullmatch('[0-9a-f]{40}', sha), 'Full SHA required'
+          assert os.environ['OPERATION'] == 'rollback' or sha == main, 'Deploy must select current main'
+          runs = api('actions/workflows/ci.yml/runs?head_sha=' + sha + '&per_page=100')['workflow_runs']
+          runs = [r for r in runs if r['head_sha'] == sha and r['event'] == 'push' and r['head_branch'] == 'main' and r['conclusion'] == 'success']
+          assert runs, 'No successful trusted main CI/publication run'
+          run = max(runs, key=lambda r: r['id'])
+          jobs = api('actions/runs/' + str(run['id']) + '/jobs')['jobs']
+          for name in ['Build and Test', 'Publish Verified Images']:
+              assert any(j['name'] == name and j['conclusion'] == 'success' for j in jobs), name
+          with open(os.environ['GITHUB_OUTPUT'], 'a') as out:
+              out.write(f"sha={sha}\nrun_id={run['id']}\n")
+          PY
+  deploy:
+    needs: verify
+    if: github.ref == 'refs/heads/main' && github.repository == 'ahmed4khaled/PayLink-deployment'
+    runs-on: [self-hosted, Windows, X64, paylink-deployment]
+    defaults:
+      run:
+        shell: powershell
+    env:
+      RELEASE_SHA: ${{ needs.verify.outputs.sha }}
+      PAYLINK_DEPLOY_ROOT: ${{ vars.PAYLINK_DEPLOY_ROOT }}
+      PAYLINK_DEPLOY_ENV: ${{ vars.PAYLINK_DEPLOY_ENV }}
+      PAYLINK_COMPOSE_PROJECT: paylink-main
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          repository: ahmed4khaled/PayLink
+          ref: ${{ needs.verify.outputs.sha }}
+          persist-credentials: false
+      - uses: actions/download-artifact@v7
+        with:
+          repository: ahmed4khaled/PayLink
+          run-id: ${{ needs.verify.outputs.run_id }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          name: paylink-release-manifest
+          path: target/deployment-evidence
+      - name: Validate source, manifest and dedicated host
+        run: |
+          ('DOCKER_CONFIG=' + (Join-Path $env:RUNNER_TEMP 'paylink-docker-auth')) | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          if ((git rev-parse HEAD) -ne $env:RELEASE_SHA) { throw 'Checkout identity mismatch' }
+          if (!(Test-Path -LiteralPath $env:PAYLINK_DEPLOY_ENV)) { throw 'Deployment env file missing' }
+          $manifest = Get-Content target/deployment-evidence/release-manifest.json -Raw | ConvertFrom-Json
+          if ($manifest.source_sha -ne $env:RELEASE_SHA -or $manifest.schema -ne 2) { throw 'Manifest identity mismatch' }
+          docker info --format '{{.OSType}}'
+          if ($LASTEXITCODE) { throw 'Docker Desktop unavailable' }
+      - name: Authenticate to GHCR
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $env:GHCR_TOKEN | docker login ghcr.io --username $env:GITHUB_ACTOR --password-stdin
+          if ($LASTEXITCODE) { throw 'GHCR authentication failed' }
+      - name: Deploy or perform migration-compatible rollback
+        env:
+          OPERATION: ${{ inputs.operation }}
+        run: |
+          python scripts/deploy/release.py $env:OPERATION --manifest target/deployment-evidence/release-manifest.json --root $env:PAYLINK_DEPLOY_ROOT --env-file $env:PAYLINK_DEPLOY_ENV --compose-file deploy/compose.full.yml --timeout 240
+          if ($LASTEXITCODE) { throw 'Deployment failed; inspect preserved release state' }
+      - name: Preserve release state and health evidence
+        if: always()
+        run: |
+          $state = Join-Path $env:PAYLINK_DEPLOY_ROOT 'release-state.json'
+          if (Test-Path -LiteralPath $state) { Copy-Item -LiteralPath $state -Destination target/deployment-evidence/release-state.json }
+          python scripts/deploy/release.py status --root $env:PAYLINK_DEPLOY_ROOT
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: paylink-deployment-${{ needs.verify.outputs.sha }}
+          path: target/deployment-evidence/*.json
+      - name: Remove transient registry authentication
+        if: always()
+        run: docker logout ghcr.io

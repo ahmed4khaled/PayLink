@@ -1,0 +1,62 @@
+services:
+  db:
+    image: postgres:17
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:?set POSTGRES_DB in deployment environment}
+      POSTGRES_USER: ${POSTGRES_USER:?set POSTGRES_USER in deployment environment}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in deployment environment}
+    volumes:
+      - ${PAYLINK_DATA_ROOT:?set PAYLINK_DATA_ROOT}/postgres:/var/lib/postgresql/data
+    healthcheck:
+      # pg_isready can report ready against the temporary server during first-run
+      # initialization, before POSTGRES_DB has been created. Query the configured DB.
+      test: ["CMD-SHELL", "psql -v ON_ERROR_STOP=1 -U \"$${POSTGRES_USER}\" -d \"$${POSTGRES_DB}\" -c 'SELECT 1' >/dev/null"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+    networks: [private]
+
+  electroco-mock:
+    image: ${ELECTROCO_MOCK_IMAGE:?set immutable ELECTROCO_MOCK_IMAGE}
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${PAYLINK_PROVIDER_PORT:-18081}:8081"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8081/health')"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+    networks: [private]
+
+  api:
+    image: ${PAYLINK_API_IMAGE:?set immutable PAYLINK_API_IMAGE}
+    restart: unless-stopped
+    depends_on:
+      db: {condition: service_healthy}
+      electroco-mock: {condition: service_healthy}
+    environment:
+      SPRING_DATASOURCE_URL: jdbc:postgresql://db:5432/${POSTGRES_DB}
+      SPRING_DATASOURCE_USERNAME: ${POSTGRES_USER}
+      SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD}
+      ELECTROCO_V1_BASE_URL: http://electroco-mock:8081
+      ELECTROCO_V1_PAYMENT_TIMEOUT: ${ELECTROCO_V1_PAYMENT_TIMEOUT:-PT10S}
+      ELECTROCO_V1_INQUIRY_TIMEOUT: ${ELECTROCO_V1_INQUIRY_TIMEOUT:-PT5S}
+      MANAGEMENT_ENDPOINT_HEALTH_SHOW_DETAILS: never
+      MANAGEMENT_ENDPOINT_HEALTH_SHOW_COMPONENTS: never
+    ports:
+      - "127.0.0.1:${PAYLINK_API_PORT:-18080}:8080"
+    labels:
+      org.opencontainers.image.source: ${PAYLINK_IMAGE_SOURCE:?set source}
+      org.opencontainers.image.revision: ${PAYLINK_SOURCE_SHA:?set source SHA}
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://localhost:8080/actuator/health || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 60s
+    networks: [private]
+
+networks:
+  private:
+    internal: true
