@@ -1,6 +1,6 @@
 # PayLink PR Acceptance and Consolidation Matrix
 
-**Refreshed:** 18 December 2026. All listed open PRs were mergeable and had green hosted checks on their listed heads at the refresh time. “Green” does not replace the required teammate review. PR #56's checks below refer to its old head `412f00b7…`; the newly published candidate must be checked again. Active rulesets require one approving review and `Build and Test` for `develop`, with last-push approval and thread resolution; `main` additionally requires code-owner review.
+**Refreshed:** 18 December 2026. All listed open PRs were mergeable and had green hosted checks on their listed heads at the refresh time. “Green” does not replace the required teammate review. PR #56 source-fix commit `778bdc399df8521d2fd66d45ef05b07b449169c8` passed all hosted checks on that exact SHA. Active rulesets require one approving review and `Build and Test` for `develop`, with last-push approval and thread resolution; `main` additionally requires code-owner review. The live PR page is authoritative for any later report-only tip update.
 
 ## Open PRs
 
@@ -19,7 +19,7 @@
 | [#53](https://github.com/ahmed4khaled/PayLink/pull/53) | `feature/security-rest-apis` → `develop` | `9bbd4ae` | REST security and account/wallet routes. 10 checks green; review required; content is in #56. | Same ancestor handling as #43. |
 | [#54](https://github.com/ahmed4khaled/PayLink/pull/54) | `feature/aquaco-topupnet-integration` → `feature/provider-contracts-callbacks` | `84cbd11` | AquaCo and TopUpNet integrations. 5 checks green; content is in #56. | Same ancestor handling as #43. |
 | [#55](https://github.com/ahmed4khaled/PayLink/pull/55) | `feature/electroco-v2-final-integration` → `feature/provider-contracts-callbacks` | `487b36a` | Unique ElectroCo V2 adapter, selector, exact piaster conversion, body-HMAC mock signer, mock behavior, Compose config and tests. Five hosted checks green; no approving review is recorded. It is not an ancestor of #56. Full `verify` is green in hosted CI; PR body also records a previous local run with three unrelated account assertions failing on that branch base. The two commits add V2-contract-blocker documentation and the implementation. | Preserve until the user chooses the integration. Recommended: review both commits, incorporate them into #56 as reviewed commits, prove the integration-only changed-file boundary, then rerun full verification. Keep V2 mock-only. |
-| [#56](https://github.com/ahmed4khaled/PayLink/pull/56) | `integration/unified` → `develop` | `412f00b` before this update | Integration spine containing current develop plus 46 commits and the ancestors #43, #44, #46, #48, #49, #50, #52, #53 and #54. 10 hosted checks green on that old SHA; mergeable; one review required. It does not contain #55's V2 changes. | Recommended consolidation PR after new-head checks, independent review, and the user-approved V2 choice. No merge now. |
+| [#56](https://github.com/ahmed4khaled/PayLink/pull/56) | `integration/unified` → `develop` | `778bdc3` | Integration spine containing current develop plus 46 earlier commits, plus this release-readiness commit, and the ancestors #43, #44, #46, #48, #49, #50, #52, #53 and #54. Build and Test, two Maven Verify runs, two Docker smoke runs, OpenAPI and Python provider checks all pass on this exact head. Mergeable; one review required. It does not contain #55's V2 changes. The PR description now records the same evidence and blockers. | Recommended consolidation PR after independent review and the user-approved V2 choice. No merge now. |
 
 ## Dependency and ancestry conclusions
 
@@ -30,7 +30,7 @@
 
 ## Recommended sequence requiring user approval
 
-1. Refresh exact #56 head/check SHA after publishing the audit fixes and reports; wait for `Build and Test` and all current checks to finish.
+1. PR #56 head `778bdc3` has green current checks; retain those results with any later source push and re-run them if the head changes.
 2. Obtain an independent review of #56 and resolve threads. Review PR #55's code and provisional contract; decide whether to incorporate its two unique commits into #56 or defer V2 as a separate follow-on.
 3. If incorporated, run the full verification on that exact combined head and record the ElectroCo-only/module boundary. Do not claim production provider approval from the mock contract.
 4. Review and merge #56 and #51 only under the repository's protected-branch rules and only after the user approves. Keep #51 independent.

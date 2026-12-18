@@ -2,6 +2,7 @@
 
 **Audit date:** 18 December 2026
 **Candidate:** `integration/unified`, based on `origin/develop` `20557d0b3c137a5f9d06571b009a1e479e23ce7d`
+**Published PR #56 source-fix commit:** `778bdc399df8521d2fd66d45ef05b07b449169c8`
 **Student Brief:** `D:\Download\PayLink Year Work Project - Student Brief.pdf`, SHA-256 `72ed204ca90087cd5aa88bd239de4314bf32f244bda47adf503f13228efcdbc`
 
 ## Readiness decision
@@ -30,7 +31,7 @@ The user authorized source fixes, verification, commits and pushes, but has not 
 - OpenAPI: **31 paths, 33 operations**. Redocly validation, 408 contract assertions (including 76 examples), and validator regressions passed. Two existing documentation warnings remain: missing `info.license` and the placeholder `example.com` server URL.
 - Provider and CI Python suites passed for ElectroCo V1, AquaCo, TopUpNet, Card and provider-runner cases. PR #51 publication tests passed (9); deployment-manifest tests passed (13); provider-runner unit tests passed (6).
 - Isolated Compose runtime verification passed: API, PostgreSQL and all three biller mocks became healthy; all 18 packaged migrations applied; smoke regressions passed; authenticated ElectroCo, AquaCo and TopUpNet inquiry/payment/replay journeys completed with correct final wallet balances. The named temporary Compose project and its volume were removed. Existing developer containers were left running.
-- GitHub rulesets are active: `develop` requires one approving PR review, last-push approval and `Build and Test`; `main` has those controls plus code-owner review. PR #51's exact head has green hosted checks. PR #56 hosted checks reported green only for its old head before this candidate update; recheck the new head after push.
+- GitHub rulesets are active: `develop` requires one approving PR review, last-push approval and `Build and Test`; `main` has those controls plus code-owner review. PR #51's exact head has green hosted checks. On audited PR #56 source-fix commit `778bdc3`, Build and Test, both Maven Verify runs, both Docker smoke runs, OpenAPI Validation and Python Provider Tests are green. PR #56 remains review-required. Its description now records the verification and open gates.
 
 ## E17 performance evidence
 
@@ -46,7 +47,7 @@ The 100/s target was achieved exactly in the baseline. Repeats were within 0.017
 
 ## Integration and release blockers
 
-1. Obtain the required independent review for PR #56 and confirm its new-hosted-check results.
+1. Obtain the required independent review for PR #56. All current hosted checks are green on `778bdc3`; any further push must trigger and pass a fresh check set.
 2. Approve how PR #55's two unique V2 commits enter the consolidation. Retest the full candidate after that integration and record the exact change-request file boundary. Keep V2 mock-only until provider and instructor approval of the external contract and signing scheme.
 3. Obtain team/instructor decisions for settlement authority/completeness (E13), file revision identity (E14), and whether any settlement conclusion can resolve an `UNKNOWN` Payment. Until then, reconciliation remains report-only and daily schedule activation remains blocked.
 4. Do not mark the academic final release complete until the deferred architecture evolution, final report/demo/submission package, final tag and team review are handled. Those next-stage items were intentionally not started in this execution.
