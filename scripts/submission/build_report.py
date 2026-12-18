@@ -2,6 +2,7 @@
 import argparse
 import html
 import re
+import subprocess
 from pathlib import Path
 
 from reportlab.lib import colors
@@ -9,17 +10,19 @@ from reportlab.lib.pagesizes import A4
 from reportlab.lib.styles import ParagraphStyle
 from reportlab.pdfbase import pdfmetrics
 from reportlab.pdfbase.ttfonts import TTFont
-from reportlab.platypus import BaseDocTemplate, Frame, PageTemplate, Paragraph, Spacer, Table, TableStyle
+from reportlab.platypus import BaseDocTemplate, Frame, PageTemplate, Paragraph, Preformatted, Spacer, Table, TableStyle
 
 
 def mark(value):
     value = html.escape(value.strip())
+    value = re.sub(r"`([^`]+)`", r"<font name='Courier'>\1</font>", value)
     value = re.sub(r"\*\*([^*]+)\*\*", r"<b>\1</b>", value)
     value = re.sub(r"\[([^\]]+)\]\([^)]+\)", r"\1", value)
     return value
 
 
 def render(source, destination):
+    source_sha = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
     fonts = Path("C:/Windows/Fonts")
     if fonts.exists():
         pdfmetrics.registerFont(TTFont("SegoeUI", str(fonts / "segoeui.ttf")))
@@ -29,10 +32,14 @@ def render(source, destination):
     else:
         regular, bold = "Helvetica", "Helvetica-Bold"
     styles = {
-        "title": ParagraphStyle("title", fontName=bold, fontSize=20, leading=25, spaceAfter=12),
+        "title": ParagraphStyle("title", fontName=bold, fontSize=18, leading=23, spaceAfter=10),
         "h1": ParagraphStyle("h1", fontName=bold, fontSize=13, leading=16, spaceBefore=10, spaceAfter=5),
-        "body": ParagraphStyle("body", fontName=regular, fontSize=8.2, leading=11.4, spaceAfter=5),
-        "table": ParagraphStyle("table", fontName=regular, fontSize=6.6, leading=8.5),
+        "h2": ParagraphStyle("h2", fontName=bold, fontSize=10.5, leading=13, spaceBefore=7, spaceAfter=4),
+        "body": ParagraphStyle("body", fontName=regular, fontSize=8.6, leading=12, spaceAfter=5),
+        "bullet": ParagraphStyle("bullet", fontName=regular, fontSize=8.6, leading=12, leftIndent=12, firstLineIndent=-9,
+                                 spaceAfter=3),
+        "code": ParagraphStyle("code", fontName="Courier", fontSize=7.4, leading=9),
+        "table": ParagraphStyle("table", fontName=regular, fontSize=7.0, leading=9.1),
     }
     story = []
     lines = source.read_text(encoding="utf8").splitlines()
@@ -40,7 +47,14 @@ def render(source, destination):
     index = 0
     while index < len(lines):
         line = lines[index].strip()
-        if not line:
+        if line.startswith("```"):
+            code = []
+            index += 1
+            while index < len(lines) and not lines[index].strip().startswith("```"):
+                code.append(lines[index])
+                index += 1
+            story.append(Preformatted("\n".join(code), styles["code"], maxLineLength=110))
+        elif not line:
             story.append(Spacer(1, 3))
         elif line.startswith("|") and index + 1 < len(lines) and lines[index + 1].strip().startswith("|"):
             group = []
@@ -68,9 +82,14 @@ def render(source, destination):
             story.append(Paragraph(mark(line[2:]), styles["title"]))
         elif line.startswith("## "):
             story.append(Paragraph(mark(line[3:]), styles["h1"]))
+        elif line.startswith("### "):
+            story.append(Paragraph(mark(line[4:]), styles["h2"]))
+        elif re.match(r"^[-*] ", line):
+            story.append(Paragraph(mark(line[2:]), styles["bullet"], bulletText="\u2022"))
+        elif re.match(r"^\d+\. ", line):
+            number, item = line.split(". ", 1)
+            story.append(Paragraph(mark(item), styles["bullet"], bulletText=number + "."))
         else:
-            if line.startswith("- "):
-                line = "- " + line[2:]
             story.append(Paragraph(mark(line), styles["body"]))
         index += 1
     destination.parent.mkdir(parents=True, exist_ok=True)
@@ -79,7 +98,7 @@ def render(source, destination):
     frame = Frame(36, 42, width, A4[1] - 86, leftPadding=0, rightPadding=0, topPadding=0, bottomPadding=0)
     def footer(canvas, document):
         canvas.setFont(regular, 7)
-        canvas.drawString(36, 24, "PayLink | Student Brief Phase 2 | 18 December 2026")
+        canvas.drawString(36, 24, f"PayLink | Student Brief Phase 2 | Source {source_sha[:12]}")
         canvas.drawRightString(A4[0] - 36, 24, str(document.page))
     doc.addPageTemplates(PageTemplate(id="report", frames=frame, onPage=footer))
     doc.build(story)

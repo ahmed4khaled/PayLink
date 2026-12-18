@@ -2355,7 +2355,7 @@ components:
         resultCode:
           allOf:
             - $ref: '#/components/schemas/ContractToken64'
-          description: Optional allowlisted PayLink-safe result code. HTTP problem codes and raw provider data are separate.
+          description: Optional allowlisted PayLink-safe result code, including BILL_AMOUNT_EXCEEDED for an AquaCo over-bill refusal. HTTP problem codes and raw provider data are separate.
         receiptReference:
           allOf:
             - $ref: '#/components/schemas/ContractToken128'

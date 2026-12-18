@@ -27,8 +27,10 @@ PayLink is a payment platform project developed as part of a university year-wor
 
 The goal of PayLink is to build a platform for managing payment operations and related services.
 
-The Phase 2 foundation uses Spring Data JPA/Hibernate with PostgreSQL, Flyway, exact-decimal money,
-and OpenAPI tooling. The AH-005A schema branch provides the initial production Flyway migrations for owner review.
+The Phase 2 candidate is a modular payment system using Java 27, Spring Boot, PostgreSQL, Flyway,
+Hibernate validation, exact-decimal money, and OpenAPI. Production schema migrations V1-V19 are
+versioned under `src/main/resources/db/migration`. Payment, Wallet, Accounts, Catalog, Fees,
+Fraud, Integration, Audit, Notifications, and report-only Reconciliation have runnable source and tests.
 
 - [Module boundaries and contracts](docs/phase2/module-contracts.md)
 - [Database foundation and migration ownership](docs/phase2/database-foundation.md)
@@ -70,12 +72,11 @@ curl --fail http://localhost:8080/actuator/health
 ```
 
 The API image uses the executable JAR produced by the Maven package build; the Docker build does not run Maven again. Compose waits for PostgreSQL, ElectroCo V1, and the card provider mock before starting the API. Check that `db`, `electroco-mock`, `card-provider-mock`, and `api` report `healthy`. The API health check calls `/actuator/health`. Host ports default to 5432, 8080, 8081, and 8082; set `POSTGRES_PORT`, `PAYLINK_API_PORT`, `ELECTROCO_MOCK_PORT`, or `CARD_PROVIDER_MOCK_PORT` in `.env` when those ports are already in use. The card provider's in-network base URL and connection/response timeouts use `CARD_PROVIDER_BASE_URL`, `CARD_PROVIDER_CONNECT_TIMEOUT`, and `CARD_PROVIDER_RESPONSE_TIMEOUT`. The mock's deterministic scenario uses `CARD_MOCK_SCENARIO`; the default is `success`.
-Flyway is the only schema manager. It uses the configured PostgreSQL data source and looks for production
-migrations in `classpath:db/migration`. Hibernate validates mapped tables without creating or updating them.
-Open Session in View is disabled. Versioned production migrations in `classpath:db/migration` create the schema on startup. Business JPA mappings
-remain future work. The migration and JPA fixtures are exclusive to the test source set.
+Flyway is the only schema manager. Hibernate validates mapped tables without creating or updating them,
+and Open Session in View is disabled. Versioned production migrations in `classpath:db/migration` create
+the schema on startup. PostgreSQL integration tests cover the business mappings and fresh/upgrade paths.
 See the [database foundation](docs/phase2/database-foundation.md#local-verification-and-owner-review)
-for the focused PostgreSQL test and migration review rules.
+for schema ownership and migration evidence.
 Local API documentation is available at `http://localhost:8080/v3/api-docs` and Swagger UI at
 `http://localhost:8080/swagger-ui/index.html`.
 
@@ -109,7 +110,7 @@ To run the fast test suite or lint without a running Docker daemon:
 
 On Windows, use `mvnw.cmd` in place of `./mvnw`.
 Reports are generated in `target/surefire-reports`, `target/failsafe-reports`, and `target/site/jacoco`.
-Use `clean verify` for coverage across both test phases. The foundation generates reports without a percentage gate.
+Use `clean verify` for coverage across both test phases. CI enforces the above-70% production domain-line gate.
 
 For business features using TDD, keep a Red commit with a failing behavior assertion, a Green
 commit with the smallest passing change, and a Refactor commit with the tests still passing.
@@ -123,7 +124,7 @@ including Surefire, architecture and contract tests, PostgreSQL Failsafe tests, 
 reporting and the strict above-70% domain line-coverage gate across all feature-module domain packages, including nested subpackages. The JaCoCo gate measures production classes in feature-module `domain` packages, including nested domain subpackages; it does not establish coverage of all application-layer business orchestration. The Maven job checks for non-empty execution data and an analyzed domain scope. `Python Provider Tests` discovers each provider mock unittest module and requires at least one executed test per module. `OpenAPI Validation` uses pinned Redocly CLI and AJV tooling for
 `docs/api/openapi.yaml`; Payment contract checks allow unrelated valid paths and operations. The stable `Build and Test` aggregate fails unless every validation job succeeds;
 it remains the required GitHub status. Every-push and pull-request triggers are both retained, so a
-feature branch with an open PR executes the workflow twice for a commit. `Docker Build and Smoke Test` downloads and checksum-verifies the JAR from `Maven Verify`, builds the application runtime and provider mock images, then starts an isolated Compose project. It extracts every versioned production migration from that JAR and verifies each version/script has a successful PostgreSQL Flyway history row, then checks Actuator and database health, generated OpenAPI, and both provider health endpoints. The application currently has no business REST controller, so this smoke job does not claim a payment or application-to-provider business flow. It collects Compose logs on failure and removes only its run-scoped project and volume. The stable `Build and Test` aggregate requires this job as well as Maven, provider, and OpenAPI validation. Approved-main local deployment remains AH-CI-03. See the [delivery plan](docs/adr/ADR-005-local-deployment.md).
+feature branch with an open PR executes the workflow twice for a commit. `Docker Build and Smoke Test` downloads and checksum-verifies the JAR from `Maven Verify`, builds the application runtime and provider mock images, then starts an isolated Compose project. It extracts every versioned production migration from that JAR and verifies each version/script has a successful PostgreSQL Flyway history row, then checks Actuator, database health, generated OpenAPI, and provider health endpoints. The Maven PostgreSQL and HTTP integration suites verify the business payment flows. The separate `python scripts/demo.py --check` command exercises a Compose payment/replay/refund journey with RabbitMQ. CI collects Compose logs on failure and removes only its run-scoped project and volume. Approved-main local deployment remains a separate protected deployment action. See the [delivery plan](docs/adr/ADR-005-local-deployment.md).
 
 ## Team
 
@@ -142,3 +143,14 @@ and keep the project name and database environment consistent when running
 Catalog fixtures and ledger movements. Use only an isolated demo database.
 The [Postman collection](postman/README.md) and [API contract](docs/api/README.md)
 cover the interactive demo.
+
+## Final academic evidence
+
+- [Final requirements and Hard Cases](docs/release-readiness/PayLink-Final-Requirements-Matrix.md)
+- [Final completion and publication status](docs/release-readiness/PayLink-Final-Completion-Report.md)
+- [Architecture evolution](docs/release-readiness/PayLink-Architecture-Evolution-Report.md)
+- [Patterns, SOLID, and AI critique](docs/release-readiness/PayLink-Design-Patterns-and-Refactoring-Report.md)
+- [Eight-minute demo guide](docs/release-readiness/PayLink-Final-Demo-Guide.md)
+- [Submission checklist](docs/release-readiness/PayLink-Final-Submission-Checklist.md)
+- [Individual discussion guides](docs/release-readiness/PayLink-Individual-Discussion-Guide.md)
+- [Repository hygiene audit](docs/release-readiness/PayLink-Repository-Hygiene-Report.md)

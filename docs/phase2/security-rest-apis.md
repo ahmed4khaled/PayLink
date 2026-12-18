@@ -4,7 +4,7 @@
 
 ## Repository and dependency state
 
-Work is isolated in `D:\Projects\PayLink\.worktrees\security-rest-apis` on `feature/security-rest-apis`. The primary worktree and the other active worktrees were left unchanged. Latest fetched `origin/develop` is unchanged at the baseline SHA above.
+ Work is isolated in a separate worktree on `feature/security-rest-apis`. The primary worktree and the other active worktrees were left unchanged. Latest fetched `origin/develop` is unchanged at the baseline SHA above.
 
 | PR | State | Relevance |
 |---|---|---|

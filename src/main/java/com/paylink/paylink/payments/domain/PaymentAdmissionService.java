@@ -39,7 +39,8 @@ class PaymentAdmissionService {
     private static final ZoneId BUSINESS_ZONE = ZoneId.of("Africa/Cairo");
     private static final Set<String> CUSTOMER_SAFE_RESULT_CODES = Set.of(
             "INSUFFICIENT_FUNDS", "DAILY_LIMIT_EXCEEDED", "PAYMENT_BELOW_MINIMUM",
-            "PAYMENT_ABOVE_MAXIMUM", "VELOCITY_LIMIT_EXCEEDED", "BILLER_DECLINED", "BILLER_TIMEOUT");
+            "PAYMENT_ABOVE_MAXIMUM", "VELOCITY_LIMIT_EXCEEDED", "BILLER_DECLINED", "BILLER_TIMEOUT",
+            "BILL_AMOUNT_EXCEEDED");
 
     private final PersistentPaymentAdmission admission;
     private final PaymentStatusHistoryRepository history;

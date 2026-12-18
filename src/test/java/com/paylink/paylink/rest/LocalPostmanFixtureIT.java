@@ -1,10 +1,18 @@
 package com.paylink.paylink.rest;
 
 import java.math.BigDecimal;
+import java.util.Currency;
 import java.util.UUID;
 
 import com.paylink.paylink.accounts.application.AccountRegistrationService;
 import com.paylink.paylink.accounts.application.RegistrationCommand;
+import com.paylink.paylink.auth.api.ActorContext.Authenticated;
+import com.paylink.paylink.shared.AccountIdentity.AccountRole;
+import com.paylink.paylink.shared.ContractIds.CorrelationId;
+import com.paylink.paylink.shared.Money;
+import com.paylink.paylink.wallet.api.WalletPort;
+import com.paylink.paylink.wallet.api.WalletPort.ConfirmedCardTopUpCommand;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -12,8 +20,6 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
-import org.springframework.transaction.PlatformTransactionManager;
-import org.springframework.transaction.support.TransactionTemplate;
 
 /** Explicit opt-in, test-scope fixture. It creates credentials through production services and no HTTP backdoor. */
 @EnabledIfEnvironmentVariable(named = "PAYLINK_ENABLE_POSTMAN_FIXTURE", matches = "true")
@@ -21,7 +27,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 class LocalPostmanFixtureIT {
     @Autowired private AccountRegistrationService registration;
     @Autowired private JdbcTemplate jdbc;
-    @Autowired private PlatformTransactionManager transactionManager;
+    @Autowired private WalletPort wallet;
 
     @DynamicPropertySource
     static void localDatabase(DynamicPropertyRegistry registry) {
@@ -41,7 +47,16 @@ class LocalPostmanFixtureIT {
         if (password.length() < 12) throw new IllegalArgumentException("Fixture password must contain 12 characters");
         var account = registration.register(new RegistrationCommand("Local Postman Customer", phone, password));
         var serviceId = createService();
-        seedLocalFunds(account.personalWalletId().orElseThrow().value());
+        var walletId = account.personalWalletId().orElseThrow();
+        var amount = new Money(new BigDecimal("500.00"), Currency.getInstance("EGP"));
+        var actor = new Authenticated(account.accountId(), AccountRole.CUSTOMER,
+                new CorrelationId(UUID.randomUUID()));
+        // Explicit synthetic confirmation is confined to this opt-in fixture.
+        var funding = wallet.creditConfirmedCardTopUp(new ConfirmedCardTopUpCommand(
+                account.accountId(), walletId, amount, "postman-local-" + UUID.randomUUID(), actor));
+        assertEquals(amount, wallet.balanceForActor(actor).available());
+        assertEquals(1, jdbc.queryForObject("SELECT count(*) FROM audit_log_entries WHERE movement_id=?",
+                Integer.class, funding.movement().value()));
         System.out.println("PayLink Postman local fixture:");
         System.out.println("  loginPhone=" + phone);
         System.out.println("  serviceId=" + serviceId);
@@ -63,29 +78,6 @@ class LocalPostmanFixtureIT {
         jdbc.update("INSERT INTO fee_rules (fee_rule_id, service_id, kind, fixed_fee, active) "
                 + "VALUES (?, ?, 'FIXED', 2.50, true)", UUID.randomUUID(), serviceId);
         return serviceId;
-    }
-
-    private void seedLocalFunds(UUID walletId) {
-        new TransactionTemplate(transactionManager).executeWithoutResult(status -> {
-            var amount = new BigDecimal("500.00");
-            var available = jdbc.queryForObject("SELECT ledger_account_id FROM ledger_accounts "
-                    + "WHERE wallet_id = ? AND kind = 'AVAILABLE'", UUID.class, walletId);
-            var clearingId = UUID.randomUUID();
-            jdbc.update("INSERT INTO ledger_accounts (ledger_account_id, kind, system_code) "
-                    + "VALUES (?, 'CARD_CLEARING', ?)", clearingId, "POSTMAN_LOCAL_CLEARING." + clearingId);
-            var topUpId = UUID.randomUUID();
-            jdbc.update("INSERT INTO top_ups (top_up_id, destination_wallet_id, kind, merchant_reference, amount, status) "
-                    + "VALUES (?, ?, 'CARD_TOP_UP', ?, ?, 'CONFIRMED')", topUpId, walletId,
-                    "postman-local-" + topUpId, amount);
-            var movementId = UUID.randomUUID();
-            jdbc.update("INSERT INTO financial_movements (movement_id, operation_key, wallet_id, kind, top_up_id) "
-                    + "VALUES (?, ?, ?, 'CARD_TOP_UP', ?)", movementId, "postman-local-seed:" + movementId,
-                    walletId, topUpId);
-            jdbc.update("INSERT INTO ledger_entries (movement_id, line_no, ledger_account_id, signed_amount) "
-                    + "VALUES (?, 1, ?, ?), (?, 2, ?, ?)", movementId, clearingId, amount.negate(), movementId,
-                    available, amount);
-            jdbc.update("UPDATE financial_movements SET finalized = true WHERE movement_id = ?", movementId);
-        });
     }
 
     private static String required(String key) {

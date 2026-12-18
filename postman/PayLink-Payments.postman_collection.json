@@ -8,7 +8,7 @@
   "variable": [
     {
       "key": "baseUrl",
-      "value": "http://localhost:18080"
+      "value": "http://localhost:8080"
     },
     {
       "key": "bearerToken",
@@ -99,7 +99,7 @@
               "const body = pm.response.json();",
               "pm.test('Quote fields are returned', () => { pm.expect(body.quoteId).to.be.a('string'); pm.expect(body.total.amount).to.be.a('string'); });",
               "pm.environment.set('quoteId', body.quoteId);",
-              "pm.collectionVariables.set('idempotencyKey', pm.variables.replaceIn('{{$guid}}'));"
+              "pm.environment.set('idempotencyKey', pm.variables.replaceIn('{{$guid}}'));"
             ]
           }
         }
@@ -138,7 +138,7 @@
             "exec": [
               "pm.test('Create returns 201', () => pm.response.to.have.status(201));",
               "const body = pm.response.json();",
-              "pm.test('Payment has a supported state', () => { pm.expect(body.reference).to.be.a('string'); pm.expect(body.state).to.be.oneOf(['COMPLETED','REFUNDED','UNKNOWN','REJECTED']); });",
+              "pm.test('ElectroCo fixture completes', () => { pm.expect(body.reference).to.be.a('string'); pm.expect(body.state).to.eql('COMPLETED'); });",
               "pm.test('Location identifies the payment', () => pm.expect(pm.response.headers.get('Location')).to.eql('/api/v1/payments/' + body.reference));",
               "pm.environment.set('paymentReference', body.reference);"
             ]

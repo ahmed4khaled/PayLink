@@ -194,13 +194,14 @@ public class PaymentOutcomeProcessor {
                     evidenceReference, now, evidence.correlationId());
             return;
         }
-        payment.transitionTo(PaymentStatus.FAILED, evidence.reasonCode(), null);
+        var resultCode = customerResultCode(evidence);
+        payment.transitionTo(PaymentStatus.FAILED, resultCode, null);
         recordTransition(payment, priorStatus, PaymentStatus.FAILED, evidence.reasonCode(),
                 evidenceReference, now, evidence.correlationId());
         var release = wallet.release(new ReleaseCommand(paymentId, holdId,
                 operation(payment.id(), "release"), evidenceActor(evidence)));
         appendMovementAudit(payment, release.value(), evidence, "PAYMENT_HOLD_RELEASED", now);
-        payment.transitionTo(PaymentStatus.REFUNDED, evidence.reasonCode(), null);
+        payment.transitionTo(PaymentStatus.REFUNDED, resultCode, null);
         recordTransition(payment, PaymentStatus.FAILED, PaymentStatus.REFUNDED,
                 evidence.reasonCode(), evidenceReference, now, evidence.correlationId());
     }
@@ -232,6 +233,13 @@ public class PaymentOutcomeProcessor {
             case DEFINITIVELY_FAILED -> PaymentStatus.FAILED;
             case PENDING, UNCERTAIN -> null;
         };
+    }
+
+    private static String customerResultCode(OutcomeEvidence evidence) {
+        if (evidence.billerCode().equals("AquaCo") && evidence.reasonCode().equals("amount-exceeds-bill")) {
+            return "BILL_AMOUNT_EXCEEDED";
+        }
+        return evidence.reasonCode();
     }
 
     private ActorContext evidenceActor(OutcomeEvidence evidence) {

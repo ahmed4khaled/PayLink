@@ -1,6 +1,7 @@
 package com.paylink.paylink.payments.domain;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
@@ -31,6 +32,9 @@ import com.paylink.paylink.accounts.application.AccountRegistrationService;
 import com.paylink.paylink.accounts.application.RegistrationCommand;
 import com.paylink.paylink.auth.api.AuthenticationUseCases;
 import com.paylink.paylink.payments.application.PaymentRecoveryWorker;
+import com.paylink.paylink.notifications.application.NotificationService;
+import com.paylink.paylink.notifications.api.NotificationChannel;
+import com.paylink.paylink.notifications.configuration.NotificationsProperties;
 import com.paylink.paylink.shared.ContractIds.CorrelationId;
 import com.paylink.paylink.shared.ContractIds.WalletId;
 import com.paylink.paylink.shared.Money;
@@ -86,6 +90,8 @@ class PaymentRestJourneyIT {
     @Autowired private JdbcTemplate jdbc;
     @Autowired private PlatformTransactionManager transactionManager;
     @Autowired private PaymentRecoveryWorker recoveryWorker;
+    @Autowired private NotificationService notifications;
+    @Autowired private NotificationsProperties notificationProperties;
 
     private static final String CALLBACK_SECRET = UUID.randomUUID().toString();
     private static final String PATH = "/api/v1/callbacks/topupnet";
@@ -557,8 +563,17 @@ class PaymentRestJourneyIT {
             var id = paymentId(body.path("reference").asText());
             if (meter.equals("WATER-REFUSED")) {
                 assertEquals("REFUNDED", body.path("state").asText());
+                assertEquals("BILL_AMOUNT_EXCEEDED", body.path("resultCode").asText());
                 assertEquals(new BigDecimal("200.00"), wallet.balance(owner.walletId()).available().amount());
-                assertEquals(1, count("SELECT count(*) FROM financial_movements WHERE payment_id=? AND kind='RELEASE'", id));
+                assertEquals(1, count("SELECT count(*) FROM financial_movements "
+                        + "WHERE payment_id=? AND kind='RELEASE'", id));
+                assertEquals(1, count("SELECT count(*) FROM payment_status_history "
+                        + "WHERE payment_id=? AND to_status='FAILED'", id));
+                assertEquals(1, count("SELECT count(*) FROM payment_status_history "
+                        + "WHERE payment_id=? AND to_status='REFUNDED'", id));
+                assertEquals(1, count("SELECT count(*) FROM notification_deliveries "
+                        + "WHERE payment_id=? AND channel='SMS' "
+                        + "AND message LIKE '%amount exceeds the current bill amount%'", id));
             } else {
                 assertEquals("UNKNOWN", body.path("state").asText());
                 assertEquals(new BigDecimal("102.50"), wallet.balance(owner.walletId()).held().amount());
@@ -566,9 +581,66 @@ class PaymentRestJourneyIT {
                         + "WHERE payment_id=? AND attempt_no=1", id);
                 recoveryWorker.recoverDue();
                 assertEquals("COMPLETED", state(body.path("reference").asText()));
-                assertEquals(1, count("SELECT count(*) FROM financial_movements WHERE payment_id=? AND kind='CAPTURE'", id));
+                assertEquals(1, count("SELECT count(*) FROM financial_movements "
+                        + "WHERE payment_id=? AND kind='CAPTURE'", id));
             }
             assertEquals(new BigDecimal("0.00"), wallet.balance(owner.walletId()).held().amount());
+        }
+    }
+
+    @Test
+    void completedPaymentStaysCompletedWhenSmsRetriesExhaust() throws Exception {
+        drainNotifications();
+        var channels = notificationProperties.getEnabledChannels();
+        var disposition = notificationProperties.getSimulatedDisposition();
+        var retryDelay = notificationProperties.getRetryDelay();
+        try {
+            notificationProperties.setEnabledChannels(Set.of(NotificationChannel.SMS));
+            notificationProperties.setSimulatedDisposition(
+                    NotificationsProperties.SimulatedDisposition.RETRYABLE_FAILURE);
+            notificationProperties.setRetryDelay(java.time.Duration.ZERO);
+
+            var owner = actor("Notification Outage Customer", true);
+            var service = createService();
+            var quote = inquire(owner.token(), service, "SMS-OUTAGE");
+            var response = submit(owner.token(), quote, "sms-outage-" + UUID.randomUUID())
+                    .andExpect(status().isCreated()).andReturn().getResponse();
+            var body = JSON.readTree(response.getContentAsString());
+            var id = paymentId(body.path("reference").asText());
+
+            assertEquals("COMPLETED", body.path("state").asText());
+            assertEquals(new BigDecimal("100.00"), wallet.balance(owner.walletId()).available().amount());
+            assertEquals(new BigDecimal("0.00"), wallet.balance(owner.walletId()).held().amount());
+            assertEquals(1, count("SELECT count(*) FROM financial_movements "
+                    + "WHERE payment_id=? AND kind='CAPTURE'", id));
+            for (int attempt = 0; attempt < 4; attempt++) assertTrue(notifications.dispatchOne());
+            assertFalse(notifications.dispatchOne());
+            assertEquals("FAILED", jdbc.queryForObject(
+                    "SELECT delivery_state FROM notification_deliveries WHERE payment_id=? AND channel='SMS'",
+                    String.class, id));
+            assertEquals(4, count("SELECT count(*) FROM notification_delivery_attempts a "
+                    + "JOIN notification_deliveries d USING (notification_id) "
+                    + "WHERE d.payment_id=? AND d.channel='SMS'", id));
+            assertEquals("COMPLETED", state(body.path("reference").asText()));
+            assertEquals(new BigDecimal("0.00"), wallet.balance(owner.walletId()).held().amount());
+            assertEquals(1, count("SELECT count(*) FROM financial_movements "
+                    + "WHERE payment_id=? AND kind='CAPTURE'", id));
+        } finally {
+            notificationProperties.setEnabledChannels(channels);
+            notificationProperties.setSimulatedDisposition(disposition);
+            notificationProperties.setRetryDelay(retryDelay);
+        }
+    }
+
+    private void drainNotifications() {
+        var previous = notificationProperties.getSimulatedDisposition();
+        notificationProperties.setSimulatedDisposition(NotificationsProperties.SimulatedDisposition.DELIVERED);
+        try {
+            for (int attempt = 0; attempt < 500 && notifications.dispatchOne(); attempt++) { }
+            assertEquals(0, jdbc.queryForObject("SELECT count(*) FROM notification_deliveries "
+                    + "WHERE delivery_state IN ('PENDING', 'PROCESSING')", Integer.class));
+        } finally {
+            notificationProperties.setSimulatedDisposition(previous);
         }
     }
 

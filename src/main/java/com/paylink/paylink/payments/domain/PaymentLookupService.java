@@ -22,7 +22,8 @@ import com.paylink.paylink.shared.AccountIdentity.AccountRole;
 public class PaymentLookupService {
     private static final Set<String> CUSTOMER_SAFE_CODES = Set.of(
             "INSUFFICIENT_FUNDS", "DAILY_LIMIT_EXCEEDED", "PAYMENT_BELOW_MINIMUM",
-            "PAYMENT_ABOVE_MAXIMUM", "VELOCITY_LIMIT_EXCEEDED", "BILLER_DECLINED", "BILLER_TIMEOUT");
+            "PAYMENT_ABOVE_MAXIMUM", "VELOCITY_LIMIT_EXCEEDED", "BILLER_DECLINED", "BILLER_TIMEOUT",
+            "BILL_AMOUNT_EXCEEDED");
 
     private final PaymentRepository payments;
     private final PaymentQuoteRepository quotes;

@@ -1,8 +1,10 @@
 # Settlement and reconciliation foundation
 
-This document describes the settlement/reconciliation implementation on
+This document records the settlement/reconciliation implementation originally prepared on
 `feature/settlement-reconciliation`. It is a provider-neutral evidence foundation, not a
-settlement-format parser, financial posting workflow, or Payment outcome processor.
+settlement-format parser, financial posting workflow, or Payment outcome processor. The final
+integrated status is tracked in [the completion report](../release-readiness/PayLink-Final-Completion-Report.md)
+and the report-only authority boundary remains governed by E13/E14 below.
 
 ## Settlement evidence
 
@@ -152,8 +154,9 @@ finding changes Payment, releases/captures funds, or posts Wallet/ledger state.
   execution, public REST security filter/controller, or endpoint contract exists in this branch.
   A manual endpoint must wait for those decisions; no role or route is inferred.
 - **Provider approval:** the installed TopUpNet callback authentication is test-only and the
-  ElectroCo V2 adapter is in separate PR #55, not the current integration candidate. Production
-  contract, key/freshness/replay policy and exact change-request file boundary still require review.
+  Historical snapshot: ElectroCo V2 was then in PR #55. The two unique commits are now in PR #56
+  and remain mock-only; production contract, key/freshness/replay policy and external credentials
+  still require approval. See the current [V2 boundary](electroco-v2-boundary.md).
 - **D35 manual trigger:** no authenticated manual-reconciliation REST permission or endpoint is
   approved. Do not infer one from internal `ActorContext`.
 - Refunds and daily Admin totals are optional FR-27/FR-28 scope and were not part of this readiness
