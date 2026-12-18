@@ -91,6 +91,14 @@ class FakeRegistry:
         return result
 
 class PublicationTests(unittest.TestCase):
+    def test_publisher_local_tags_are_stable_across_job_retries(self):
+        from pathlib import Path
+        workflow = (Path(__file__).parents[2] / ".github/workflows/ci.yml").read_text(encoding="utf-8")
+        self.assertIn("APP_LOCAL_IMAGE: paylink-api:ci-${{ github.run_id }}\n", workflow)
+        self.assertIn("MOCK_LOCAL_IMAGE: paylink-electroco-v1-mock:ci-${{ github.run_id }}\n", workflow)
+        self.assertNotIn("APP_LOCAL_IMAGE: paylink-api:ci-${{ github.run_id }}-${{ github.run_attempt }}", workflow)
+        self.assertNotIn("MOCK_LOCAL_IMAGE: paylink-electroco-v1-mock:ci-${{ github.run_id }}-${{ github.run_attempt }}", workflow)
+
     def test_containerd_index_id_is_compared_to_registry_index_not_config(self):
         registry = FakeRegistry(existing=REMOTE_INDEX, remote_digest=LOCAL_ID)
         def runner(command, **kwargs):
