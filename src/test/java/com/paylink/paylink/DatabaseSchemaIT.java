@@ -98,7 +98,7 @@ class DatabaseSchemaIT {
         var db = jdbc(schema);
         var existing = payer(db);
         var integrated = flyway(schema, "latest");
-        assertEquals(7, integrated.migrate().migrationsExecuted);
+        assertEquals(VERSIONS.size() - 11, integrated.migrate().migrationsExecuted);
         integrated.validate();
         assertCompatibleVersions(appliedVersions(db));
         assertEquals("CUSTOMER", db.queryForObject("SELECT role FROM accounts WHERE account_id = ?",
@@ -126,7 +126,7 @@ class DatabaseSchemaIT {
                 legacyBlock, payer.accountId());
 
         var latest = flyway(upgradeSchema, "latest");
-        assertEquals(13, latest.migrate().migrationsExecuted);
+        assertEquals(VERSIONS.size() - 5, latest.migrate().migrationsExecuted);
         latest.validate();
         assertCompatibleVersions(appliedVersions(db));
         assertEquals(3, db.queryForObject("SELECT count(*) FROM financial_movements", Integer.class));
