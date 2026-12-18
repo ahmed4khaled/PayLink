@@ -80,7 +80,8 @@ public class NotificationTransactions {
                     """, UUID.randomUUID(), notice.eventId(), notice.paymentId().value(), notice.reference().value(),
                     notice.recipientAccountId().value(), notice.outcome().name(), channel.name(),
                     notice.confirmedTotal().amount(), notice.confirmedTotal().currency().getCurrencyCode(), message,
-                    java.sql.Timestamp.from(now), java.sql.Timestamp.from(now), notice.correlationId().value(), !brokerEnabled);
+                    java.sql.Timestamp.from(now), java.sql.Timestamp.from(now),
+                    notice.correlationId().value(), !brokerEnabled);
             if (inserted == 1) {
                 count++;
             } else {

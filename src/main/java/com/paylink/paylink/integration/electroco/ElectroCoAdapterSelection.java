@@ -34,7 +34,8 @@ class ElectroCoAdapterSelection implements EnvironmentAware {
             ObjectMapper objectMapper) {
         ContractValues.token(version, 8);
         return switch (version) {
-            case "v1" -> new ElectroCoV1Adapter(v1BaseUri, paymentTimeout, inquiryTimeout, statusTimeout(), objectMapper);
+            case "v1" -> new ElectroCoV1Adapter(v1BaseUri, paymentTimeout, inquiryTimeout,
+                    statusTimeout(), objectMapper);
             case "v2" -> selectV2(v2BaseUri, paymentTimeout, inquiryTimeout, v2Secret, objectMapper);
             default -> throw new IllegalStateException("Unsupported ElectroCo version: " + version);
         };
