@@ -17,7 +17,7 @@ import com.paylink.paylink.auth.api.ActorContext.Authenticated;
 import com.paylink.paylink.fraud.api.FraudPort;
 import com.paylink.paylink.fraud.api.FraudPort.AttemptContext;
 import com.paylink.paylink.fraud.api.FraudPort.FraudContext;
-import com.paylink.paylink.fraud.configuration.FraudProperties;
+import com.paylink.paylink.fraud.api.LimitConfigurationPort;
 import com.paylink.paylink.payments.api.PaymentUseCases;
 import com.paylink.paylink.payments.api.PaymentUseCases.PayCommand;
 import com.paylink.paylink.payments.api.PaymentUseCases.PayDisposition;
@@ -45,7 +45,7 @@ class PaymentAdmissionService {
     private final PaymentStatusHistoryRepository history;
     private final DailyExposureService exposure;
     private final FraudPort fraud;
-    private final FraudProperties fraudProperties;
+    private final LimitConfigurationPort limitConfiguration;
     private final AccountVelocityBlockPort blocks;
     private final WalletPort wallet;
     private final AuditPort audit;
@@ -53,13 +53,13 @@ class PaymentAdmissionService {
 
     PaymentAdmissionService(PersistentPaymentAdmission admission, PaymentStatusHistoryRepository history,
             DailyExposureService exposure, FraudPort fraud,
-            FraudProperties fraudProperties, AccountVelocityBlockPort blocks, WalletPort wallet,
+            LimitConfigurationPort limitConfiguration, AccountVelocityBlockPort blocks, WalletPort wallet,
             AuditPort audit, Clock clock) {
         this.admission = admission;
         this.history = history;
         this.exposure = exposure;
         this.fraud = fraud;
-        this.fraudProperties = fraudProperties;
+        this.limitConfiguration = limitConfiguration;
         this.blocks = blocks;
         this.wallet = wallet;
         this.audit = audit;
@@ -80,7 +80,7 @@ class PaymentAdmissionService {
                 created.admittedAt()));
         var admissionDate = LocalDate.ofInstant(created.admittedAt(), BUSINESS_ZONE);
         var currentExposure = exposure.dailyExposure(payer.accountId().value(), admissionDate);
-        var limits = fraudProperties.limitsFor(created.accountSnapshot().account().verificationLevel());
+        var limits = limitConfiguration.limitsFor(created.accountSnapshot().account().verificationLevel());
         var decision = fraud.evaluate(new FraudContext(created.accountSnapshot(), attempt, quote.principal(),
                 quote.fee(), currentExposure, limits, admissionDate));
         if (decision instanceof FraudPort.Rejected rejected) {

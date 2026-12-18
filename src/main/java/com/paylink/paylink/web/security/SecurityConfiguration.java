@@ -77,8 +77,10 @@ public class SecurityConfiguration {
                                 "/api/v1/admin/billers/*/promotions", "/api/v1/admin/billers/*/promotions/*",
                                 "/api/v1/admin/billers/*/activation", "/api/v1/admin/services",
                                 "/api/v1/admin/services/*", "/api/v1/admin/services/*/activation",
-                                "/api/v1/admin/services/*/fee-rules", "/api/v1/admin/accounts/*/verification")
+                                "/api/v1/admin/services/*/fee-rules", "/api/v1/admin/accounts/*/verification",
+                                "/api/v1/admin/payment-limits")
                             .hasRole("ADMIN")
+                        .requestMatchers(HttpMethod.GET, "/api/v1/admin/payment-limits").hasRole("ADMIN")
                         .requestMatchers(HttpMethod.GET, "/api/v1/support/payments/*/history",
                                 "/api/v1/support/reconciliation/*/differences").hasRole("SUPPORT")
                         .anyRequest().denyAll());

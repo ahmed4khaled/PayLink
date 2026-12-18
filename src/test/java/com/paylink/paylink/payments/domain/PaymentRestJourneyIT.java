@@ -42,6 +42,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -58,10 +59,11 @@ import tools.jackson.databind.ObjectMapper;
 /** PostgreSQL-backed HTTP payment journey using the production facade and a deterministic provider server. */
 @Testcontainers
 @org.springframework.test.context.ActiveProfiles("provider-mocks")
+@DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
 @SpringBootTest(properties = {"paylink.payment.recovery.enabled=true",
         "paylink.payment.recovery.poll-interval-millis=3600000",
         "paylink.notifications.dispatch-enabled=false", "electroco.v1.payment-timeout=PT0.3S",
-        "electroco.v1.status-timeout=PT1S", "paylink.fraud.single-maximum=5000.00"})
+        "electroco.v1.status-timeout=PT1S"})
 @AutoConfigureMockMvc
 class PaymentRestJourneyIT {
     private static final AtomicInteger PHONE_SUFFIX = new AtomicInteger(7000);
@@ -125,6 +127,8 @@ class PaymentRestJourneyIT {
 
     @BeforeEach
     void resetProviderCounters() {
+        jdbc.update("UPDATE payment_limit_configuration SET basic_daily_limit = 30000.00, "
+                + "single_maximum = 5000.00 WHERE configuration_id = 1");
         INQUIRIES.set(0);
         SUBMISSIONS.set(0);
         NEXT_PAYMENT_OUTCOME.set("CONFIRMED");

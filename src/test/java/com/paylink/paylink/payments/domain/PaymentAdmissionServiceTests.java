@@ -28,7 +28,8 @@ import com.paylink.paylink.accounts.api.AccountVelocityBlockPort;
 import com.paylink.paylink.audit.api.AuditPort;
 import com.paylink.paylink.auth.api.ActorContext.Authenticated;
 import com.paylink.paylink.fraud.api.FraudPort;
-import com.paylink.paylink.fraud.configuration.FraudProperties;
+import com.paylink.paylink.fraud.api.LimitConfigurationPort;
+import com.paylink.paylink.fraud.api.FraudPort.LimitSnapshot;
 import com.paylink.paylink.payments.api.PaymentUseCases;
 import com.paylink.paylink.payments.api.PaymentUseCases.PayCommand;
 import com.paylink.paylink.payments.api.PaymentUseCases.PayDisposition;
@@ -68,15 +69,15 @@ class PaymentAdmissionServiceTests {
     private final AccountSnapshot account = new AccountSnapshot(new AccountView(payerId, AccountRole.CUSTOMER,
             AccountPort.VerificationLevel.BASIC, Optional.of(walletId)), AccountPort.AdmissionBlockStatus.CLEAR);
     private final FraudPort.AttemptSnapshot attempt = new FraudPort.AttemptSnapshot(UUID.randomUUID(), payerId, NOW);
-    private final FraudProperties properties = new FraudProperties(new BigDecimal("5000.00"),
-            new BigDecimal("30000.00"), new BigDecimal("5.00"), new BigDecimal("10000.00"), 5,
-            Duration.ofSeconds(60), Duration.ofMinutes(10));
+    private final LimitConfigurationPort limits = mock(LimitConfigurationPort.class);
     private PaymentAdmissionService service;
 
     @BeforeEach
     void setUp() {
+        when(limits.limitsFor(AccountPort.VerificationLevel.BASIC)).thenReturn(new LimitSnapshot(
+                egp("5.00"), egp("10000.00"), egp("5000.00")));
         service = new PaymentAdmissionService(admission, history, new DailyExposureService(payments), fraud,
-                properties, blocks, wallet, audit, Clock.fixed(NOW, ZoneId.of("UTC")));
+                limits, blocks, wallet, audit, Clock.fixed(NOW, ZoneId.of("UTC")));
     }
 
     @Test

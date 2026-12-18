@@ -15,6 +15,9 @@ import com.paylink.paylink.fees.api.FeeConfigurationPort;
 import com.paylink.paylink.fees.api.FeeConfigurationPort.FeeKind;
 import com.paylink.paylink.fees.api.FeeConfigurationPort.TierChange;
 import com.paylink.paylink.fees.application.PromotionConfigurationService;
+import com.paylink.paylink.fraud.api.LimitConfigurationPort;
+import com.paylink.paylink.fraud.api.LimitConfigurationPort.LimitConfiguration;
+import com.paylink.paylink.fraud.api.LimitConfigurationPort.Update;
 import com.paylink.paylink.shared.Money;
 import com.paylink.paylink.wallet.application.CardFundingService;
 import com.paylink.paylink.web.security.AuthenticatedSessionContext;
@@ -23,6 +26,7 @@ import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Pattern;
 import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -36,10 +40,12 @@ public class OperationsController {
     private final CardFundingService funding;
 
     private final PromotionConfigurationService promotions;
+    private final LimitConfigurationPort limits;
 
     public OperationsController(CatalogAdminPort catalog, FeeConfigurationPort fees, CardFundingService funding,
-            PromotionConfigurationService promotions) {
+            PromotionConfigurationService promotions, LimitConfigurationPort limits) {
         this.promotions = promotions;
+        this.limits = limits;
         this.catalog = catalog;
         this.fees = fees;
         this.funding = funding;
@@ -92,8 +98,37 @@ public class OperationsController {
                 request.active(), AuthenticatedSessionContext.actor()));
     }
 
+    @GetMapping("/admin/payment-limits")
+    public LimitsResponse paymentLimits() {
+        return LimitsResponse.from(limits.current());
+    }
+
+    @PostMapping("/admin/payment-limits")
+    public LimitsResponse updatePaymentLimits(@Valid @RequestBody LimitsRequest request) {
+        var updated = limits.update(new Update(request.expectedVersion(), money(request.basicDailyLimit()),
+                money(request.verifiedDailyLimit()), money(request.singleMinimum()), money(request.singleMaximum())),
+                AuthenticatedSessionContext.actor());
+        return LimitsResponse.from(updated);
+    }
+
     public record Promotion(@NotNull LocalDate startsOn, @NotNull LocalDate endsOn, @NotNull Boolean active) { }
     public record PromotionResult(UUID promotionId) { }
+
+    public record LimitsRequest(@jakarta.validation.constraints.Positive long expectedVersion,
+            @NotBlank @Pattern(regexp = "[0-9]{1,16}([.][0-9]{1,2})?") String basicDailyLimit,
+            @NotBlank @Pattern(regexp = "[0-9]{1,16}([.][0-9]{1,2})?") String verifiedDailyLimit,
+            @NotBlank @Pattern(regexp = "[0-9]{1,16}([.][0-9]{1,2})?") String singleMinimum,
+            @NotBlank @Pattern(regexp = "[0-9]{1,16}([.][0-9]{1,2})?") String singleMaximum) { }
+
+    public record LimitsResponse(long version, String basicDailyLimit, String verifiedDailyLimit,
+            String singleMinimum, String singleMaximum) {
+        static LimitsResponse from(LimitConfiguration config) {
+            return new LimitsResponse(config.version(), config.basicDailyLimit().amount().toPlainString(),
+                    config.verifiedDailyLimit().amount().toPlainString(),
+                    config.singleMinimum().amount().toPlainString(),
+                    config.singleMaximum().amount().toPlainString());
+        }
+    }
 
     @PostMapping("/wallet/card-top-ups")
     public FundingResponse fund(@Valid @RequestBody Funding request) {
@@ -111,4 +146,8 @@ public class OperationsController {
     public record Funding(@NotBlank @Pattern(regexp = "[0-9]{1,16}([.][0-9]{1,2})?") String amount,
             @NotBlank String idempotencyKey, @NotBlank String syntheticCardReference) { }
     public record FundingResponse(UUID topUpId, String status, boolean replay) { }
+
+    private static Money money(String amount) {
+        return new Money(new BigDecimal(amount), Currency.getInstance("EGP"));
+    }
 }

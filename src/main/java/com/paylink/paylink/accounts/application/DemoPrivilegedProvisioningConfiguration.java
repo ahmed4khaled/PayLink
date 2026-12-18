@@ -27,7 +27,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 /** One-shot demo provisioning, present only in an explicitly enabled non-production demo profile. */
 @Configuration(proxyBeanMethods = false)
-@Profile("demo & !prod")
+@Profile("demo & !prod & !production")
 @ConditionalOnProperty(prefix = "paylink.demo.provisioning", name = "enabled", havingValue = "true")
 @EnableConfigurationProperties(DemoPrivilegedProvisioningProperties.class)
 public class DemoPrivilegedProvisioningConfiguration {

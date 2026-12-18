@@ -1506,6 +1506,65 @@ paths:
                 $ref: '#/components/schemas/ProblemDetails'
         '500':
           $ref: '#/components/responses/InternalError'
+  /api/v1/admin/payment-limits:
+    get:
+      operationId: getPaymentLimits
+      summary: Read the current versioned payment limits
+      security:
+        - bearerAuth: []
+      x-permitted-roles: [ADMIN]
+      x-implementation-status: implemented
+      responses:
+        '200':
+          description: Current persisted limits and optimistic configuration version
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaymentLimitConfiguration'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalError'
+    post:
+      operationId: updatePaymentLimits
+      summary: Update all payment limits atomically
+      description: |
+        Admin only. The expectedVersion must match the current persisted version.
+        Amounts are exact EGP decimal strings. One audited versioned change applies to
+        subsequent payment admissions without application redeployment.
+      security:
+        - bearerAuth: []
+      x-permitted-roles: [ADMIN]
+      x-implementation-status: implemented
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PaymentLimitUpdate'
+      responses:
+        '200':
+          description: New persisted configuration version
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaymentLimitConfiguration'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          description: The expected configuration version is stale
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '500':
+          $ref: '#/components/responses/InternalError'
   /api/v1/wallet/card-top-ups:
     post:
       operationId: fundByCard
@@ -1848,6 +1907,42 @@ components:
       required:
         - code
         - displayName
+    PaymentLimitUpdate:
+      type: object
+      additionalProperties: false
+      required: [expectedVersion, basicDailyLimit, verifiedDailyLimit, singleMinimum, singleMaximum]
+      properties:
+        expectedVersion:
+          type: integer
+          minimum: 1
+        basicDailyLimit:
+          $ref: '#/components/schemas/EgpAmount'
+        verifiedDailyLimit:
+          $ref: '#/components/schemas/EgpAmount'
+        singleMinimum:
+          $ref: '#/components/schemas/EgpAmount'
+        singleMaximum:
+          $ref: '#/components/schemas/EgpAmount'
+    PaymentLimitConfiguration:
+      type: object
+      additionalProperties: false
+      required: [version, basicDailyLimit, verifiedDailyLimit, singleMinimum, singleMaximum]
+      properties:
+        version:
+          type: integer
+          minimum: 1
+        basicDailyLimit:
+          $ref: '#/components/schemas/EgpAmount'
+        verifiedDailyLimit:
+          $ref: '#/components/schemas/EgpAmount'
+        singleMinimum:
+          $ref: '#/components/schemas/EgpAmount'
+        singleMaximum:
+          $ref: '#/components/schemas/EgpAmount'
+    EgpAmount:
+      type: string
+      pattern: '^[0-9]{1,16}([.][0-9]{1,2})?$'
+      example: '5000.00'
     ServiceChange:
       type: object
       properties:

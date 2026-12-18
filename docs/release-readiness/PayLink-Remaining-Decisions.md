@@ -1,0 +1,36 @@
+# PayLink Remaining Decisions and Release Gates
+
+**As of 18 December 2026.** This register separates implementation facts, user-approved mock choices, member/team proposals and instructor/provider approval. No instructor or external-provider response is inferred. The report is a decision brief; no TA, teammate or provider was contacted during this audit.
+
+## Release-blocking decisions
+
+| ID | Decision / authority | Current implementation boundary | Recommended choice and gate |
+|---|---|---|---|
+| PR consolidation | User approval explicitly required before merge or close | #56 contains the integrated feature ancestry except #55's unique V2 commits. #51 is independent. | Approve the hybrid sequence in the [PR acceptance matrix](PayLink-PR-Acceptance-Matrix.md): make #56 the consolidation spine; review and incorporate #55's two unique commits into #56 or explicitly defer V2; keep #51 separate; merge/close only after independent review, exact-SHA checks and user approval. |
+| E13 / D36 | Team decision is blocked pending authoritative clarification | Reconciliation compares explicit files/snapshots and persists exact findings. Missing rows mean only “not present in selected evidence.” It cannot resolve `UNKNOWN`, change Payment state, or write Wallet/ledger. | Define what makes a settlement file authenticated, complete and final; what identifies a complete provider window; whether absence proves no payment; and who may approve discrepancies. Until approved, retain report-only behavior. |
+| E14 | Team proposal only; not approved | File bytes/fingerprints are immutable. Identical identity/content is duplicate; changed content for the same identity is conflict; distinct identities have no inferred revision lineage. | Approve immutable file identity and explicit correction/revision lineage, or specify a provider-neutral version contract. Never overwrite accepted source evidence. |
+| D35 / FR-26 | Scheduling direction accepted; production scope not implemented | A configurable 02:00 `Africa/Cairo` scheduler exists but is disabled and has no production scheduled use case. No source-file discovery, selected states, report window or permission is inferred. | Decide approved file discovery/scope, deterministic per-provider/day run key, selected Payment states, manual-trigger role, failure retry/audit and whether schedule activation is graded. Keep job disabled until then. |
+| D37 / ElectroCo V2 | Team implementation direction accepted; external contract is not approved | PR #55 implements a mock-only V2 REST/JSON adapter, piaster conversion and body-HMAC POST signer. GET status is unsigned; body-only HMAC does not cover method/path, freshness or replay. Selection is restricted to the `electroco-mock` profile and requires a secret. | Review and integrate V2 only as a test fixture. Obtain provider/instructor approval for actual endpoint/schema, signing canonicalization, freshness, replay, key rotation and credential operations before any production activation. Verify the final change touches Integration/config/mock/tests only. |
+| AQ-02 / D15 / FR-2 | Member proposal; instructor confirmation pending | Verification is an audited Admin BASIC→VERIFIED transition with evidence reference and timestamp, gated off by default. Self-verification is rejected. | Confirm the authorized verifier role, acceptable evidence, review process and graded scope. Do not enable privileged verification in a production deployment before that approval. |
+| AQ-09 / D33 / E12 / FR-14 | Mock callback proposal; provider/instructor contract pending | TopUpNet mock callbacks are signed, freshness checked, request-bound and deduplicated before Payment outcome application. These are PayLink fixture rules, not a real provider contract. | Obtain the real callback signature, timestamp window, delivery ID, key rotation, replay and lost-callback/requery rules. Keep mock credentials and endpoint profile-gated. |
+| AQ-03 / D20 / E08 / FR-4 | Implementation constraints accepted; top-up eligibility/limits pending | Card mock supports deterministic approve/decline/timeout and recovery; card credit is Customer-only. Agent cash uses balanced Wallet transfer. Business top-up caps and provider production terms are not inferred. | Confirm graded card/cash eligibility, business limits and mock failure/status contract. Keep synthetic references and balances on test data. |
+
+## Functional and notification clarifications
+
+| ID | Decision | Current state | Recommendation |
+|---|---|---|---|
+| E19 / D31 / AQ-05 | Instructor confirmation pending | Implementation uses a configurable provider-specific 5-second inquiry timeout; failure creates no quote, payment or hold and maps to unavailable. Payment submission has its separate 10-second timeout. No inquiry retry is added. | Confirm timeout and changed-quote reconfirmation edge cases. Keep timeout configuration and tests; do not interpret provider silence as a payment outcome. |
+| D39 / AQ-16 / FR-22/23 | Team proposal; TA confirmation pending | SMS and Push are required for success/failure; Email is available. Notification intent writes are atomic with Payment outcomes; transport is asynchronous. Implementation proposes one initial delivery plus three retries, then `Undelivered`. | Confirm whether Push is included in retry policy and how “three retries” is counted for all channels. A delivery failure must never roll back Payment. |
+| E17 / NFR-02 | Workload method team-accepted; instructor acceptance interpretation pending | Full HTTP workload achieved 100 accepted/s once. Two audited repeats measured 99.983/s due one client start just past the 60-second boundary; all requests eventually completed. | Confirm whether target counts received, accepted or completed rates and how to attribute asynchronous completions. Track a stable-runner margin run; report all rates separately. |
+| FR-16 / E19 | Fee/promotion policy implementation is present; inquiry/reconfirmation edges remain | Exact-decimal fee/commission rules and runtime Admin fee configuration are tested. Provider-specific inquiry timing and amount-change confirmation remain in the decision record. | Preserve official §2.6 numbers and confirm promotion boundaries, amount changes and expiry/reconfirmation with the instructor. |
+| FR-27 / FR-28 | Optional Could scope | Completed-payment refunds and Admin daily totals were not implemented in this release-readiness pass. | Keep optional; only schedule if the required system work and submission deliverables remain on track and the team approves business semantics. |
+
+## Deferred stage items
+
+These are required academic deliverables but were explicitly outside the authorized scope of this execution:
+
+- Notifications and Reconciliation architecture evolution through a broker/event bus or equivalent split, with ADRs, deployment, outbox/replay tests and operational evidence.
+- Final report (maximum 15 pages), pattern catalogue with genuine AI critique, quality-attribute analysis, deployment comparison, 8-minute demo, submission PDF and `final` tag.
+- Individual discussion preparation and any team-role, team-membership or TA clarification work.
+
+Start these only after the release PR strategy is approved, the unresolved authority decisions are recorded, and the user authorizes the next stage.

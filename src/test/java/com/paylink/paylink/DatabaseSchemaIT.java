@@ -37,7 +37,7 @@ import org.testcontainers.postgresql.PostgreSQLContainer;
 class DatabaseSchemaIT {
     private static final String SCHEMA = "schema_test";
     private static final List<String> VERSIONS = List.of(
-            "1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14", "15", "16", "17");
+            "1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14", "15", "16", "17", "18");
     private static final AtomicInteger PHONE_SUFFIX = new AtomicInteger(1000);
     private static final Set<String> TABLES = Set.of(
             "accounts", "account_credentials", "login_sessions", "login_failures", "account_blocks",
@@ -46,6 +46,7 @@ class DatabaseSchemaIT {
             "audit_log_entries", "billers", "biller_services", "service_input_fields",
             "fee_rules", "fee_tiers", "promotions", "payment_quotes", "payments",
             "payment_status_history", "status_inquiry_attempts", "payment_attempts", "commission_awards",
+            "payment_limit_configuration",
             "payment_notification_outcomes", "notification_deliveries", "notification_delivery_attempts",
             "biller_callback_receipts", "settlement_files", "settlement_records", "settlement_file_conflicts",
             "reconciliation_runs", "reconciliation_results", "reconciliation_run_conflicts");
@@ -96,7 +97,7 @@ class DatabaseSchemaIT {
         var db = jdbc(schema);
         var existing = payer(db);
         var integrated = flyway(schema, "latest");
-        assertEquals(6, integrated.migrate().migrationsExecuted);
+        assertEquals(7, integrated.migrate().migrationsExecuted);
         integrated.validate();
         assertCompatibleVersions(appliedVersions(db));
         assertEquals("CUSTOMER", db.queryForObject("SELECT role FROM accounts WHERE account_id = ?",
@@ -124,7 +125,7 @@ class DatabaseSchemaIT {
                 legacyBlock, payer.accountId());
 
         var latest = flyway(upgradeSchema, "latest");
-        assertEquals(12, latest.migrate().migrationsExecuted);
+        assertEquals(13, latest.migrate().migrationsExecuted);
         latest.validate();
         assertCompatibleVersions(appliedVersions(db));
         assertEquals(3, db.queryForObject("SELECT count(*) FROM financial_movements", Integer.class));

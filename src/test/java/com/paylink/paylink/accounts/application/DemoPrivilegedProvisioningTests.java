@@ -92,12 +92,26 @@ class DemoPrivilegedProvisioningTests {
     @Test
     void demoProvisioningRequiresDemoAndNeverProductionProfile() {
         var profiles = DemoPrivilegedProvisioningConfiguration.class.getAnnotation(org.springframework.context.annotation.Profile.class);
-        org.junit.jupiter.api.Assertions.assertArrayEquals(new String[] {"demo & !prod"}, profiles.value());
+        org.junit.jupiter.api.Assertions.assertArrayEquals(new String[] {"demo & !prod & !production"}, profiles.value());
         var condition = DemoPrivilegedProvisioningConfiguration.class.getAnnotation(
                 org.springframework.boot.autoconfigure.condition.ConditionalOnProperty.class);
         org.junit.jupiter.api.Assertions.assertEquals("enabled", condition.name()[0]);
         org.junit.jupiter.api.Assertions.assertFalse(
                 new DemoPrivilegedProvisioningProperties.PrivilegedAccount("x", "y", "secret")
                         .toString().contains("secret"));
+    }
+
+    @Test
+    void productionProfileNamesSuppressPrivilegedDemoProvisionerEvenWhenOptedIn() {
+        for (var productionProfile : java.util.List.of("prod", "production")) {
+            new org.springframework.boot.test.context.runner.ApplicationContextRunner()
+                    .withUserConfiguration(DemoPrivilegedProvisioningConfiguration.class)
+                    .withInitializer(context -> context.getEnvironment().setActiveProfiles("demo", productionProfile))
+                    .withPropertyValues("paylink.demo.provisioning.enabled=true")
+                    .run(context -> {
+                        org.junit.jupiter.api.Assertions.assertTrue(context.isRunning());
+                        org.junit.jupiter.api.Assertions.assertFalse(context.containsBean("demoPrivilegedProvisioner"));
+                    });
+        }
     }
 }

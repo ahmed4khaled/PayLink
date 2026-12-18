@@ -57,8 +57,9 @@ The deterministic rules are:
 3. If another record already represents that payment, report `DUPLICATE_SETTLEMENT` when all
    compared evidence fields match, otherwise `CONFLICTING_EVIDENCE`.
 4. For a first record mapped to a payment, report `PROVIDER_REFERENCE_MISMATCH` when either
-   supplied supported reference disagrees, then `CURRENCY_MISMATCH`, then `AMOUNT_MISMATCH`;
-   otherwise report `EXACT_MATCH`.
+   supplied supported reference disagrees; when the references agree but the Payment is `FAILED`,
+   report `CONFLICTING_EVIDENCE` (the settlement lists a payment PayLink considers failed); then
+   report `CURRENCY_MISMATCH`, then `AMOUNT_MISMATCH`; otherwise report `EXACT_MATCH`.
 5. Report `MISSING_SETTLEMENT` for a selected Payment not represented by any settlement record.
    “Missing” means absent from the specific files and selected Payment snapshot only. It is not
    proof of provider failure or authoritative settlement absence.
@@ -100,54 +101,31 @@ implementation therefore remains reporting-only.
 
 ## Payment outcomes and inquiry recovery
 
-This branch does not apply provider outcomes or implement callback-driven Payment transitions.
-PR2's callback receipt boundary records normalized receipts and deduplicates/conflict-checks them,
-but does not authenticate callback origin or classify raw callback data as trusted Payment
-evidence. `ProviderEvidence` and `OutcomeEvidence` enforce DTO shape only; their constructors do not
-authenticate a provider or prove that evidence is authoritative. The
-`PaymentUseCases.applyOutcome(OutcomeEvidence)` contract exists, but no production class implements
-or wires it on this branch. `PaymentApplication.applyOutcome` is only a nonregistered in-memory
-harness method and throws `UnsupportedOperationException`.
+The current integrated candidate wires `PaymentLifecycleService`, `PaymentDispatcher`,
+`PaymentOutcomeProcessor`, `PaymentRecoveryWorker` and the Payment-owned
+`PaymentUseCases.applyOutcome` path. Provider submission and status inquiry execute outside a
+database transaction. Payment binds each result to its stored quote, provider, correlation and
+subscriber operation before applying the typed outcome through Payment and Wallet owner ports.
+Retries and unresolved outcomes preserve held funds until a definitive provider result is
+available.
 
-The safe contract shape is `BillerAdapter.BillerResult` from a provider adapter into trusted
-composition, followed by Payment-owned `PaymentUseCases.OutcomeEvidence` and the Payment outcome
-application boundary. Composition must bind the result to the original Payment/provider
-correlation, validate provider-owned evidence, and call Payment outside provider I/O; Payment owns
-state transitions and Wallet coordination. For callbacks, PR2 currently exposes only
-`BillerCallbackPort.record(CallbackPayload)`. It records receipts and does not provide verified
-callback evidence or an authorized Payment outcome call. A normalized callback receipt cannot be
-promoted to `OutcomeEvidence` based on structural checks alone.
+The TopUpNet callback path is also wired for the mock profile: the request authenticator checks a
+timestamped HMAC fixture, callback identity and request binding; Payment locks the matched payment,
+stores/deduplicates the receipt and applies the bound outcome in its transaction. Duplicate or
+conflicting deliveries do not produce a second financial effect. This is a PayLink mock protocol,
+not external provider approval. V2 provider signing and real-provider callback evidence remain
+subject to the Integration contract decisions; structurally valid data alone is not authority.
 
-PR #49 is open and unmerged, based on `develop`, not this PR2-based branch. Its current head
-contains a production `PaymentDispatcher`, `PaymentOutcomeProcessor`, `PaymentLifecycleService`,
-and `PaymentRecoveryWorker`. The dispatcher checks adapter-result correlation before creating
-`OutcomeEvidence`; the recovery worker selects persisted recovery attempts, checks inquiry
-correlation, and performs provider status I/O outside a database transaction. Payment outcome
-processing is transactional and uses Payment and Wallet owner ports. The public
-`PaymentUseCases.applyOutcome` interface is not implemented by a public PR3-compatible adapter
-there; the lifecycle path uses those branch-local Spring services. These files are teammate-owned
-and are not copied into PR3.
-
-PR #49 does not establish a cryptographic callback-verification contract for PR2 receipts.
-Provider-evidence DTO validation remains structural. PR3 therefore does not route callback
-receipts or import PR #49's unmerged services.
-
-`BillerAdapter.inquireStatus(ProviderCorrelation)` exists, but this branch has no production
-unresolved-payment query, recovery coordinator, or wired Payment-owned outcome application. No
-inquiry result is allowed to change Payment state here. The exact dependency is an integrated,
-production Payment-owned outcome service plus an approved provider-evidence verification contract
-and composition path for each source (submission, inquiry, or callback). Until those are available,
-do not apply transitions, invent verification semantics, or infer final failure from settlement
-absence.
+Settlement reconciliation remains a separate, read-only reporting boundary. It may compare its
+selected evidence with Payment snapshots, but it must not substitute a file row or missing row for
+the authenticated source-specific evidence contract above. In particular, no reconciliation
+finding changes Payment, releases/captures funds, or posts Wallet/ledger state.
 
 ## Outstanding decisions and deferred work
 
-- **Migration coordination:** this branch uses V12 for callback receipts (PR #48 dependency) and
-  V13 for settlement/reconciliation. Open PR #43 currently proposes different V12 account
-  verification and V13 login-lockout migrations. Those version numbers collide if both branches
-  are integrated. Per D08, the migration owner must coordinate new versions and merge order before
-  either conflicting migration set is merged; this branch does not rewrite V13. PR #50's current
-  V16 migration does not collide with this branch's V12/V13 files.
+- **Migration coordination:** the current integration candidate resolves the earlier version
+  collisions and has a sequential V1–V18 migration history. Fresh-database and upgrade-path
+  PostgreSQL tests pass. Future migrations must continue from V18 and remain append-only.
 - **E13 (blocked):** positive rows may produce comparison findings; missing rows produce only
   `MISSING_SETTLEMENT`; contradictory sources produce conflict/mismatch findings. None is currently
   approved as sufficient to transition Payment or mutate Wallet. The Student Brief permits a
@@ -173,14 +151,13 @@ absence.
   `ActorContext` is not authentication/authorization. No approved role/permission for manual
   execution, public REST security filter/controller, or endpoint contract exists in this branch.
   A manual endpoint must wait for those decisions; no role or route is inferred.
-- **Payment/recovery dependency:** PR #48 remains the callback-receipt dependency of this stacked
-  PR. PR #49 remains an independent, open Payment lifecycle/recovery implementation. Integrating
-  outcome application here requires the Payment owner's public application contract and the
-  Integration owner's approved, source-specific evidence-verification contract. Reconciliation
-  must not bypass either boundary.
-- Provider-specific parsers, a public REST API, callback authentication/freshness/replay policy,
-  inquiry retry schedules, automated discrepancy resolution, Wallet accounting, refunds and
-  ElectroCo V2 are intentionally deferred.
+- **Provider approval:** the installed TopUpNet callback authentication is test-only and the
+  ElectroCo V2 adapter is in separate PR #55, not the current integration candidate. Production
+  contract, key/freshness/replay policy and exact change-request file boundary still require review.
+- **D35 manual trigger:** no authenticated manual-reconciliation REST permission or endpoint is
+  approved. Do not infer one from internal `ActorContext`.
+- Refunds and daily Admin totals are optional FR-27/FR-28 scope and were not part of this readiness
+  correction.
 
 See [team decisions](team-decisions.md), [instructor clarifications](instructor-clarifications.md),
 and [module contracts](module-contracts.md) for the current authority and ownership records.

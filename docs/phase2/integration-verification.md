@@ -9,7 +9,8 @@ provider mocks (#54). Deployment #51 is independent.
 ### Schema upgrade
 
 Deploy one combined artifact from V11. Verification and lockout use V12/V13,
-card recovery V14, callback receipts V15, Catalog V16 and settlement V17.
+card recovery V14, callback receipts V15, Catalog V16, settlement V17, and
+runtime payment limits V18.
 DatabaseSchemaIT tests fresh installation, restart, checksum validation and an
 upgrade retaining an existing payer. Keep old branch databases isolated for a
 reviewed migration. No automatic production history repair is provided.

@@ -37,6 +37,7 @@ import com.paylink.paylink.wallet.infrastructure.WalletRepository;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.DynamicPropertyRegistry;
@@ -49,6 +50,7 @@ import org.testcontainers.postgresql.PostgreSQLContainer;
 
 /** Real HTTP + PostgreSQL flows for the assembled Sama-owned security and REST boundary. */
 @Testcontainers
+@DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
 @SpringBootTest(properties = "paylink.accounts.verification.admin-approval-enabled=true")
 @AutoConfigureMockMvc
 class SecurityRestApiIT {
@@ -228,6 +230,23 @@ class SecurityRestApiIT {
         var token = field(login(phoneFor(admin), "synthetic-admin-password"), "accessToken");
         var customer = registerCustomer(phone());
         var payer = field(login(phoneFor(customer), "synthetic-customer-password"), "accessToken");
+        var limitPath = "/api/v1/admin/payment-limits";
+        mvc.perform(get(limitPath).header("Authorization", "Bearer " + payer))
+                .andExpect(status().isForbidden());
+        var expectedVersion = jdbc.queryForObject(
+                "SELECT version FROM payment_limit_configuration WHERE configuration_id=1", Long.class);
+        mvc.perform(get(limitPath).header("Authorization", "Bearer " + token))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.version").value(expectedVersion));
+        var limitChange = """
+                {"expectedVersion":%d,"basicDailyLimit":"4500.00","verifiedDailyLimit":"25000.00",
+                 "singleMinimum":"5.00","singleMaximum":"10000.00"}
+                """.formatted(expectedVersion);
+        change(payer, limitPath, limitChange).andExpect(status().isForbidden());
+        change(token, limitPath, limitChange).andExpect(status().isOk())
+                .andExpect(jsonPath("$.version").value(expectedVersion + 1));
+        change(token, limitPath, limitChange).andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("OPERATION_CONFLICT"));
         var path = "/api/v1/admin/billers";
         var biller = """
                 {"code":"TestWater","displayName":"Water"}

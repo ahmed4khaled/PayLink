@@ -47,7 +47,7 @@ public class NotificationTransactions {
         this.clock = clock;
     }
 
-    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    @Transactional(propagation = Propagation.REQUIRED)
     public int record(PaymentOutcomeEvent notice) {
         var message = messages.create(notice);
         var now = clock.instant();

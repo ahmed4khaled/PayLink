@@ -23,6 +23,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.context.annotation.Bean;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.DynamicPropertyRegistry;
@@ -51,6 +52,7 @@ import com.paylink.paylink.shared.ContractIds.PaymentId;
 import com.paylink.paylink.shared.Money;
 
 @Testcontainers(disabledWithoutDocker = true)
+@DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.NONE, properties = {
         "paylink.notifications.enabled-channels=SMS,PUSH",
         "paylink.notifications.retry-delay=PT0S",
@@ -484,7 +486,7 @@ class NotificationPersistenceIT {
     }
 
     @Test
-    void notificationPersistenceFailureAfterCommitDoesNotRollbackCallerData() {
+    void notificationPersistenceFailureRollsBackCallerAndNotificationDataTogether() {
         jdbc.execute("CREATE TABLE caller_commit_probe (probe_id uuid PRIMARY KEY)");
         jdbc.execute("""
                 CREATE FUNCTION reject_notification_insert_for_commit_test() RETURNS trigger AS $$
@@ -498,12 +500,14 @@ class NotificationPersistenceIT {
                 + "reject_notification_insert_for_commit_test()");
         var probe = UUID.randomUUID();
         try {
-            callerTransactions.executeWithoutResult(status -> {
+            org.assertj.core.api.Assertions.assertThatThrownBy(() -> callerTransactions.executeWithoutResult(status -> {
                 jdbc.update("INSERT INTO caller_commit_probe (probe_id) VALUES (?)", probe);
                 events.publishEvent(notice());
-            });
+            })).isInstanceOf(RuntimeException.class);
             assertThat(jdbc.queryForObject("SELECT count(*) FROM caller_commit_probe WHERE probe_id=?",
-                    Integer.class, probe)).isEqualTo(1);
+                    Integer.class, probe)).isZero();
+            assertThat(jdbc.queryForObject("SELECT count(*) FROM payment_notification_outcomes", Integer.class))
+                    .isZero();
             assertThat(jdbc.queryForObject("SELECT count(*) FROM notification_deliveries", Integer.class)).isZero();
         } finally {
             jdbc.execute("DROP TRIGGER IF EXISTS reject_notification_insert_for_commit_test "

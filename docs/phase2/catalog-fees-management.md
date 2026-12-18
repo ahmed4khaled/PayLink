@@ -4,7 +4,7 @@
 
 Branch: `feature/catalog-fees-management`
 Baseline: `origin/develop` at `99e4a2c5025ae175bc585729c48ec175790c5e1c`
-Status: Catalog discovery application services and transactional Catalog/Fees management are implemented. Catalog HTTP routes are gated until the authenticated web boundary is integrated; administrator REST exposure remains deferred. Promotion writes and limit administration remain deferred for their recorded reasons.
+Status: This document records the #50 feature-branch baseline. In the integrated 18 December candidate, authenticated Catalog/Fees administration and promotion writes are enabled. Runtime Admin payment-limit management is implemented through the Fraud-owned `LimitConfigurationPort`, a typed V18 row, and Admin-only REST routes. The final report records PostgreSQL and assembled admission verification.
 
 ## Requirements checked
 

@@ -34,6 +34,16 @@ class ReconciliationMatcherTests {
     }
 
     @Test
+    void settlementForFailedPaymentIsReportedAsAStateConflict() {
+        var failedPayment = payment("payment-1", "correlation-1", "12.50", EGP, PaymentState.FAILED);
+        var results = matcher.match(List.of(file(record(1, "payment-1", "correlation-1", "12.50", EGP))),
+                List.of(failedPayment));
+
+        assertEquals(List.of(FindingKind.CONFLICTING_EVIDENCE),
+                results.stream().map(result -> result.kind()).toList());
+    }
+
+    @Test
     void emitsUnmatchedAndMissingFindingsWithoutClaimingProviderAbsence() {
         var results = matcher.match(List.of(file(record(1, null, "unknown-correlation", "12.50", EGP))),
                 List.of(payment("payment-1", "correlation-1", "12.50", EGP)));
@@ -109,8 +119,13 @@ class ReconciliationMatcherTests {
     }
 
     private static PaymentSnapshot payment(String reference, String correlation, String amount, Currency currency) {
+        return payment(reference, correlation, amount, currency, PaymentState.SENT_TO_BILLER);
+    }
+
+    private static PaymentSnapshot payment(String reference, String correlation, String amount, Currency currency,
+            PaymentState state) {
         return new PaymentSnapshot(new PaymentReference(reference), "ElectroCo",
-                Optional.of(new ProviderCorrelation(correlation)), PaymentState.SENT_TO_BILLER,
+                Optional.of(new ProviderCorrelation(correlation)), state,
                 new BigDecimal(amount), currency, ADMITTED);
     }
 }

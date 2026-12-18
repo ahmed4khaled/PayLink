@@ -38,6 +38,8 @@ import com.paylink.paylink.audit.api.AuditPort.AuditFact;
 import com.paylink.paylink.auth.api.ActorContext.Authenticated;
 import com.paylink.paylink.auth.api.ActorContext.SystemActor;
 import com.paylink.paylink.fraud.api.FraudPort;
+import com.paylink.paylink.fraud.api.LimitConfigurationPort;
+import com.paylink.paylink.fraud.api.LimitConfigurationPort.Update;
 import com.paylink.paylink.payments.api.PaymentUseCases;
 import com.paylink.paylink.payments.api.PaymentUseCases.PayCommand;
 import com.paylink.paylink.payments.api.PaymentUseCases.PayDisposition;
@@ -64,6 +66,7 @@ import org.springframework.aop.support.AopUtils;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Primary;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -77,6 +80,7 @@ import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 
 @Testcontainers
+@DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.NONE,
         properties = {"paylink.payment.recovery.enabled=true",
                 "paylink.payment.recovery.poll-interval-millis=3600000"})
@@ -105,6 +109,7 @@ class PaymentAdmissionIT {
     @Autowired private PaymentStatusHistoryRepository history;
     @Autowired private DailyExposureService exposure;
     @Autowired private FraudPort fraud;
+    @Autowired private LimitConfigurationPort limits;
     @Autowired private AccountVelocityBlockPort velocityBlocks;
     @Autowired private AuditPort audit;
     @Autowired private MutableClock testClock;
@@ -194,6 +199,28 @@ class PaymentAdmissionIT {
         assertEquals(0, count("SELECT count(*) FROM commission_awards WHERE payment_id = ?", stored.id()));
         assertEquals(0, count("SELECT count(*) FROM notification_deliveries WHERE payment_reference = ?",
                 stored.publicReference()));
+    }
+
+    @Test
+    void adminLimitUpdateIsUsedBySubsequentPaymentAdmissionWithoutRestart() {
+        var admin = fixture(AccountRole.ADMIN, "1.00");
+        var payer = fixture(AccountRole.CUSTOMER, "200.00");
+        var before = limits.current();
+        var limited = limits.update(new Update(before.version(), money("50.00"), before.verifiedDailyLimit(),
+                before.singleMinimum(), before.singleMaximum()), admin.actor());
+
+        try {
+            var result = admission.admit(new PayCommand(new QuoteId(payer.quoteId()), "runtime-limit-change"),
+                    payer.actor());
+
+            assertEquals(PaymentUseCases.PaymentState.REJECTED, result.payment().state());
+            assertEquals("DAILY_LIMIT_EXCEEDED", result.payment().resultCode().orElseThrow());
+            assertEquals(money("200.00"), wallet.balance(payer.walletId()).available());
+            assertEquals(money("0.00"), wallet.balance(payer.walletId()).held());
+        } finally {
+            limits.update(new Update(limited.version(), before.basicDailyLimit(), before.verifiedDailyLimit(),
+                    before.singleMinimum(), before.singleMaximum()), admin.actor());
+        }
     }
 
     @Test

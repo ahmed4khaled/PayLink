@@ -73,6 +73,8 @@ public final class ReconciliationMatcher {
                     && (payment.providerCorrelation().isEmpty()
                     || !record.providerCorrelation().equals(payment.providerCorrelation())))) {
                 findings.add(finding(FindingKind.PROVIDER_REFERENCE_MISMATCH, record, payment));
+            } else if (payment.state() == com.paylink.paylink.payments.api.PaymentUseCases.PaymentState.FAILED) {
+                findings.add(finding(FindingKind.CONFLICTING_EVIDENCE, record, payment));
             } else if (!record.currency().equals(payment.currency())) {
                 findings.add(finding(FindingKind.CURRENCY_MISMATCH, record, payment));
             } else if (record.amount().compareTo(payment.providerAmount()) != 0) {
