@@ -44,6 +44,11 @@ def evidence(operation, correlation, result, operation_data):
     return record
 
 
+class ProviderServer(ThreadingHTTPServer):
+    # Hold connection bursts in the kernel instead of dropping them before the mock can accept.
+    request_queue_size = 256
+
+
 class Handler(BaseHTTPRequestHandler):
     server_version = "PayLink-ElectroCo-V1-Mock"
 
@@ -366,4 +371,4 @@ class Handler(BaseHTTPRequestHandler):
 
 
 if __name__ == "__main__":
-    ThreadingHTTPServer(("0.0.0.0", int(os.environ.get("PORT", "8081"))), Handler).serve_forever()
+    ProviderServer(("0.0.0.0", int(os.environ.get("PORT", "8081"))), Handler).serve_forever()

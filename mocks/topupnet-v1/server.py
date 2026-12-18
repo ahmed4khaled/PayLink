@@ -197,6 +197,11 @@ class TopUps:
         return 404, {"error": "status-not-found"}
 
 
+class ProviderServer(ThreadingHTTPServer):
+    # Hold connection bursts in the kernel instead of dropping them before the mock can accept.
+    request_queue_size = 256
+
+
 class Handler(MockHandler):
     def do_GET(self):
         if self.path == "/health":
@@ -225,7 +230,7 @@ class Handler(MockHandler):
 
 
 def create_server(address, topups):
-    server = ThreadingHTTPServer(address, Handler)
+    server = ProviderServer(address, Handler)
     server.topups = topups
     return server
 

@@ -109,6 +109,11 @@ class WaterBills:
         return (200, item[2]) if item else error(404, "STATUS_NOT_FOUND")
 
 
+class ProviderServer(ThreadingHTTPServer):
+    # Hold connection bursts in the kernel instead of dropping them before the mock can accept.
+    request_queue_size = 256
+
+
 class Handler(MockHandler):
     def do_GET(self):
         if self.path == "/health":
@@ -142,7 +147,7 @@ class Handler(MockHandler):
 
 
 def create_server(address, delay=time.sleep):
-    server = ThreadingHTTPServer(address, Handler)
+    server = ProviderServer(address, Handler)
     server.bills = WaterBills()
     server.delay = delay
     return server
