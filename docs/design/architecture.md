@@ -201,15 +201,26 @@ SMS and email notifications support three additional delivery retries before bei
 
 ### 5.7 Reconciliation
 
-The system supports daily reconciliation between PayLink payment records and available biller settlement evidence.
+The current foundation accepts normalized, provider-neutral settlement evidence and persists
+deterministic reconciliation reports against explicitly selected Payment snapshots and time
+windows. File identity is `(provider, source system, caller-supplied source identity)`. Matching
+uses only PayLink payment references and provider correlations available from Payment; provider
+transaction references are retained but are not assumed to be an authoritative Payment key.
+Amounts and currencies are compared exactly without tolerance or conversion. The report records
+exact matches, unmatched and missing evidence, amount/currency/reference mismatches, duplicates
+and conflicts. Repeated run keys return the original result or append a conflict; they do not
+overwrite results.
 
-Reconciliation identifies discrepancies and can resolve Unknown payments when definitive settlement evidence is available.
-
-The reconciliation process must maintain audit records and must not automatically change a payment outcome without sufficient evidence.
-
-A settlement record that lists a PayLink `Failed` payment is a reconciliation difference for Support review; it does not itself add a state transition or reverse the recorded outcome.
-
-The timezone for daily limits and reconciliation remains open (AQ-11). Behavior for payments already in flight when an account is blocked also remains open (AQ-10).
+This implementation does not prove that a settlement record is definitive or that absence from
+selected evidence means a provider failed to settle. E13 remains blocked and E14 remains proposed.
+Therefore reconciliation records evidence only: it does not resolve discrepancies or change
+Payment, Wallet or ledger state. Payment outcomes and status inquiries require a production
+Payment-owned orchestration and validated evidence boundary; callback receipts alone are not
+trusted outcome evidence. D35's daily 02:00 `Africa/Cairo` schedule has a default-off delegating
+shell; no scoped production use case is registered, so enabling it fails closed. File discovery,
+window/payment selection, durable failure auditing and an authorized manual trigger remain
+unimplemented because their contracts are unresolved. See
+[the implementation contract](../phase2/settlement-reconciliation.md).
 
 ### 5.8 Throughput and Phase 2 evolution
 
@@ -219,9 +230,9 @@ For Phase 1, payment events are handled inside the application through the event
 
 ### 5.9 Authentication and Session Management
 
-Authentication is implemented internally with Spring Security. PayLink stores account credentials separately from account business data in `account_credentials`, and persists stateful sessions in `login_sessions`. The selected password encoder is Spring Security's `PasswordEncoder` interface, injected through dependency injection and implemented by `Argon2PasswordEncoder` (Argon2id). Passwords are never stored in plaintext. No external authentication provider or JWT-only stateless session scheme is used.
+Authentication application use cases are implemented internally. PayLink stores account credentials separately from account business data in `account_credentials`, and persists sessions in `login_sessions`. Spring Security Crypto supplies the `PasswordEncoder` interface implemented by `Argon2PasswordEncoder` (Argon2id). This repository has no Spring Security request filter, `SecurityFilterChain`, or authentication controller. Passwords are never stored in plaintext. No external authentication provider or JWT-only stateless session scheme is used.
 
-`SessionManager` generates cryptographically secure random session tokens. It returns the raw token only to the authentication response/cookie path and stores only a secure token hash in the database. Protected requests must present a session that is both unexpired and unrevoked. Logout revokes the current session; logout from all devices revokes all active sessions for the account. Database-backed persistence is provided explicitly through `LoginSessionRepository`; Spring Security is not assumed to persist sessions in the relational database automatically.
+`AuthenticationService` generates cryptographically secure random session tokens. It returns the raw token only in the internal login result and stores only a token digest in the database. Its validation use case rejects expired, idle-expired, or revoked sessions and resolves the current persisted account role. A future HTTP adapter must validate bearer sessions before creating trusted request actor context. Logout revokes the current session; logout-all is not implemented. Database-backed persistence is provided explicitly through `LoginSessionRepository`.
 
 #### Request Authentication Flow
 
@@ -253,7 +264,7 @@ Session expiration duration, inactivity timeout, maximum concurrent sessions, lo
 | Internal Structure | Business modules |
 | Communication | Defined module interfaces |
 | Database | Relational database |
-| Authentication | Internal Spring Security; database-backed stateful sessions; Argon2PasswordEncoder |
+| Authentication | Internal application use cases; database-backed opaque bearer sessions; Spring Security Crypto Argon2PasswordEncoder |
 | Current implementation baseline | Java / Spring Boot with PostgreSQL (repository configuration) |
 | External Integration | Isolated adapters |
 | Financial Consistency | Transactions, idempotency, and ledger records |
@@ -271,3 +282,13 @@ The selected architecture provides:
 - Consistent payment lifecycle management.
 - Better traceability of financial operations.
 - A foundation that supports future system growth.
+
+## 8. Implemented Phase 2 evolution
+
+The deployed shape remains a Java/Spring modular monolith with PostgreSQL and module-owned boundaries. Payment admission, audit facts, and the wallet hold commit atomically. Provider calls occur outside that financial transaction. Only authoritative confirmed evidence captures; definitive refusal releases exactly once; ambiguity remains `UNKNOWN` with funds held.
+
+Notifications and explicit Reconciliation requests use the V19 transactional outbox with an optional RabbitMQ Compose overlay. Payment outcome intents and work events commit together. The relay publishes persistent event identifiers with broker confirms; consumers acknowledge only after their database transaction commits. Persisted event identity fences duplicate delivery. On broker outage, work remains in the outbox for retry. The original database-only path remains for environments that never enable RabbitMQ. Rollback preserves V19 and durable volumes; it does not downgrade schema or delete data. See [ADR-006](../adr/ADR-006-durable-work-delivery.md) and [evolved architecture diagram](../phase2/evolved-architecture.puml).
+
+RabbitWorkIT covers outage/recovery, redelivery, consumer rollback and report-only reconciliation against PostgreSQL and RabbitMQ. Reconciliation accepts explicit provider, run key, time window, payment state set and settlement file IDs. It stores reports only and has no Payment/Wallet mutation command. E13/E14 block authoritative completeness, revision identity and production daily scheduling; no financial policy is invented to resolve them. ElectroCo V2 remains mock-only and V1 remains the default; external signing/replay/freshness/credential behavior requires provider approval.
+
+The selected evolution keeps microservices and independent service databases deferred because they add network, deployment and financial-consistency costs without measured need. Typed module ports remain the boundary; direct post-commit publishing remains unsafe because a crash can lose work. Database polling is simpler but does not provide the chosen broker evolution. Performance remains NFR-02 not repeatably compliant; see the [strict performance report](../release-readiness/Strict-Performance-Validation-Report.md).

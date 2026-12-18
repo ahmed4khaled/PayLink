@@ -11,10 +11,8 @@ import com.paylink.paylink.fraud.api.FraudPort.AttemptContext;
 import com.paylink.paylink.fraud.api.FraudPort.AttemptSnapshot;
 import com.paylink.paylink.fraud.api.FraudPort.FraudContext;
 import com.paylink.paylink.fraud.api.FraudPort.FraudDecision;
-import com.paylink.paylink.fraud.api.FraudPort.LimitSnapshot;
 import com.paylink.paylink.fraud.api.FraudPort.Rejected;
 import com.paylink.paylink.fraud.configuration.FraudProperties;
-import com.paylink.paylink.shared.Money;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
@@ -52,15 +50,10 @@ class FraudService implements FraudPort {
     @Transactional(propagation = Propagation.MANDATORY)
     public FraudDecision evaluate(FraudContext context) {
         var currentTime = PaymentAttemptEntity.databaseTime(context.attempt().attemptedAt());
-        var configuredLimits = properties.limitsFor(context.account().account().verificationLevel());
-        if (!sameLimits(configuredLimits, context.limits())) {
-            throw new IllegalArgumentException("FraudContext limits must match configured FraudProperties");
-        }
-
         var normalizedAttempt = new AttemptSnapshot(context.attempt().attemptId(), context.attempt().payerId(),
                 currentTime);
         var normalizedContext = new FraudContext(context.account(), normalizedAttempt, context.principal(),
-                context.fee(), context.dailyExposure(), configuredLimits, context.businessDate());
+                context.fee(), context.dailyExposure(), context.limits(), context.businessDate());
         var exactWindowStart = currentTime.minus(properties.rollingWindow());
         var windowStart = PaymentAttemptEntity.databaseTime(exactWindowStart);
         var qualifyingAttempts = Math.toIntExact(attempts.countInWindow(
@@ -90,14 +83,4 @@ class FraudService implements FraudPort {
                 .findFirst();
     }
 
-    private static boolean sameLimits(LimitSnapshot configured, LimitSnapshot supplied) {
-        return sameMoney(configured.singleMinimum(), supplied.singleMinimum())
-                && sameMoney(configured.singleMaximum(), supplied.singleMaximum())
-                && sameMoney(configured.dailyLimit(), supplied.dailyLimit());
-    }
-
-    private static boolean sameMoney(Money left, Money right) {
-        return left.currency().equals(right.currency())
-                && left.amount().compareTo(right.amount()) == 0;
-    }
 }

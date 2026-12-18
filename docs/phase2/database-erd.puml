@@ -170,9 +170,11 @@ entity "audit_log_entries" as audit_log_entries {
   actor, action, time, reason
   entity_ref, correlation_id
 }
-entity "configuration_items" as configuration_items {
-  * config_key : PK
-  typed_value, version
+entity "payment_limit_configuration" as payment_limit_configuration {
+  * configuration_id : PK (singleton)
+  basic_daily_limit, verified_daily_limit
+  single_minimum, single_maximum
+  version, updated_at
 }
 
 accounts ||--o{ credentials : auth identity

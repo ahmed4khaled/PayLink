@@ -37,15 +37,20 @@ import org.testcontainers.postgresql.PostgreSQLContainer;
 class DatabaseSchemaIT {
     private static final String SCHEMA = "schema_test";
     private static final List<String> VERSIONS = List.of(
-            "1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11");
+            "1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14", "15", "16", "17", "18", "19");
     private static final AtomicInteger PHONE_SUFFIX = new AtomicInteger(1000);
     private static final Set<String> TABLES = Set.of(
-            "accounts", "account_credentials", "login_sessions", "account_blocks",
+            "accounts", "account_credentials", "login_sessions", "login_failures", "account_blocks",
+            "account_verification_events",
             "wallets", "ledger_accounts", "financial_movements", "ledger_entries", "top_ups",
             "audit_log_entries", "billers", "biller_services", "service_input_fields",
             "fee_rules", "fee_tiers", "promotions", "payment_quotes", "payments",
             "payment_status_history", "status_inquiry_attempts", "payment_attempts", "commission_awards",
-            "payment_notification_outcomes", "notification_deliveries", "notification_delivery_attempts");
+            "payment_limit_configuration",
+            "payment_notification_outcomes", "notification_deliveries", "notification_delivery_attempts",
+            "biller_callback_receipts", "settlement_files", "settlement_records", "settlement_file_conflicts",
+            "reconciliation_runs", "reconciliation_results", "reconciliation_run_conflicts",
+            "work_outbox", "reconciliation_requests");
     @Container
     private static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer("postgres:17");
 
@@ -87,6 +92,21 @@ class DatabaseSchemaIT {
     }
 
     @Test
+    void upgradesCurrentDevelopWithoutLosingExistingPayer() {
+        var schema = "develop_upgrade";
+        assertEquals(11, flyway(schema, "11").migrate().migrationsExecuted);
+        var db = jdbc(schema);
+        var existing = payer(db);
+        var integrated = flyway(schema, "latest");
+        assertEquals(VERSIONS.size() - 11, integrated.migrate().migrationsExecuted);
+        integrated.validate();
+        assertCompatibleVersions(appliedVersions(db));
+        assertEquals("CUSTOMER", db.queryForObject("SELECT role FROM accounts WHERE account_id = ?",
+                String.class, existing.accountId()));
+        assertEquals(0, integrated.migrate().migrationsExecuted);
+    }
+
+    @Test
     void upgradesFromV4V5AndV6WithExistingRows() {
         var upgradeSchema = "upgrade_test";
         assertEquals(4, flyway(upgradeSchema, "4").migrate().migrationsExecuted);
@@ -106,7 +126,7 @@ class DatabaseSchemaIT {
                 legacyBlock, payer.accountId());
 
         var latest = flyway(upgradeSchema, "latest");
-        assertEquals(6, latest.migrate().migrationsExecuted);
+        assertEquals(VERSIONS.size() - 5, latest.migrate().migrationsExecuted);
         latest.validate();
         assertCompatibleVersions(appliedVersions(db));
         assertEquals(3, db.queryForObject("SELECT count(*) FROM financial_movements", Integer.class));

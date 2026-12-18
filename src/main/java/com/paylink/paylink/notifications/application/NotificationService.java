@@ -49,7 +49,7 @@ public class NotificationService {
                     claim.notificationId(), claim.channel(), claim.attemptNumber());
         }
         var recorded = transactions.complete(claim, result);
-        LOGGER.info("Notification delivery notification={} reference={} channel={} result={} attempt={} recorded={}",
+        LOGGER.debug("Notification delivery notification={} reference={} channel={} result={} attempt={} recorded={}",
                 claim.notificationId(), claim.paymentReference(), claim.channel(), result.disposition(),
                 claim.attemptNumber(), recorded);
         return true;

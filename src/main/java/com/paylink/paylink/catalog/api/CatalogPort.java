@@ -30,6 +30,11 @@ public interface CatalogPort {
      */
     void validateSubscriberFields(ServiceDefinition service, Map<String, String> subscriberFields);
 
+    /** A caller's subscriber values do not satisfy the catalog schema. */
+    final class InvalidSubscriberFieldsException extends IllegalArgumentException {
+        public InvalidSubscriberFieldsException(String message) { super(message); }
+    }
+
     record ServiceId(UUID value) {
         public ServiceId {
             ContractValues.id(value);
@@ -53,8 +58,7 @@ public interface CatalogPort {
             ContractValues.token(providerServiceCode, 64);
             subscriberFields = List.copyOf(subscriberFields);
             long distinct = subscriberFields.stream().map(SubscriberField::name).distinct().count();
-            if (subscriberFields.isEmpty() || subscriberFields.size() > 16
-                    || distinct != subscriberFields.size()) {
+            if (subscriberFields.size() > 16 || distinct != subscriberFields.size()) {
                 throw new IllegalArgumentException("Invalid subscriber schema");
             }
         }

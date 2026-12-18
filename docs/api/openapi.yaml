@@ -1,32 +1,32 @@
 openapi: 3.1.0
 jsonSchemaDialect: https://json-schema.org/draft/2020-12/schema
 info:
-  title: PayLink Payment API
-  version: 0.1.0-planned
-  summary: Planned first-payment REST contract
-  description: |
-    API-first contract for the first ElectroCo V1 payment journey.
-
-    All operations in this document are planned and are not implemented on the
-    inspected develop baseline. The contract maps the current PaymentUseCases
-    DTOs to HTTP without exposing provider evidence, raw provider responses,
-    payer account IDs, wallet IDs, or other server-owned payment material.
-
-    Ahmed approved the Payment REST implementation baseline on 2026-12-13.
-    See the API README for remaining instructor and cross-owner decisions.
-  x-implementation-status: planned
+  title: PayLink API
+  version: 0.2.0
+  summary: PayLink payment, wallet, catalog and operations API
+  description: Academic integration with authenticated sessions, exact EGP amounts and mock-only callbacks.
+  x-implementation-status: integrated
 servers:
   - url: http://localhost:8080
-    description: Local development server; planned operations are not currently available
+    description: Local development server
 tags:
+  - name: Authentication
+    description: Opaque session login and logout
+  - name: Accounts
+    description: Customer registration, safe lookup, and Support block management
+  - name: Wallet
+    description: Owner-scoped balance and ledger movement history
+  - name: Agent Wallet
+    description: D47 Agent-funded cash transfer to a Customer
   - name: Payments
-    description: Planned bill inquiry, payment execution, and owned payment retrieval
+    description: Bill inquiry, payment execution, and owned payment retrieval
 paths:
   /api/v1/payments/inquiries:
     post:
       tags: [Payments]
       operationId: inquireBill
       summary: Create an immutable payment quote from one bill inquiry
+      x-implementation-status: implemented
       description: |
         Permitted roles are CUSTOMER and AGENT.
 
@@ -38,7 +38,6 @@ paths:
         Timeout returns 503 and creates no accepted quote, payment, or hold.
         E19 instructor confirmation remains pending. D31 adds no retry policy.
         Payment submission retains its separate ten-second deadline.
-      x-implementation-status: planned
       x-permitted-roles: [CUSTOMER, AGENT]
       security:
         - bearerAuth: []
@@ -122,10 +121,10 @@ paths:
       tags: [Payments]
       operationId: executePayment
       summary: Execute or replay a payment for an accepted quote
+      x-implementation-status: implemented
       description: |
         Permitted roles are CUSTOMER and AGENT; each payer spends only from that
-        authenticated payer's personal wallet. The current prototype admits CUSTOMER
-        only and must be aligned with approved D19 before controller implementation.
+        authenticated payer's personal wallet.
 
         Resolves the payer from the authenticated session and the wallet, amounts,
         quote evidence, payment state, provider correlation, and commission from
@@ -145,16 +144,10 @@ paths:
         or insufficient-funds rules persist as REJECTED with the required history, audit,
         attempt, and applicable block effects. Pre-admission problems have no PaymentView.
 
-        Provider pending or uncertain outcomes map to UNKNOWN; they are not definitive
-        failures and do not authorize release of held funds. A persisted uncertain
-        payment returns its PaymentView with UNKNOWN under 201 or 200.
-
-        PaymentUseCases.pay currently returns PaymentView without an admission
-        disposition. AH-008 and later orchestration must return a reliable new-versus-
-        replay disposition before a controller can select 201 versus 200. A controller
-        must not infer it from state, timestamps, or an existence check. A 201 response
-        is legal only after a new logical payment has actually been persisted.
-      x-implementation-status: planned
+        A validated asynchronous acceptance returns SENT_TO_BILLER. Ambiguous submission
+        returns UNKNOWN. The hold remains in place until authoritative evidence arrives.
+        A pending status preserves the current state. Payment supplies an explicit
+        created or replayed disposition for the 201 and 200 responses.
       x-permitted-roles: [CUSTOMER, AGENT]
       security:
         - bearerAuth: []
@@ -376,6 +369,7 @@ paths:
       tags: [Payments]
       operationId: getPayment
       summary: Retrieve the current persisted payment state
+      x-implementation-status: implemented
       description: |
         Permitted roles are CUSTOMER and AGENT. The resource is returned only when it
         belongs to the authenticated payer.
@@ -386,7 +380,6 @@ paths:
 
         Support or administrator access is not granted by this contract. Any future
         operational access requires a separately approved authorization rule and API.
-      x-implementation-status: planned
       x-permitted-roles: [CUSTOMER, AGENT]
       security:
         - bearerAuth: []
@@ -424,8 +417,1319 @@ paths:
         '500':
           $ref: '#/components/responses/InternalError'
 
+  /api/v1/auth/login:
+    post:
+      tags: [Authentication]
+      operationId: login
+      summary: Create an opaque authenticated session
+      description: |
+        Validates a phone number and password using the existing Accounts and
+        Authentication services. A raw bearer token is returned only for successful
+        login. Unknown accounts, incomplete credentials, and incorrect passwords use
+        the same 401 response. Client-supplied role and account identity fields are
+        rejected.
+      x-implementation-status: implemented
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/CorrelationId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LoginRequest'
+      responses:
+        '200':
+          description: Credentials were accepted and a new opaque session was created
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+                const: no-store
+            Pragma:
+              schema:
+                type: string
+                const: no-cache
+            X-Correlation-Id:
+              $ref: '#/components/headers/CorrelationId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LoginResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/InvalidCredentials'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /api/v1/auth/logout:
+    post:
+      tags: [Authentication]
+      operationId: logout
+      summary: Revoke the presented session
+      description: Revokes only the opaque bearer session used by this request.
+      x-implementation-status: implemented
+      x-permitted-roles: [CUSTOMER, AGENT, SUPPORT, ADMIN]
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/CorrelationId'
+      responses:
+        '204':
+          description: The presented session was revoked
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+                const: no-store
+            X-Correlation-Id:
+              $ref: '#/components/headers/CorrelationId'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /api/v1/accounts:
+    post:
+      tags: [Accounts]
+      operationId: registerCustomer
+      summary: Register a Customer account
+      description: |
+        Public self-registration creates a CUSTOMER with BASIC verification and its
+        personal wallet through the existing Accounts service. The request cannot set
+        a role, verification level, account ID, wallet, or credential hash.
+      x-implementation-status: implemented
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/CorrelationId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RegistrationRequest'
+      responses:
+        '201':
+          description: Customer account was created
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+                const: no-store
+            X-Correlation-Id:
+              $ref: '#/components/headers/CorrelationId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AccountResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '409':
+          description: An account already exists for the normalized phone number
+          headers:
+            X-Correlation-Id:
+              $ref: '#/components/headers/CorrelationId'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /api/v1/accounts/me:
+    get:
+      tags: [Accounts]
+      operationId: getCurrentAccount
+      summary: Read the authenticated account's safe profile
+      description: |
+        The account ID and role come from the current persisted session identity. Full
+        name and normalized phone are returned only for the authenticated account itself.
+      x-implementation-status: implemented
+      x-permitted-roles: [CUSTOMER, AGENT, SUPPORT, ADMIN]
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/CorrelationId'
+      responses:
+        '200':
+          description: Safe account profile
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+                const: no-store
+            X-Correlation-Id:
+              $ref: '#/components/headers/CorrelationId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AccountProfileResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /api/v1/accounts/{accountId}:
+    get:
+      tags: [Accounts]
+      operationId: getAccount
+      summary: Look up an account for Support or Admin
+      description: |
+        Support/Admin lookup returns the account's full name, normalized phone, persisted
+        role, and verification level. Wallet IDs, credential hashes, and session data are omitted.
+      x-implementation-status: implemented
+      x-permitted-roles: [SUPPORT, ADMIN]
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/CorrelationId'
+        - name: accountId
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/NonNilUuid'
+      responses:
+        '200':
+          description: Safe account lookup
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+                const: no-store
+            X-Correlation-Id:
+              $ref: '#/components/headers/CorrelationId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AccountProfileResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /api/v1/accounts/{accountId}/blocks:
+    get:
+      tags: [Accounts]
+      operationId: getAccountBlockHistory
+      summary: Read account block history
+      x-implementation-status: implemented
+      x-permitted-roles: [SUPPORT]
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/CorrelationId'
+        - name: accountId
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/NonNilUuid'
+      responses:
+        '200':
+          description: Account block history, newest first
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+                const: no-store
+            X-Correlation-Id:
+              $ref: '#/components/headers/CorrelationId'
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/BlockResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+    post:
+      tags: [Accounts]
+      operationId: blockAccount
+      summary: Create a manual account block
+      description: |
+        Requires Support. The server supplies the effective start time. The reason is
+        required; optional expiry must be later than the start. A source reference can
+        carry an approved support case or evidence reference. Audit is written by the
+        existing Accounts service in the block transaction.
+      x-implementation-status: implemented
+      x-permitted-roles: [SUPPORT]
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/CorrelationId'
+        - name: accountId
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/NonNilUuid'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BlockRequest'
+      responses:
+        '201':
+          description: Manual block created
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+                const: no-store
+            X-Correlation-Id:
+              $ref: '#/components/headers/CorrelationId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BlockResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /api/v1/accounts/{accountId}/blocks/{blockId}/lift:
+    post:
+      tags: [Accounts]
+      operationId: liftManualAccountBlock
+      summary: Lift one selected manual account block
+      description: Only a started manual block can be lifted. The lift reason and audit fact are required.
+      x-implementation-status: implemented
+      x-permitted-roles: [SUPPORT]
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/CorrelationId'
+        - name: accountId
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/NonNilUuid'
+        - name: blockId
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/NonNilUuid'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LiftBlockRequest'
+      responses:
+        '200':
+          description: Manual block lifted
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+                const: no-store
+            X-Correlation-Id:
+              $ref: '#/components/headers/CorrelationId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BlockResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: Block was already lifted, has not started, or is not manual
+          headers:
+            X-Correlation-Id:
+              $ref: '#/components/headers/CorrelationId'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /api/v1/wallet/balance:
+    get:
+      tags: [Wallet]
+      operationId: getWalletBalance
+      summary: Read the authenticated Customer or Agent wallet balance
+      description: The server resolves the actor's own wallet; available and held amounts are ledger-derived.
+      x-implementation-status: implemented
+      x-permitted-roles: [CUSTOMER, AGENT]
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/CorrelationId'
+      responses:
+        '200':
+          description: Exact EGP available and held balances
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+                const: no-store
+            X-Correlation-Id:
+              $ref: '#/components/headers/CorrelationId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WalletBalance'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /api/v1/wallet/movements:
+    get:
+      tags: [Wallet]
+      operationId: getWalletMovementHistory
+      summary: Read a paginated owner-scoped ledger movement history
+      description: |
+        The server resolves only the authenticated Customer or Agent wallet. Entries
+        are ordered by occurrence time and movement UUID, newest first. The opaque
+        cursor is server-generated and does not accept a wallet or account identifier.
+      x-implementation-status: implemented
+      x-permitted-roles: [CUSTOMER, AGENT]
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/CorrelationId'
+        - name: cursor
+          in: query
+          required: false
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 256
+            pattern: '^[A-Za-z0-9_-]+$'
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 50
+      responses:
+        '200':
+          description: One stable history page; no shared-cache storage
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+                const: no-store
+            X-Correlation-Id:
+              $ref: '#/components/headers/CorrelationId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MovementHistoryPage'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /api/v1/agents/cash-top-ups:
+    post:
+      tags: [Agent Wallet]
+      operationId: createAgentCashTopUp
+      summary: Transfer the authenticated Agent's available funds to a Customer wallet
+      description: |
+        Implements D47 through the existing Accounts and Wallet application contracts.
+        Both wallet postings, the transfer record, and audit are atomic. Requests use
+        exact positive decimal EGP and the required idempotency key. No financial limit
+        is added by this API. A matching replay returns the original transfer without
+        another posting; changed material under the key returns 409.
+      x-implementation-status: implemented
+      x-permitted-roles: [AGENT]
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/CorrelationId'
+        - name: Idempotency-Key
+          in: header
+          required: true
+          description: Agent-scoped stable transfer key, maximum 128 characters
+          schema:
+            $ref: '#/components/schemas/ContractToken128'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CashTopUpRequest'
+      responses:
+        '201':
+          description: A new atomic transfer was posted
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+                const: no-store
+            X-Correlation-Id:
+              $ref: '#/components/headers/CorrelationId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CashTopUpResponse'
+        '200':
+          description: Matching idempotent replay returned the original transfer
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+                const: no-store
+            X-Correlation-Id:
+              $ref: '#/components/headers/CorrelationId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CashTopUpResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: Idempotency key conflicts with a prior transfer
+          headers:
+            X-Correlation-Id:
+              $ref: '#/components/headers/CorrelationId'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '422':
+          description: The Agent wallet has insufficient available funds
+          headers:
+            X-Correlation-Id:
+              $ref: '#/components/headers/CorrelationId'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /api/v1/catalog/billers:
+    get:
+      operationId: discoverBillers
+      summary: Discover billers
+      security:
+        - bearerAuth: []
+      x-permitted-roles:
+        - CUSTOMER
+        - AGENT
+      x-implementation-status: implemented
+      parameters: []
+      responses:
+        '200':
+          description: Successful operation
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/CatalogBiller'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /api/v1/catalog/billers/{billerId}/services:
+    get:
+      operationId: discoverServices
+      summary: Discover services
+      security:
+        - bearerAuth: []
+      x-permitted-roles:
+        - CUSTOMER
+        - AGENT
+      x-implementation-status: implemented
+      parameters:
+        - name: billerId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Successful operation
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  properties:
+                    serviceId:
+                      type: string
+                      format: uuid
+                    billerId:
+                      type: string
+                      format: uuid
+                    displayName:
+                      type: string
+                  required:
+                    - serviceId
+                    - billerId
+                    - displayName
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /api/v1/catalog/services/{serviceId}:
+    get:
+      operationId: discoverService
+      summary: Discover service
+      security:
+        - bearerAuth: []
+      x-permitted-roles:
+        - CUSTOMER
+        - AGENT
+      x-implementation-status: implemented
+      parameters:
+        - name: serviceId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Successful operation
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ServiceDetails'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /api/v1/admin/billers:
+    post:
+      operationId: createBiller
+      summary: Create biller
+      security:
+        - bearerAuth: []
+      x-permitted-roles:
+        - ADMIN
+      x-implementation-status: implemented
+      parameters: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BillerChange'
+      responses:
+        '200':
+          description: Successful operation
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CatalogBiller'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: Operation conflict
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /api/v1/admin/billers/{id}:
+    post:
+      operationId: updateBiller
+      summary: Update biller
+      security:
+        - bearerAuth: []
+      x-permitted-roles:
+        - ADMIN
+      x-implementation-status: implemented
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BillerChange'
+      responses:
+        '200':
+          description: Successful operation
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CatalogBiller'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: Operation conflict
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /api/v1/admin/billers/{id}/activation:
+    post:
+      operationId: activateBiller
+      summary: Activate biller
+      security:
+        - bearerAuth: []
+      x-permitted-roles:
+        - ADMIN
+      x-implementation-status: implemented
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Activation'
+      responses:
+        '200':
+          description: Successful operation
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CatalogBiller'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: Operation conflict
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /api/v1/admin/services:
+    post:
+      operationId: createService
+      summary: Create service
+      security:
+        - bearerAuth: []
+      x-permitted-roles:
+        - ADMIN
+      x-implementation-status: implemented
+      parameters: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ServiceChange'
+      responses:
+        '200':
+          description: Successful operation
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ServiceDetails'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: Operation conflict
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /api/v1/admin/services/{id}:
+    post:
+      operationId: updateService
+      summary: Update service
+      security:
+        - bearerAuth: []
+      x-permitted-roles:
+        - ADMIN
+      x-implementation-status: implemented
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ServiceChange'
+      responses:
+        '200':
+          description: Successful operation
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ServiceDetails'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: Operation conflict
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /api/v1/admin/services/{id}/activation:
+    post:
+      operationId: activateService
+      summary: Activate service
+      security:
+        - bearerAuth: []
+      x-permitted-roles:
+        - ADMIN
+      x-implementation-status: implemented
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Activation'
+      responses:
+        '200':
+          description: Successful operation
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ServiceDetails'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: Operation conflict
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /api/v1/admin/services/{id}/fee-rules:
+    post:
+      operationId: configureFee
+      summary: Configure fee
+      security:
+        - bearerAuth: []
+      x-permitted-roles:
+        - ADMIN
+      x-implementation-status: implemented
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/FeeRuleChange'
+      responses:
+        '200':
+          description: Successful operation
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FeeRuleResult'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: Operation conflict
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /api/v1/admin/billers/{id}/promotions:
+    post:
+      operationId: createPromotion
+      summary: Create promotion
+      security:
+        - bearerAuth: []
+      x-permitted-roles:
+        - ADMIN
+      x-implementation-status: implemented
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PromotionChange'
+      responses:
+        '200':
+          description: Successful operation
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PromotionResult'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: Operation conflict
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /api/v1/admin/billers/{id}/promotions/{promotionId}:
+    post:
+      operationId: editPromotion
+      summary: Edit promotion
+      security:
+        - bearerAuth: []
+      x-permitted-roles:
+        - ADMIN
+      x-implementation-status: implemented
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: promotionId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PromotionChange'
+      responses:
+        '200':
+          description: Successful operation
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PromotionResult'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: Operation conflict
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /api/v1/admin/accounts/{id}/verification:
+    post:
+      operationId: verifyAccount
+      summary: Verify account
+      security:
+        - bearerAuth: []
+      x-permitted-roles:
+        - ADMIN
+      x-implementation-status: implemented
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/VerificationEvidence'
+      responses:
+        '200':
+          description: Successful operation
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VerificationResult'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: Operation conflict
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /api/v1/admin/payment-limits:
+    get:
+      operationId: getPaymentLimits
+      summary: Read the current versioned payment limits
+      security:
+        - bearerAuth: []
+      x-permitted-roles: [ADMIN]
+      x-implementation-status: implemented
+      responses:
+        '200':
+          description: Current persisted limits and optimistic configuration version
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaymentLimitConfiguration'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalError'
+    post:
+      operationId: updatePaymentLimits
+      summary: Update all payment limits atomically
+      description: |
+        Admin only. The expectedVersion must match the current persisted version.
+        Amounts are exact EGP decimal strings. One audited versioned change applies to
+        subsequent payment admissions without application redeployment.
+      security:
+        - bearerAuth: []
+      x-permitted-roles: [ADMIN]
+      x-implementation-status: implemented
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PaymentLimitUpdate'
+      responses:
+        '200':
+          description: New persisted configuration version
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaymentLimitConfiguration'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          description: The expected configuration version is stale
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /api/v1/wallet/card-top-ups:
+    post:
+      operationId: fundByCard
+      summary: Fund by card
+      security:
+        - bearerAuth: []
+      x-permitted-roles:
+        - CUSTOMER
+      x-implementation-status: implemented
+      parameters: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CardRequest'
+      responses:
+        '200':
+          description: Successful operation
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CardResult'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: Operation conflict
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /api/v1/support/payments/{reference}/history:
+    get:
+      operationId: readPaymentHistory
+      summary: Read payment history
+      security:
+        - bearerAuth: []
+      x-permitted-roles:
+        - SUPPORT
+      x-implementation-status: implemented
+      parameters:
+        - name: reference
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Successful operation
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/HistoryTransition'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /api/v1/support/reconciliation/{runId}/differences:
+    get:
+      operationId: readDifferences
+      summary: Read differences
+      security:
+        - bearerAuth: []
+      x-permitted-roles:
+        - SUPPORT
+      x-implementation-status: implemented
+      parameters:
+        - name: runId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Successful operation
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Difference'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /api/v1/callbacks/topupnet:
+    post:
+      operationId: receiveMobileCallback
+      summary: Receive mobile callback
+      security:
+        - mockSignature: []
+      x-permitted-roles:
+        - MOCK_PROVIDER
+      x-implementation-status: implemented
+      parameters:
+        - in: header
+          required: true
+          name: X-PayLink-Mock-Timestamp
+          schema:
+            type: string
+        - in: header
+          required: true
+          name: X-PayLink-Mock-Delivery-Id
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Callback'
+      responses:
+        '200':
+          description: Accepted or duplicate
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CallbackReply'
+        '400':
+          description: Invalid callback
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CallbackReply'
+        '401':
+          description: Unauthenticated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CallbackReply'
+        '409':
+          description: Conflicting evidence
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CallbackReply'
+      description: >-
+        Available in provider-mocks only. See docs/phase2/provider-mocks.md for canonical HMAC framing,
+        freshness and rotation.
 components:
   securitySchemes:
+    mockSignature: {type: apiKey, in: header, name: X-PayLink-Mock-Signature}
     bearerAuth:
       type: http
       scheme: bearer
@@ -433,7 +1737,10 @@ components:
       description: |
         D16 uses database-backed opaque sessions with cryptographically secure random
         tokens, digest-only storage, expiration, and revocation. The server derives
-        ActorContext from the validated session. Sama owns implementation.
+        ActorContext from the validated session. The security and REST adapters are
+        implemented on the current branch; the session-policy defaults remain subject
+        to the recorded instructor questions. Spring Boot's generated in-memory user
+        authentication is excluded.
 
   parameters:
     CorrelationId:
@@ -499,6 +1806,30 @@ components:
             detail: A valid authenticated session is required.
             code: AUTHENTICATION_REQUIRED
             correlationId: 33333333-3333-4333-8333-333333333333
+    InvalidCredentials:
+      description: Login failed with a generic phone/password message; no bearer challenge is issued
+      headers:
+        Cache-Control:
+          schema:
+            type: string
+            const: no-store
+        Pragma:
+          schema:
+            type: string
+            const: no-cache
+        X-Correlation-Id:
+          $ref: '#/components/headers/CorrelationId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ProblemDetails'
+          example:
+            type: about:blank
+            title: Authentication failed
+            status: 401
+            detail: Invalid phone number or password.
+            code: INVALID_CREDENTIALS
+            correlationId: 33333333-3333-4333-8333-333333333333
     Forbidden:
       description: Authenticated actor lacks a role permitted for the operation
       headers:
@@ -517,9 +1848,9 @@ components:
             correlationId: 33333333-3333-4333-8333-333333333333
     NotFound:
       description: |
-        Requested service, quote, or payment was not found in the authenticated payer's
-        authorized scope. The same response is used when a quote or payment exists for
-        another payer, so the API does not disclose cross-payer resource existence.
+        The requested account, wallet, block, service, quote, or payment was not found
+        in the caller's authorized scope. The same response is used when a payer-scoped
+        quote or payment exists for another payer, so the API does not disclose its existence.
       headers:
         X-Correlation-Id:
           $ref: '#/components/headers/CorrelationId'
@@ -552,6 +1883,338 @@ components:
             correlationId: 33333333-3333-4333-8333-333333333333
 
   schemas:
+    CatalogBiller:
+      type: object
+      properties:
+        billerId:
+          type: string
+          format: uuid
+        code:
+          type: string
+        displayName:
+          type: string
+      required:
+        - billerId
+        - code
+        - displayName
+    BillerChange:
+      type: object
+      properties:
+        code:
+          type: string
+        displayName:
+          type: string
+      required:
+        - code
+        - displayName
+    PaymentLimitUpdate:
+      type: object
+      additionalProperties: false
+      required: [expectedVersion, basicDailyLimit, verifiedDailyLimit, singleMinimum, singleMaximum]
+      properties:
+        expectedVersion:
+          type: integer
+          minimum: 1
+        basicDailyLimit:
+          $ref: '#/components/schemas/EgpAmount'
+        verifiedDailyLimit:
+          $ref: '#/components/schemas/EgpAmount'
+        singleMinimum:
+          $ref: '#/components/schemas/EgpAmount'
+        singleMaximum:
+          $ref: '#/components/schemas/EgpAmount'
+    PaymentLimitConfiguration:
+      type: object
+      additionalProperties: false
+      required: [version, basicDailyLimit, verifiedDailyLimit, singleMinimum, singleMaximum]
+      properties:
+        version:
+          type: integer
+          minimum: 1
+        basicDailyLimit:
+          $ref: '#/components/schemas/EgpAmount'
+        verifiedDailyLimit:
+          $ref: '#/components/schemas/EgpAmount'
+        singleMinimum:
+          $ref: '#/components/schemas/EgpAmount'
+        singleMaximum:
+          $ref: '#/components/schemas/EgpAmount'
+    EgpAmount:
+      type: string
+      pattern: '^[0-9]{1,16}([.][0-9]{1,2})?$'
+      example: '5000.00'
+    ServiceChange:
+      type: object
+      properties:
+        billerId:
+          type: string
+          format: uuid
+        providerServiceCode:
+          type: string
+        displayName:
+          type: string
+        subscriberFields:
+          type: array
+          items:
+            type: object
+            properties:
+              name:
+                type: string
+              required:
+                type: boolean
+              maxLength:
+                type: integer
+            required:
+              - name
+              - required
+              - maxLength
+        minimumAmount:
+          type: number
+        maximumAmount:
+          type: number
+      required:
+        - billerId
+        - providerServiceCode
+        - displayName
+        - subscriberFields
+    ServiceDetails:
+      type: object
+      properties:
+        serviceId:
+          type: string
+          format: uuid
+        billerId:
+          type: string
+          format: uuid
+        billerCode:
+          type: string
+        billerName:
+          type: string
+        displayName:
+          type: string
+        subscriberFields:
+          type: array
+          items:
+            type: object
+            properties:
+              name:
+                type: string
+              required:
+                type: boolean
+              maxLength:
+                type: integer
+            required:
+              - name
+              - required
+              - maxLength
+        minimumAmount:
+          type:
+            - string
+            - number
+            - 'null'
+        maximumAmount:
+          type:
+            - string
+            - number
+            - 'null'
+      required:
+        - serviceId
+        - billerId
+        - billerCode
+        - billerName
+        - displayName
+        - subscriberFields
+    Activation:
+      type: object
+      properties:
+        active:
+          type: boolean
+      required:
+        - active
+    FeeRuleChange:
+      type: object
+      properties:
+        kind:
+          type: string
+          enum:
+            - FIXED
+            - PERCENTAGE
+            - TIERED
+        tiers:
+          type: array
+          items:
+            type: object
+            properties:
+              fee:
+                type: number
+              upperBound:
+                type: number
+            required:
+              - fee
+        fixedFee:
+          type: number
+        percentageRate:
+          type: number
+        minimumFee:
+          type: number
+        expectedActiveRuleId:
+          type: string
+          format: uuid
+      required:
+        - kind
+        - tiers
+    FeeRuleResult:
+      type: object
+      properties:
+        ruleId:
+          type: string
+          format: uuid
+        serviceId:
+          type: string
+          format: uuid
+        kind:
+          type: string
+      required:
+        - ruleId
+        - serviceId
+        - kind
+    PromotionChange:
+      type: object
+      properties:
+        startsOn:
+          type: string
+          format: date
+        endsOn:
+          type: string
+          format: date
+        active:
+          type: boolean
+      required:
+        - startsOn
+        - endsOn
+        - active
+    PromotionResult:
+      type: object
+      properties:
+        promotionId:
+          type: string
+          format: uuid
+      required:
+        - promotionId
+    CardRequest:
+      type: object
+      properties:
+        amount:
+          type: string
+        idempotencyKey:
+          type: string
+        syntheticCardReference:
+          type: string
+          pattern: ^test_[A-Za-z0-9._:-]{1,120}$
+      required:
+        - amount
+        - idempotencyKey
+        - syntheticCardReference
+    CardResult:
+      type: object
+      properties:
+        topUpId:
+          type: string
+          format: uuid
+        status:
+          type: string
+        replay:
+          type: boolean
+      required:
+        - topUpId
+        - status
+        - replay
+    VerificationEvidence:
+      type: object
+      properties:
+        evidenceReference:
+          type: string
+      required:
+        - evidenceReference
+    VerificationResult:
+      type: object
+      properties:
+        accountId:
+          type: string
+          format: uuid
+        verificationLevel:
+          type: string
+        changed:
+          type: boolean
+      required:
+        - accountId
+        - verificationLevel
+        - changed
+    HistoryTransition:
+      type: object
+      properties:
+        sequence:
+          type: integer
+        state:
+          type: string
+        reasonCode:
+          type: string
+        occurredAt:
+          type: string
+          format: date-time
+      required:
+        - sequence
+        - state
+        - reasonCode
+        - occurredAt
+    Difference:
+      type: object
+      properties:
+        resultId:
+          type: string
+          format: uuid
+        kind:
+          type: string
+        paymentReference:
+          type:
+            - string
+            - 'null'
+      required:
+        - resultId
+        - kind
+        - paymentReference
+    Callback:
+      type: object
+      properties:
+        correlation:
+          type: string
+        eventId:
+          type: string
+        providerTransactionReference:
+          type: string
+        outcome:
+          enum:
+            - success
+            - failed
+        occurredAt:
+          type: string
+          format: date-time
+        evidenceReference:
+          type: string
+      required:
+        - correlation
+        - eventId
+        - providerTransactionReference
+        - outcome
+        - occurredAt
+        - evidenceReference
+    CallbackReply:
+      type: object
+      properties:
+        disposition:
+          type: string
+      required:
+        - disposition
     NonNilUuid:
       type: string
       format: uuid
@@ -692,7 +2355,7 @@ components:
         resultCode:
           allOf:
             - $ref: '#/components/schemas/ContractToken64'
-          description: Optional allowlisted PayLink-safe result code. HTTP problem codes and raw provider data are separate.
+          description: Optional allowlisted PayLink-safe result code, including BILL_AMOUNT_EXCEEDED for an AquaCo over-bill refusal. HTTP problem codes and raw provider data are separate.
         receiptReference:
           allOf:
             - $ref: '#/components/schemas/ContractToken128'
@@ -759,3 +2422,257 @@ components:
           maxItems: 32
           items:
             $ref: '#/components/schemas/ValidationViolation'
+
+    AccountRole:
+      type: string
+      enum: [CUSTOMER, AGENT, SUPPORT, ADMIN]
+
+    VerificationLevel:
+      type: string
+      enum: [BASIC, VERIFIED]
+
+    LoginRequest:
+      type: object
+      additionalProperties: false
+      required: [phoneNumber, password]
+      properties:
+        phoneNumber:
+          type: string
+          minLength: 1
+          maxLength: 256
+          description: Phone number accepted by the existing Egypt-aware normalizer
+        password:
+          type: string
+          minLength: 1
+          maxLength: 256
+          format: password
+          writeOnly: true
+
+    LoginResponse:
+      type: object
+      additionalProperties: false
+      required: [accessToken, tokenType, accountId, role, expiresAt]
+      properties:
+        accessToken:
+          type: string
+          pattern: '^[A-Za-z0-9_-]{43}$'
+          description: Raw opaque token is returned only by successful login
+        tokenType:
+          type: string
+          const: Bearer
+        accountId:
+          $ref: '#/components/schemas/NonNilUuid'
+        role:
+          $ref: '#/components/schemas/AccountRole'
+        expiresAt:
+          type: string
+          format: date-time
+
+    RegistrationRequest:
+      type: object
+      additionalProperties: false
+      required: [fullName, phoneNumber, password]
+      properties:
+        fullName:
+          type: string
+          minLength: 1
+          maxLength: 200
+        phoneNumber:
+          type: string
+          minLength: 1
+          maxLength: 32
+          description: Normalized by the Accounts phone-number policy before persistence
+        password:
+          type: string
+          minLength: 1
+          maxLength: 256
+          format: password
+          writeOnly: true
+
+    AccountResponse:
+      type: object
+      additionalProperties: false
+      required: [accountId, role, verificationLevel]
+      properties:
+        accountId:
+          $ref: '#/components/schemas/NonNilUuid'
+        role:
+          $ref: '#/components/schemas/AccountRole'
+        verificationLevel:
+          $ref: '#/components/schemas/VerificationLevel'
+
+    AccountProfileResponse:
+      type: object
+      additionalProperties: false
+      required: [accountId, fullName, phoneNumber, role, verificationLevel]
+      properties:
+        accountId:
+          $ref: '#/components/schemas/NonNilUuid'
+        fullName:
+          type: string
+          minLength: 1
+          maxLength: 200
+        phoneNumber:
+          type: string
+          minLength: 1
+          maxLength: 32
+          description: Normalized E.164 value
+        role:
+          $ref: '#/components/schemas/AccountRole'
+        verificationLevel:
+          $ref: '#/components/schemas/VerificationLevel'
+
+    BlockRequest:
+      type: object
+      additionalProperties: false
+      required: [reasonCode]
+      properties:
+        reasonCode:
+          $ref: '#/components/schemas/ContractToken64'
+        expiresAt:
+          type: string
+          format: date-time
+          description: Optional expiry strictly after the server-supplied start time
+        sourceReference:
+          $ref: '#/components/schemas/ContractToken128'
+
+    LiftBlockRequest:
+      type: object
+      additionalProperties: false
+      required: [reasonCode]
+      properties:
+        reasonCode:
+          $ref: '#/components/schemas/ContractToken64'
+
+    BlockResponse:
+      type: object
+      additionalProperties: false
+      required: [blockId, accountId, kind, reasonCode, startsAt, expiresAt, createdAt, createdByAccountId,
+        liftedAt, liftedByAccountId, liftReasonCode, sourceReference]
+      properties:
+        blockId:
+          $ref: '#/components/schemas/NonNilUuid'
+        accountId:
+          $ref: '#/components/schemas/NonNilUuid'
+        kind:
+          type: string
+          enum: [MANUAL, VELOCITY]
+        reasonCode:
+          $ref: '#/components/schemas/ContractToken64'
+        startsAt:
+          type: string
+          format: date-time
+        expiresAt:
+          anyOf:
+            - type: string
+              format: date-time
+            - type: 'null'
+        createdAt:
+          type: string
+          format: date-time
+        createdByAccountId:
+          anyOf:
+            - $ref: '#/components/schemas/NonNilUuid'
+            - type: 'null'
+        liftedAt:
+          anyOf:
+            - type: string
+              format: date-time
+            - type: 'null'
+        liftedByAccountId:
+          anyOf:
+            - $ref: '#/components/schemas/NonNilUuid'
+            - type: 'null'
+        liftReasonCode:
+          anyOf:
+            - $ref: '#/components/schemas/ContractToken64'
+            - type: 'null'
+        sourceReference:
+          anyOf:
+            - $ref: '#/components/schemas/ContractToken128'
+            - type: 'null'
+
+    WalletBalance:
+      type: object
+      additionalProperties: false
+      required: [available, held]
+      properties:
+        available:
+          $ref: '#/components/schemas/Money'
+        held:
+          $ref: '#/components/schemas/Money'
+
+    SignedMoney:
+      type: object
+      additionalProperties: false
+      required: [amount, currency]
+      properties:
+        amount:
+          type: string
+          pattern: '^-?(0|[1-9][0-9]{0,15})(\.[0-9]{1,2})?$'
+          description: Exact signed decimal string within PostgreSQL NUMERIC(18,2)
+        currency:
+          type: string
+          const: EGP
+
+    MovementHistoryItem:
+      type: object
+      additionalProperties: false
+      required: [movementId, type, availableChange, heldChange, occurredAt]
+      properties:
+        movementId:
+          $ref: '#/components/schemas/NonNilUuid'
+        type:
+          type: string
+          enum: [CARD_TOP_UP, CASH_TOP_UP, HOLD, CAPTURE, RELEASE, COMMISSION]
+        availableChange:
+          $ref: '#/components/schemas/SignedMoney'
+        heldChange:
+          $ref: '#/components/schemas/SignedMoney'
+        occurredAt:
+          type: string
+          format: date-time
+
+    MovementHistoryPage:
+      type: object
+      additionalProperties: false
+      required: [items]
+      properties:
+        items:
+          type: array
+          maxItems: 100
+          items:
+            $ref: '#/components/schemas/MovementHistoryItem'
+        nextCursor:
+          type: string
+          minLength: 1
+          maxLength: 256
+          pattern: '^[A-Za-z0-9_-]+$'
+
+    CashTopUpRequest:
+      type: object
+      additionalProperties: false
+      required: [customerAccountId, amount]
+      properties:
+        customerAccountId:
+          $ref: '#/components/schemas/NonNilUuid'
+        amount:
+          type: string
+          pattern: '^(?!0+(?:\.0{1,2})?$)(0|[1-9][0-9]{0,15})(\.[0-9]{1,2})?$'
+          description: Positive exact EGP amount; no business min/max is introduced
+
+    CashTopUpResponse:
+      type: object
+      additionalProperties: false
+      required: [transferId, sourceAccountId, customerAccountId, amount, replay]
+      properties:
+        transferId:
+          $ref: '#/components/schemas/NonNilUuid'
+        sourceAccountId:
+          $ref: '#/components/schemas/NonNilUuid'
+        customerAccountId:
+          $ref: '#/components/schemas/NonNilUuid'
+        amount:
+          $ref: '#/components/schemas/Money'
+        replay:
+          type: boolean

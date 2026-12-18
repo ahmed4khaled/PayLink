@@ -22,7 +22,9 @@ import com.paylink.paylink.auth.api.AuthenticationUseCases.SessionInvalidExcepti
 import com.paylink.paylink.auth.api.AuthenticationUseCases.SessionToken;
 import com.paylink.paylink.auth.infrastructure.LoginSessionEntity;
 import com.paylink.paylink.auth.infrastructure.LoginSessionRepository;
+import com.paylink.paylink.auth.infrastructure.LoginFailureRepository;
 import com.paylink.paylink.shared.AccountCredentialVerifier;
+import com.paylink.paylink.shared.AccountCredentialVerifier.CredentialCheck;
 import com.paylink.paylink.shared.AccountCredentialVerifier.VerifiedAccount;
 import com.paylink.paylink.shared.AccountIdentity.AccountId;
 import com.paylink.paylink.shared.AccountIdentity.AccountRole;
@@ -36,15 +38,19 @@ class AuthenticationServiceTests {
     private static final Instant START = Instant.parse("2026-12-13T10:00:00Z");
     private final AccountCredentialVerifier accounts = org.mockito.Mockito.mock(AccountCredentialVerifier.class);
     private final LoginSessionRepository sessions = org.mockito.Mockito.mock(LoginSessionRepository.class);
+    private final LoginFailureRepository failures = org.mockito.Mockito.mock(LoginFailureRepository.class);
     private final AuthenticationAudit audit = org.mockito.Mockito.mock(AuthenticationAudit.class);
     private final MutableClock clock = new MutableClock(START);
     private final SessionTokenDigester digester = new SessionTokenDigester(new java.security.SecureRandom());
-    private final AuthenticationService service = new AuthenticationService(accounts, sessions, digester,
-            new SessionPolicy(Duration.ofHours(8), Duration.ofMinutes(30)), clock, audit);
+    private final AuthenticationService service = new AuthenticationService(accounts, sessions, failures, digester,
+            new SessionPolicy(Duration.ofHours(8), Duration.ofMinutes(30)),
+            new FailedLoginLockoutPolicy(false, 5, Duration.ofMinutes(15)), clock, audit);
 
     @Test
     void loginCreatesOpaqueTokenPersistsOnlyDigestAndReturnsStoredRole() {
-        when(accounts.verify("01001234567", "password"))
+        when(accounts.check("01001234567", "password"))
+                .thenReturn(new CredentialCheck(Optional.of(ACCOUNT), true));
+        when(accounts.lockForAuthentication(ACCOUNT))
                 .thenReturn(Optional.of(new VerifiedAccount(ACCOUNT, AccountRole.ADMIN)));
 
         var result = service.login(new LoginCommand("01001234567", "password", CORRELATION));
@@ -66,7 +72,8 @@ class AuthenticationServiceTests {
 
     @Test
     void unknownCredentialsReturnUniformFailureAndCreateNoSession() {
-        when(accounts.verify("unknown", "bad")).thenReturn(Optional.empty());
+        when(accounts.check("unknown", "bad"))
+                .thenReturn(new CredentialCheck(Optional.empty(), false));
 
         assertEquals("Invalid phone number or password", assertThrows(AuthenticationFailedException.class,
                 () -> service.login(new LoginCommand("unknown", "bad", CORRELATION))).getMessage());

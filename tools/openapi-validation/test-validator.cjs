@@ -40,3 +40,15 @@ incompatible.paths['/api/v1/payments'].post.responses['201'] = { description: 'C
 const incompatibleResult = run(incompatible);
 assert.notEqual(incompatibleResult.status, 0, 'incompatible required Payment contract must fail');
 console.log('PASS: incompatible required Payment contract fails');
+
+const missingRestOperation = structuredClone(original);
+delete missingRestOperation.paths['/api/v1/agents/cash-top-ups'].post;
+const missingRestResult = run(missingRestOperation);
+assert.notEqual(missingRestResult.status, 0, 'missing D47 HTTP operation must fail');
+console.log('PASS: removing the required D47 HTTP adapter fails validation');
+
+const escalatedRole = structuredClone(original);
+escalatedRole.paths['/api/v1/agents/cash-top-ups'].post['x-permitted-roles'] = ['CUSTOMER', 'AGENT'];
+const escalatedRoleResult = run(escalatedRole);
+assert.notEqual(escalatedRoleResult.status, 0, 'D47 role escalation must fail contract validation');
+console.log('PASS: widening the D47 role contract fails validation');

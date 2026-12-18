@@ -13,7 +13,8 @@ public final class NotificationMessageFactory {
             "meter-not-found", "Reason: The billing reference could not be found.",
             "invalid-billing-reference", "Reason: The billing reference could not be verified.",
             "declined", "Reason: The biller declined the payment.",
-            "payment-refused", "Reason: The biller declined the payment.");
+            "payment-refused", "Reason: The biller declined the payment.",
+            "BILL_AMOUNT_EXCEEDED", "Reason: The payment amount exceeds the current bill amount.");
 
     public String create(PaymentOutcomeEvent notice) {
         if (notice.outcome() == Outcome.SUCCESS) {

@@ -8,8 +8,10 @@ import com.paylink.paylink.accounts.application.AccountRegistrationException;
 import com.paylink.paylink.shared.AccountCredentialVerifier;
 import com.paylink.paylink.shared.AccountCredentialVerifier.VerifiedAccount;
 import com.paylink.paylink.shared.AccountIdentity.AccountId;
+import com.paylink.paylink.shared.AccountCredentialVerifier.CredentialCheck;
 import org.springframework.context.annotation.Lazy;
 import org.springframework.stereotype.Repository;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 /** Keeps credential lookup, normalization and password verification within Accounts. */
@@ -34,33 +36,38 @@ public class AccountCredentialAuthenticationAdapter implements AccountCredential
     }
 
     @Override
-    public Optional<VerifiedAccount> verify(String phoneNumber, CharSequence password) {
+    public CredentialCheck check(String phoneNumber, CharSequence password) {
         String normalized;
         try {
             normalized = phoneNumbers.normalize(phoneNumber);
         } catch (AccountRegistrationException invalidPhone) {
-            return Optional.empty();
+            credentialService.matches(password, dummyPasswordHash);
+            return new CredentialCheck(Optional.empty(), false);
         }
         var account = accounts.findByNormalizedPhone(normalized);
         if (account.isEmpty()) {
             credentialService.matches(password, dummyPasswordHash);
-            return Optional.empty();
+            return new CredentialCheck(Optional.empty(), false);
         }
         var credential = credentials.findById(account.orElseThrow().accountId().value());
         if (credential.isEmpty()) {
             credentialService.matches(password, dummyPasswordHash);
-            return Optional.empty();
+            return new CredentialCheck(Optional.of(account.orElseThrow().accountId()), false);
         }
-        if (!credentialService.matches(password, credential.orElseThrow().passwordHash())) {
-            return Optional.empty();
-        }
-        var entity = account.orElseThrow();
-        return Optional.of(new VerifiedAccount(entity.accountId(), entity.role()));
+        boolean matched = credentialService.matches(password, credential.orElseThrow().passwordHash());
+        return new CredentialCheck(Optional.of(account.orElseThrow().accountId()), matched);
     }
 
     @Override
     public Optional<VerifiedAccount> find(AccountId accountId) {
         return accounts.findById(accountId.value())
+                .map(account -> new VerifiedAccount(account.accountId(), account.role()));
+    }
+
+    @Override
+    @Transactional(propagation = Propagation.MANDATORY, readOnly = false)
+    public Optional<VerifiedAccount> lockForAuthentication(AccountId accountId) {
+        return accounts.lockById(accountId.value())
                 .map(account -> new VerifiedAccount(account.accountId(), account.role()));
     }
 }

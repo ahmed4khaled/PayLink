@@ -1,0 +1,152 @@
+[
+ [
+  "INSERT INTO audit_log_entries (fact_id, actor_type, actor_account_id, actor_component, action, reason_code, source_module, object_reference, occurred_at, correlation_",
+  266608,
+  60623.78,
+  41.25
+ ],
+ [
+  "insert into ledger_entries (ledger_account_id,signed_amount,line_no,movement_id) values ($1,$2,$3,$4)",
+  242445,
+  48316.05,
+  29.62
+ ],
+ [
+  "update payments set dispatch_claimed_at=$1,fingerprint_version=$2,provider_correlation=$3,receipt_reference=$4,request_fingerprint=$5,result_code=$6,status=$7 where payme",
+  123324,
+  47144.15,
+  50.49
+ ],
+ [
+  "update notification_deliveries set attempt_count=$1,failure_class=$2,lease_token=$3,lease_until=$4,next_attempt_at=$5,sent_at=$6,delivery_state=$7 where notification_id=$",
+  153248,
+  39923.88,
+  22.97
+ ],
+ [
+  "insert into financial_movements (biller_code,fee_amount,finalized,hold_movement_id,kind,occurred_at,operation_key,payment_id,principal_amount,top_up_id,wallet_id,movement",
+  80815,
+  39820.61,
+  27.23
+ ],
+ [
+  "select pe1_0.payment_id,pe1_0.biller_id,pe1_0.created_at,pe1_0.dispatch_claimed_at,pe1_0.fingerprint_version,pe1_0.idempotency_key,pe1_0.payer_account_id,pe1_0.payer_wall",
+  3640,
+  35700.79,
+  117.28
+ ],
+ [
+  "select pe1_0.payment_id,pe1_0.biller_id,pe1_0.created_at,pe1_0.dispatch_claimed_at,pe1_0.fingerprint_version,pe1_0.idempotency_key,pe1_0.payer_account_id,pe1_0.payer_wall",
+  106998,
+  33876.33,
+  111.63
+ ],
+ [
+  "insert into payment_status_history (evidence_ref,from_status,occurred_at,reason_code,to_status,payment_id,sequence_no) values ($1,$2,$3,$4,$5,$6,$7)",
+  165825,
+  33046.48,
+  47.32
+ ],
+ [
+  "update financial_movements set finalized=$1 where movement_id=$2",
+  80815,
+  31845.54,
+  39.25
+ ],
+ [
+  "INSERT INTO notification_deliveries ( notification_id, event_id, payment_id, payment_reference, recipient_account_id, outcome, channel, confirmed_total, currency,",
+  76630,
+  23153.9,
+  27.69
+ ],
+ [
+  "insert into payments (biller_id,created_at,dispatch_claimed_at,fingerprint_version,idempotency_key,payer_account_id,payer_wallet_id,provider_correlation,public_reference,",
+  42500,
+  17000.89,
+  47.79
+ ],
+ [
+  "UPDATE work_outbox SET published_at=now(), lease_id=$2, available_at=now()+interval $3 WHERE lease_id=$1",
+  7122,
+  16398.01,
+  52.16
+ ],
+ [
+  "UPDATE notification_deliveries SET ready=$2 WHERE event_id=$1 AND NOT ready",
+  38312,
+  13300.88,
+  40.53
+ ],
+ [
+  "insert into notification_delivery_attempts (attempt_number,completed_at,failure_class,notification_id,result,started_at,attempt_id) values ($1,$2,$3,$4,$5,$6,$7)",
+  76624,
+  13009.0,
+  24.45
+ ],
+ [
+  "select ne1_0.notification_id,ne1_0.attempt_count,ne1_0.channel,ne1_0.confirmed_total,ne1_0.correlation_id,ne1_0.created_at,ne1_0.currency,ne1_0.event_id,ne1_0.failure_cla",
+  81850,
+  11376.27,
+  20.95
+ ],
+ [
+  "insert into status_inquiry_attempts (due_at,evidence_ref,finished_at,lease_until,outcome,reason_code,started_at,payment_id,attempt_no) values ($1,$2,$3,$4,$5,$6,$7,$8,$9)",
+  42522,
+  7915.32,
+  27.92
+ ],
+ [
+  "update notification_delivery_attempts set completed_at=$1,failure_class=$2,result=$3 where attempt_id=$4",
+  76624,
+  7514.11,
+  14.55
+ ],
+ [
+  "select sum(pqe1_0.total) from payments pe1_0 join payment_quotes pqe1_0 on pqe1_0.quote_id=pe1_0.quote_id where pe1_0.payer_account_id=$1 and pe1_0.created_at>=$2 and pe1",
+  42500,
+  6577.0,
+  28.83
+ ],
+ [
+  "update login_sessions set last_activity_at=$1,revoked_at=$2 where session_id=$3",
+  42500,
+  5810.25,
+  28.29
+ ],
+ [
+  "select ne1_0.notification_id,ne1_0.attempt_count,ne1_0.channel,ne1_0.confirmed_total,ne1_0.correlation_id,ne1_0.created_at,ne1_0.currency,ne1_0.event_id,ne1_0.failure_cla",
+  76624,
+  5652.72,
+  54.8
+ ],
+ [
+  "select pshe1_0.payment_id,pshe1_0.sequence_no,pshe1_0.evidence_ref,pshe1_0.from_status,pshe1_0.occurred_at,pshe1_0.reason_code,pshe1_0.to_status from payment_status_histo",
+  124540,
+  5186.2,
+  19.94
+ ],
+ [
+  "select pqe1_0.quote_id,pqe1_0.biller_code,pqe1_0.biller_id,pqe1_0.created_at,pqe1_0.currency,pqe1_0.expires_at,pqe1_0.fee,pqe1_0.inquiry_evidence_ref,pqe1_0.payer_account",
+  151367,
+  4948.6,
+  23.5
+ ],
+ [
+  "insert into payment_attempts (attempted_at,payer_account_id,payment_id,attempt_id) values ($1,$2,$3,$4)",
+  42500,
+  4855.87,
+  26.62
+ ],
+ [
+  "SELECT movement.finalized, count(entry.movement_id), coalesce(sum(entry.signed_amount), $19) FROM financial_movem",
+  80814,
+  4849.17,
+  16.56
+ ],
+ [
+  "INSERT INTO payment_notification_outcomes ( payment_id, event_id, payment_reference, recipient_account_id, outcome, confirmed_total, currency, message, occurred_a",
+  38315,
+  4402.06,
+  15.46
+ ]
+]

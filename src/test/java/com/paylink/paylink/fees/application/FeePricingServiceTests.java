@@ -32,8 +32,9 @@ class FeePricingServiceTests {
 
     @Test
     void rejectsUnknownServiceWithoutAnActivePricingRule() {
-        FeeRuleRepository missingRule = ignored -> Optional.empty();
-        FeeTierRepository noTiers = ignored -> List.of();
+        var missingRule = mock(FeeRuleRepository.class);
+        when(missingRule.findFirstByServiceIdAndActiveTrue(SERVICE_ID.value())).thenReturn(Optional.empty());
+        var noTiers = mock(FeeTierRepository.class);
         var pricing = new FeePricingService(() -> missingRule, () -> noTiers, () -> null, mock(CatalogPort.class));
         var principal = money("100.00");
 
@@ -49,7 +50,9 @@ class FeePricingServiceTests {
         var promotion = mock(PromotionEntity.class);
         when(promotion.getId()).thenReturn(promotionId);
         when(catalog.getBillerId(SERVICE_ID)).thenReturn(billerId);
-        FeeRuleRepository rules = ignored -> Optional.of(mock(FeeRuleEntity.class));
+        var rules = mock(FeeRuleRepository.class);
+        when(rules.findFirstByServiceIdAndActiveTrue(SERVICE_ID.value()))
+                .thenReturn(Optional.of(mock(FeeRuleEntity.class)));
         PromotionRepository promotions = (actualBiller, latestStart, earliestEndExclusive) -> {
             assertEquals(billerId, actualBiller);
             assertEquals(BUSINESS_DATE, latestStart);

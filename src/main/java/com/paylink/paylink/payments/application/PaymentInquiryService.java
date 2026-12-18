@@ -49,9 +49,9 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 public class PaymentInquiryService {
     private static final ZoneId BUSINESS_ZONE = ZoneId.of("Africa/Cairo");
-    private static final String DEFAULT_REFUSED_CODE = "inquiry-refused";
+    private static final String DEFAULT_REFUSED_CODE = "bill-not-payable";
     private static final String DEFAULT_UNAVAILABLE_CODE = "provider-unavailable";
-    private static final String INVALID_PROVIDER_RESPONSE_CODE = "invalid-provider-response";
+    private static final String INVALID_PROVIDER_RESPONSE_CODE = DEFAULT_UNAVAILABLE_CODE;
 
     private final AccountPort accounts;
     private final CatalogPort catalog;
@@ -199,9 +199,9 @@ public class PaymentInquiryService {
         }
         return switch (result.kind()) {
             case REFUSED -> new InquiryProblem(
-                    InquiryFailure.REFUSED, safeReasonCode(result.reasonCode(), DEFAULT_REFUSED_CODE));
+                    InquiryFailure.REFUSED, DEFAULT_REFUSED_CODE);
             case UNAVAILABLE -> new InquiryProblem(
-                    InquiryFailure.UNAVAILABLE, safeReasonCode(result.reasonCode(), DEFAULT_UNAVAILABLE_CODE));
+                    InquiryFailure.UNAVAILABLE, DEFAULT_UNAVAILABLE_CODE);
             case QUOTED -> validateQuotedResult(result);
         };
     }
@@ -220,15 +220,6 @@ public class PaymentInquiryService {
             return new QuotedOutcome(principal, evidence);
         } catch (RuntimeException invalidQuoteData) {
             return new InquiryProblem(InquiryFailure.UNAVAILABLE, INVALID_PROVIDER_RESPONSE_CODE);
-        }
-    }
-
-    private static String safeReasonCode(String reasonCode, String fallback) {
-        try {
-            ContractValues.token(reasonCode, 64);
-            return reasonCode;
-        } catch (RuntimeException invalid) {
-            return fallback;
         }
     }
 

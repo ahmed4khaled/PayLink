@@ -1,0 +1,59 @@
+{
+  "client_measurements": {
+    "accepted_in_window": 5999,
+    "accepted_rate_per_second": 99.983,
+    "http_status_counts": {
+      "201": 5999
+    },
+    "late_started_requests": 1,
+    "offered_rate_per_second": 100.0,
+    "payment_requests_started_in_window": 5999,
+    "received_rate_per_second": 99.983,
+    "response_ms": {
+      "mean": 878.79,
+      "p50": 128.555,
+      "p95": 2338.522,
+      "p99": 3356.84
+    },
+    "unexpected_client_errors": 0,
+    "workload_completion_seconds_from_start": 62.848
+  },
+  "database_after_outcome_wait": {
+    "duplicate_commissions": 0,
+    "duplicate_financial_effects": 0,
+    "movements": {
+      "CAPTURE": 6010,
+      "HOLD": 6010
+    },
+    "negative_customer_wallets": 0,
+    "payment_count": 6010,
+    "payment_movements_missing_audit": 0,
+    "payments_missing_audit": 0,
+    "states": {
+      "COMPLETED": 6010
+    },
+    "unbalanced_movements": 0
+  },
+  "financial_invariants_pass": true,
+  "fixture_setup": {
+    "max_retries_per_quote": 3,
+    "successful_provider_quotes": 6010,
+    "transient_quote_retries": 3,
+    "warmup_http_successes": 10
+  },
+  "workload": {
+    "distinct_customers": 1202,
+    "fraud_threshold_attempts": 5,
+    "observation_seconds": 60.0,
+    "providers": {
+      "AquaCo": 2001,
+      "ElectroCo": 1999,
+      "TopUpNet": 1999
+    },
+    "target_rate_per_second": 100,
+    "target_requests": 6000,
+    "timed_customer_attempts_per_minute": 4.9916805324459235,
+    "total_customer_attempts_per_minute": 5.0,
+    "warmup_payment_requests_excluded": 10
+  }
+}

@@ -5,7 +5,6 @@ import static com.paylink.paylink.accounts.api.AccountPort.AdmissionBlockStatus.
 import static com.paylink.paylink.accounts.api.AccountPort.VerificationLevel.BASIC;
 import static com.paylink.paylink.accounts.api.AccountPort.VerificationLevel.VERIFIED;
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
@@ -137,10 +136,10 @@ class FraudServiceTests {
     }
 
     @Test
-    void refusesLimitsThatConflictWithConfiguredVerificationLevel() {
+    void usesTheVersionedLimitSnapshotSuppliedForThisAdmission() {
         var conflicting = context(CLEAR, "100.00", "2.50", "0.00", limits("6000.00"));
 
-        assertThrows(IllegalArgumentException.class, () -> service.evaluate(conflicting));
+        assertEquals(new com.paylink.paylink.fraud.api.FraudPort.Approved(), service.evaluate(conflicting));
     }
 
     @Test
@@ -171,8 +170,7 @@ class FraudServiceTests {
     }
 
     private static FraudProperties properties(int threshold, Duration window, Duration block) {
-        return new FraudProperties(new BigDecimal("5000.00"), new BigDecimal("30000.00"),
-                new BigDecimal("5.00"), new BigDecimal("10000.00"), threshold, window, block);
+        return new FraudProperties(threshold, window, block);
     }
 
     private static LimitSnapshot limits(String daily) {

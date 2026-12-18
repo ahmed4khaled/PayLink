@@ -54,6 +54,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.WebApplicationType;
 import org.springframework.boot.builder.SpringApplicationBuilder;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.context.ApplicationContext;
 import org.springframework.context.annotation.Bean;
@@ -71,6 +72,7 @@ import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 
 @Testcontainers(disabledWithoutDocker = true)
+@DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.NONE)
 class PaymentInquiryPersistenceIT {
     private static final Currency EGP = Currency.getInstance("EGP");
@@ -142,9 +144,10 @@ class PaymentInquiryPersistenceIT {
     }
 
     @Test
-    void registersFocusedInquiryServiceWithoutIncompletePaymentUseCasesBean() {
+    void registersProductionPaymentFacadeAlongsideFocusedInquiryService() {
         assertNotNull(inquiryService);
-        assertTrue(context.getBeansOfType(PaymentUseCases.class).isEmpty());
+        assertEquals(1, context.getBeansOfType(PaymentUseCases.class).size());
+        assertTrue(context.getBean(PaymentUseCases.class) instanceof PaymentFacade);
     }
 
     @Test
@@ -308,7 +311,7 @@ class PaymentInquiryPersistenceIT {
                         actor(customer, AccountRole.CUSTOMER)));
 
         recordingAdapter.nextFailure.set(new IllegalArgumentException("invalid provider amount"));
-        assertEquals(new InquiryProblem(InquiryFailure.UNAVAILABLE, "invalid-provider-response"),
+        assertEquals(new InquiryProblem(InquiryFailure.UNAVAILABLE, "provider-unavailable"),
                 inquiryService.inquire(new InquiryCommand(routed.serviceId(), Map.of("meterNumber", "001")),
                         actor(customer, AccountRole.CUSTOMER)));
 
@@ -363,7 +366,7 @@ class PaymentInquiryPersistenceIT {
                   "reference":"ev-http-refused-1","operation":"INQUIRY","correlation":"%s","result":"REFUSED",
                   "operationData":{"providerServiceCode":"ELECTRICITY","meterNumber":"0012345678"}}}
                 """.formatted(actor.correlationId().value()));
-        assertEquals(new InquiryProblem(InquiryFailure.REFUSED, "meter-not-found"),
+        assertEquals(new InquiryProblem(InquiryFailure.REFUSED, "bill-not-payable"),
                 inquiryService.inquire(command, actor));
 
         HTTP_STATUS.set(503);
@@ -599,6 +602,16 @@ class PaymentInquiryPersistenceIT {
             public BillerResult inquireStatus(ProviderCorrelation correlation) {
                 throw new UnsupportedOperationException();
             }
+
+            @Override
+            public Duration paymentSubmissionTimeout() {
+                return Duration.ofSeconds(10);
+            }
+
+            @Override
+            public Duration statusQueryTimeout() {
+                return Duration.ofSeconds(5);
+            }
         };
     }
 
@@ -673,6 +686,16 @@ class PaymentInquiryPersistenceIT {
         public BillerResult inquireStatus(ProviderCorrelation correlation) {
             statusCalls.incrementAndGet();
             throw new UnsupportedOperationException("inquireStatus must not be called during inquiry");
+        }
+
+        @Override
+        public Duration paymentSubmissionTimeout() {
+            return Duration.ofSeconds(10);
+        }
+
+        @Override
+        public Duration statusQueryTimeout() {
+            return Duration.ofSeconds(5);
         }
     }
 }

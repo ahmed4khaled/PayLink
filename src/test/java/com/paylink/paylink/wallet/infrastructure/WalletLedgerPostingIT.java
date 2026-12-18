@@ -32,6 +32,7 @@ import com.paylink.paylink.wallet.api.WalletPort.ReleaseCommand;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
@@ -42,6 +43,7 @@ import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 
 @Testcontainers
+@DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.NONE)
 class WalletLedgerPostingIT {
     private static final Currency EGP = Currency.getInstance("EGP");
@@ -98,6 +100,45 @@ class WalletLedgerPostingIT {
         assertEquals(2, jdbc.queryForObject("SELECT count(*) FROM ledger_entries WHERE movement_id IN "
                 + "(SELECT movement_id FROM financial_movements WHERE payment_id = ? AND kind = 'COMMISSION')",
                 Integer.class, paymentId.value()));
+    }
+
+    @Test
+    void existingBillerCaptureDoesNotWaitForUnrelatedFeeAccountWriter() throws Exception {
+        var payer = account(AccountRole.CUSTOMER);
+        var walletId = wallet(payer);
+        var actor = actor(payer, AccountRole.CUSTOMER);
+        seedFunds(walletId, "105.00");
+        for (int i = 0; i < 2; i++) {
+            var key = "parallel-fee-" + i;
+            var paymentId = payment(payer, walletId, key);
+            var held = assertInstanceOf(Held.class, inTransaction(() ->
+                    wallet.hold(hold(payer, walletId, paymentId, actor, key))));
+            var capture = new CaptureCommand(paymentId, held.holdId(), new OperationKey("capture-" + key), actor);
+            if (i == 0) {
+                inTransaction(() -> wallet.capture(capture));
+                continue;
+            }
+            captureWhileFeeAccountIsLocked(capture);
+        }
+        assertEquals(egp("0.00"), wallet.balance(walletId).held());
+        assertEquals(egp("0.00"), wallet.balance(walletId).available());
+    }
+
+    private void captureWhileFeeAccountIsLocked(CaptureCommand capture) {
+        try (var executor = java.util.concurrent.Executors.newSingleThreadExecutor()) {
+            inTransaction(() -> {
+                ledgerAccounts.lockSystemAccount("FEE_INCOME").orElseThrow();
+                var other = executor.submit(() -> inTransaction(() -> {
+                    jdbc.execute("SET LOCAL lock_timeout = '1s'");
+                    return wallet.capture(capture);
+                }));
+                try {
+                    return other.get(5, java.util.concurrent.TimeUnit.SECONDS);
+                } catch (Exception failure) {
+                    throw new AssertionError("Independent posting blocked", failure);
+                }
+            });
+        }
     }
 
     @Test

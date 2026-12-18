@@ -1,0 +1,235 @@
+{
+  "fill": {
+    "seconds": 125,
+    "counts": {
+      "starts": 12500,
+      "accepted_http": 12429,
+      "funds_held": 12498,
+      "completed": 8426,
+      "cohort_completed": 8426,
+      "cohort_accepted_http": 12429,
+      "cohort_admitted": 12498
+    },
+    "rates": {
+      "starts": 100.0,
+      "accepted_http": 99.432,
+      "funds_held": 99.984,
+      "completed": 67.408,
+      "cohort_completed": 67.408,
+      "cohort_accepted_http": 99.432,
+      "cohort_admitted": 99.984
+    },
+    "responses": {
+      "201": 12500
+    },
+    "http_error_pct": 0.0,
+    "rejected_pct": 0.0,
+    "outcomes": {
+      "COMPLETED": 12499,
+      "UNKNOWN": 1
+    },
+    "backlogged_at_end": 4072,
+    "offered_rate": 100,
+    "planned": 12500,
+    "dropped": 0
+  },
+  "minute1": {
+    "seconds": 60,
+    "counts": {
+      "starts": 6000,
+      "accepted_http": 5999,
+      "funds_held": 5999,
+      "completed": 6003,
+      "cohort_completed": 3931,
+      "cohort_accepted_http": 5928,
+      "cohort_admitted": 5997
+    },
+    "rates": {
+      "starts": 100.0,
+      "accepted_http": 99.983333,
+      "funds_held": 99.983333,
+      "completed": 100.05,
+      "cohort_completed": 65.516667,
+      "cohort_accepted_http": 98.8,
+      "cohort_admitted": 99.95
+    },
+    "responses": {
+      "201": 6000
+    },
+    "http_error_pct": 0.0,
+    "rejected_pct": 0.0,
+    "outcomes": {
+      "COMPLETED": 6000
+    },
+    "backlogged_at_end": 4068,
+    "offered_rate": 100,
+    "planned": 6000,
+    "dropped": 0
+  },
+  "minute2": {
+    "seconds": 60,
+    "counts": {
+      "starts": 5999,
+      "accepted_http": 5986,
+      "funds_held": 5990,
+      "completed": 5973,
+      "cohort_completed": 3923,
+      "cohort_accepted_http": 5914,
+      "cohort_admitted": 5987
+    },
+    "rates": {
+      "starts": 99.983333,
+      "accepted_http": 99.766667,
+      "funds_held": 99.833333,
+      "completed": 99.55,
+      "cohort_completed": 65.383333,
+      "cohort_accepted_http": 98.566667,
+      "cohort_admitted": 99.783333
+    },
+    "responses": {
+      "201": 6000
+    },
+    "http_error_pct": 0.0,
+    "rejected_pct": 0.0,
+    "outcomes": {
+      "COMPLETED": 6000
+    },
+    "backlogged_at_end": 4085,
+    "offered_rate": 100,
+    "planned": 6000,
+    "dropped": 0
+  },
+  "minute3": {
+    "seconds": 60,
+    "counts": {
+      "starts": 6000,
+      "accepted_http": 6011,
+      "funds_held": 6010,
+      "completed": 5982,
+      "cohort_completed": 3928,
+      "cohort_accepted_http": 5925,
+      "cohort_admitted": 5997
+    },
+    "rates": {
+      "starts": 100.0,
+      "accepted_http": 100.183333,
+      "funds_held": 100.166667,
+      "completed": 99.7,
+      "cohort_completed": 65.466667,
+      "cohort_accepted_http": 98.75,
+      "cohort_admitted": 99.95
+    },
+    "responses": {
+      "201": 6000
+    },
+    "http_error_pct": 0.0,
+    "rejected_pct": 0.0,
+    "outcomes": {
+      "COMPLETED": 5999,
+      "UNKNOWN": 1
+    },
+    "backlogged_at_end": 4113,
+    "offered_rate": 100,
+    "planned": 6000,
+    "dropped": 0
+  },
+  "minute4": {
+    "seconds": 60,
+    "counts": {
+      "starts": 6000,
+      "accepted_http": 5995,
+      "funds_held": 5996,
+      "completed": 5810,
+      "cohort_completed": 3923,
+      "cohort_accepted_http": 5920,
+      "cohort_admitted": 5993
+    },
+    "rates": {
+      "starts": 100.0,
+      "accepted_http": 99.916667,
+      "funds_held": 99.933333,
+      "completed": 96.833333,
+      "cohort_completed": 65.383333,
+      "cohort_accepted_http": 98.666667,
+      "cohort_admitted": 99.883333
+    },
+    "responses": {
+      "201": 6000
+    },
+    "http_error_pct": 0.0,
+    "rejected_pct": 0.0,
+    "outcomes": {
+      "COMPLETED": 5998,
+      "UNKNOWN": 2
+    },
+    "backlogged_at_end": 4299,
+    "offered_rate": 100,
+    "planned": 6000,
+    "dropped": 0
+  },
+  "minute5": {
+    "seconds": 60,
+    "counts": {
+      "starts": 6000,
+      "accepted_http": 6006,
+      "funds_held": 6003,
+      "completed": 5989,
+      "cohort_completed": 3928,
+      "cohort_accepted_http": 5926,
+      "cohort_admitted": 5996
+    },
+    "rates": {
+      "starts": 100.0,
+      "accepted_http": 100.1,
+      "funds_held": 100.05,
+      "completed": 99.816667,
+      "cohort_completed": 65.466667,
+      "cohort_accepted_http": 98.766667,
+      "cohort_admitted": 99.933333
+    },
+    "responses": {
+      "201": 6000
+    },
+    "http_error_pct": 0.0,
+    "rejected_pct": 0.0,
+    "outcomes": {
+      "COMPLETED": 5999,
+      "UNKNOWN": 1
+    },
+    "backlogged_at_end": 4313,
+    "offered_rate": 100,
+    "planned": 6000,
+    "dropped": 0
+  },
+  "all_measured": {
+    "seconds": 300,
+    "counts": {
+      "starts": 29999,
+      "accepted_http": 29997,
+      "funds_held": 29998,
+      "completed": 29757,
+      "cohort_completed": 25684,
+      "cohort_accepted_http": 29926,
+      "cohort_admitted": 29996
+    },
+    "rates": {
+      "starts": 99.996667,
+      "accepted_http": 99.99,
+      "funds_held": 99.993333,
+      "completed": 99.19,
+      "cohort_completed": 85.613333,
+      "cohort_accepted_http": 99.753333,
+      "cohort_admitted": 99.986667
+    },
+    "responses": {
+      "201": 30000
+    },
+    "http_error_pct": 0.0,
+    "rejected_pct": 0.0,
+    "outcomes": {
+      "COMPLETED": 29996,
+      "UNKNOWN": 4
+    },
+    "backlogged_at_end": 4313
+  }
+}

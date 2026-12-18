@@ -1,5 +1,6 @@
 package com.paylink.paylink.integration.api;
 
+import java.time.Duration;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
@@ -17,11 +18,18 @@ public interface BillerAdapter {
     /**
      * Submits once using a stable provider correlation reference. A dispatch claim is not send
      * evidence. A timeout or ambiguous response does not establish definitive failure or permit blind redispatch.
+     * A PENDING submission establishes acceptance only with adapter-validated evidence bound to the request.
      */
     BillerResult submit(BillerRequest request);
 
-    /** Queries the existing provider correlation reference without submitting another payment. */
+    /** Queries only. PENDING is inconclusive and never confirms acceptance or settlement. */
     BillerResult inquireStatus(ProviderCorrelation correlation);
+
+    /** Maximum execution timeout for this adapter's payment submission call. */
+    Duration paymentSubmissionTimeout();
+
+    /** Maximum execution timeout for this adapter's status query call. */
+    Duration statusQueryTimeout();
 
     record ProviderCorrelation(String value) {
         public ProviderCorrelation {

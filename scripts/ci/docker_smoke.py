@@ -67,7 +67,8 @@ def wait_for_health(
         time.sleep(min(interval, remaining))
 
 
-def run_smoke(api_base_url: str, provider_base_url: str, timeout: float, request_timeout: float) -> None:
+def run_smoke(api_base_url: str, provider_base_url: str, card_provider_base_url: str | None,
+              timeout: float, request_timeout: float) -> None:
     wait_for_health(
         f"{api_base_url}/actuator/health", "PayLink application", timeout, request_timeout,
         require_database=True,
@@ -81,9 +82,12 @@ def run_smoke(api_base_url: str, provider_base_url: str, timeout: float, request
 
     wait_for_health(f"{provider_base_url}/health", "ElectroCo V1 mock", timeout, request_timeout)
     print("PASS: ElectroCo V1 mock health UP", flush=True)
+    if card_provider_base_url:
+        wait_for_health(f"{card_provider_base_url}/health", "Card provider mock", timeout, request_timeout)
+        print("PASS: Card provider mock health UP", flush=True)
     print(
-        "LIMITATION: no public PayLink business controller exists in this baseline; "
-        "the smoke check does not claim application-to-provider or payment-flow coverage.",
+        "LIMITATION: this deployment smoke verifies health and generated OpenAPI only; "
+        "it does not exercise authenticated business flows, provider calls, or bill payment.",
         flush=True,
     )
 
@@ -92,6 +96,7 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--api-base-url", required=True)
     parser.add_argument("--provider-base-url", required=True)
+    parser.add_argument("--card-provider-base-url")
     parser.add_argument("--timeout", type=float, default=60.0)
     parser.add_argument("--request-timeout", type=float, default=5.0)
     args = parser.parse_args()
@@ -99,6 +104,7 @@ def main() -> int:
         parser.error("timeouts must be positive")
     try:
         run_smoke(args.api_base_url.rstrip("/"), args.provider_base_url.rstrip("/"),
+                  args.card_provider_base_url.rstrip("/") if args.card_provider_base_url else None,
                   args.timeout, args.request_timeout)
     except SmokeCheckError as error:
         print(f"SMOKE FAILURE: {error}", file=sys.stderr)
